@@ -1,0 +1,284 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useEffect, useState } from 'react';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as AuthContextModule from '../../context/AuthContext';
+import { TourProvider, useTour } from '../../context/TourContext';
+import { getTourStorageKey } from '../../tour/tourStorage';
+import TourOverlay, { TARGET_WAIT_TIMEOUT_MS } from './TourOverlay';
+
+function makeVisibleRect(overrides = {}) {
+  return {
+    top: 140,
+    left: 100,
+    right: 420,
+    bottom: 200,
+    width: 320,
+    height: 60,
+    x: 100,
+    y: 140,
+    toJSON() {
+      return this;
+    },
+    ...overrides,
+  };
+}
+
+function TourTriggerButton() {
+  const { startTour } = useTour();
+  return (
+    <button type="button" data-tour="header-tour-btn" onClick={startTour}>
+      Гід
+    </button>
+  );
+}
+
+function LocationDisplay() {
+  const location = useLocation();
+  return <div data-testid="location-path">{location.pathname}</div>;
+}
+
+function DelayedWorkspacesHeader({ delayMs = 30 }) {
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setReady(true), delayMs);
+    return () => window.clearTimeout(timer);
+  }, [delayMs]);
+
+  if (!ready) {
+    return <div>Завантаження...</div>;
+  }
+  return (
+    <header data-tour="workspaces-header">
+      <h2>Workspaces</h2>
+    </header>
+  );
+}
+
+describe('TourContext + TourOverlay RTL', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 });
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 800 });
+    Element.prototype.scrollIntoView = vi.fn();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    cleanup();
+    vi.restoreAllMocks();
+    localStorage.clear();
+  });
+
+  function renderTourApp({
+    authState = { user: { id: 10, username: 'teacher' }, loading: false, isAuthenticated: true, isAdmin: false },
+    initialEntries = ['/'],
+  } = {}) {
+    vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue(authState);
+    return render(
+      <MemoryRouter initialEntries={initialEntries}>
+        <TourProvider>
+          <TourTriggerButton />
+          <LocationDisplay />
+          <Routes>
+            <Route path="/login" element={<div>Login</div>} />
+            <Route
+              path="/"
+              element={(
+                <div>
+                  <nav data-tour="sidebar-nav">Sidebar</nav>
+                  <div data-tour="chat-controls">Controls</div>
+                  <form data-tour="chat-input">Input</form>
+                  <a href="/profile" data-tour="header-profile">Profile</a>
+                </div>
+              )}
+            />
+            <Route
+              path="/admin/dashboard"
+              element={<aside data-tour="admin-nav">Admin Nav</aside>}
+            />
+            <Route
+              path="/admin/workspaces"
+              element={<DelayedWorkspacesHeader />}
+            />
+            <Route path="/admin/telegram-bots" element={<div data-tour="telegram-bots-header" />} />
+            <Route path="/admin/chats" element={<div data-tour="chats-info-header" />} />
+            <Route path="/admin/models" element={<div data-tour="models-header" />} />
+          </Routes>
+          <TourOverlay />
+        </TourProvider>
+      </MemoryRouter>,
+    );
+  }
+
+  it('auto-launches once for new user, skips /login, and supports manual replay', () => {
+    const loginRender = renderTourApp({ initialEntries: ['/login'] });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    loginRender.unmount();
+
+    const firstRender = renderTourApp();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByText('Крок 1 із 5')).toBeInTheDocument();
+    expect(screen.getByText('Вітаємо у ZROZUMILOAI')).toBeInTheDocument();
+
+    // Натискання backdrop не закриває тур
+    const backdrop = document.querySelector('.tour-backdrop');
+    expect(backdrop).not.toBeNull();
+    fireEvent.click(backdrop);
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+
+    // Кнопка «Пропустити» закриває і зберігає у localStorage
+    fireEvent.click(screen.getByRole('button', { name: 'Пропустити' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(localStorage.getItem(getTourStorageKey(10))).toBe('1');
+    firstRender.unmount();
+
+    // При повторному вході тур не відкривається автоматично
+    renderTourApp();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    // Кнопка «Гід» відкриває тур з 1-го кроку
+    fireEvent.click(screen.getByRole('button', { name: 'Гід' }));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByText('Крок 1 із 5')).toBeInTheDocument();
+  });
+
+  it('navigates admin across lazy routes and anchors via MutationObserver', async () => {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function () {
+      if (this.hasAttribute?.('data-tour')) {
+        return makeVisibleRect();
+      }
+      return makeVisibleRect({ top: 0, left: 0, width: 340, height: 220 });
+    });
+
+    renderTourApp({
+      authState: { user: { id: 1, username: 'admin' }, loading: false, isAuthenticated: true, isAdmin: true },
+    });
+
+    expect(screen.getByText('Крок 1 із 8')).toBeInTheDocument();
+
+    // Крок 2: чат (/)
+    fireEvent.click(screen.getByRole('button', { name: 'Далі' }));
+    expect(screen.getByText('Крок 2 із 8')).toBeInTheDocument();
+    expect(screen.getByTestId('location-path')).toHaveTextContent('/');
+
+    // Крок 3: адмін-дашборд (/admin/dashboard)
+    fireEvent.click(screen.getByRole('button', { name: 'Далі' }));
+    expect(screen.getByText('Крок 3 із 8')).toBeInTheDocument();
+    expect(screen.getByTestId('location-path')).toHaveTextContent('/admin/dashboard');
+
+    // Крок 4: Workspaces (/admin/workspaces) монтується асинхронно
+    fireEvent.click(screen.getByRole('button', { name: 'Далі' }));
+    expect(screen.getByText('Крок 4 із 8')).toBeInTheDocument();
+    expect(screen.getByTestId('location-path')).toHaveTextContent('/admin/workspaces');
+
+    const header = await screen.findByText('Workspaces');
+    expect(header).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByRole('dialog')).toHaveAttribute('data-tour-mode', 'anchored');
+    });
+    expect(document.querySelector('.tour-spotlight')).not.toBeNull();
+  });
+
+  it('supports keyboard ArrowRight, ArrowLeft, and Escape shortcuts', () => {
+    renderTourApp();
+    expect(screen.getByText('Крок 1 із 5')).toBeInTheDocument();
+
+    fireEvent.keyDown(document, { key: 'ArrowRight' });
+    expect(screen.getByText('Крок 2 із 5')).toBeInTheDocument();
+
+    fireEvent.keyDown(document, { key: 'ArrowLeft' });
+    expect(screen.getByText('Крок 1 із 5')).toBeInTheDocument();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(localStorage.getItem(getTourStorageKey(10))).toBe('1');
+  });
+
+  it('falls back to centered card if target never mounts before timeout', () => {
+    vi.useFakeTimers();
+    vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
+      user: { id: 55, username: 'empty-user' },
+      loading: false,
+      isAuthenticated: true,
+      isAdmin: false,
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <TourProvider>
+          <Routes>
+            <Route path="/" element={<div>Без workspace</div>} />
+          </Routes>
+          <TourOverlay />
+        </TourProvider>
+      </MemoryRouter>,
+    );
+
+    // Крок 1 -> Крок 2 ('sidebar-nav' відсутній у DOM)
+    fireEvent.click(screen.getByRole('button', { name: 'Далі' }));
+    expect(screen.getByText('Крок 2 із 5')).toBeInTheDocument();
+
+    act(() => {
+      vi.advanceTimersByTime(TARGET_WAIT_TIMEOUT_MS + 50);
+    });
+
+    expect(screen.getByRole('dialog')).toHaveAttribute('data-tour-mode', 'centered');
+    expect(document.querySelector('.tour-spotlight')).toBeNull();
+  });
+
+  it('completes cleanly on last step and closes immediately on logout', () => {
+    const authMock = {
+      user: { id: 19, username: 'u19' },
+      loading: false,
+      isAuthenticated: true,
+      isAdmin: false,
+    };
+    const authSpy = vi.spyOn(AuthContextModule, 'useAuth').mockImplementation(() => authMock);
+
+    const { rerender } = render(
+      <MemoryRouter initialEntries={['/']}>
+        <TourProvider>
+          <TourTriggerButton />
+          <TourOverlay />
+        </TourProvider>
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+
+    // Пройти всі 5 кроків до Завершити
+    for (let i = 0; i < 4; i += 1) {
+      fireEvent.click(screen.getByRole('button', { name: 'Далі' }));
+    }
+    expect(screen.getByText('Крок 5 із 5')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Пропустити' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Завершити' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(localStorage.getItem(getTourStorageKey(19))).toBe('1');
+
+    // Відкрити вручну та розлогінитись
+    fireEvent.click(screen.getByRole('button', { name: 'Гід' }));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+
+    authSpy.mockReturnValue({
+      user: null,
+      loading: false,
+      isAuthenticated: false,
+      isAdmin: false,
+    });
+    rerender(
+      <MemoryRouter initialEntries={['/']}>
+        <TourProvider>
+          <TourTriggerButton />
+          <TourOverlay />
+        </TourProvider>
+      </MemoryRouter>,
+    );
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+});
