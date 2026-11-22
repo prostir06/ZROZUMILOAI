@@ -308,7 +308,7 @@ function WorkspaceChatsPage({ initialWorkspaces } = {}) {
 
   return (
     <div className="page">
-      <header className="page__header page__header--row">
+      <header className="page__header page__header--row" data-tour="chats-info-header">
         <div>
           <h2>Chats Info</h2>
           <p>

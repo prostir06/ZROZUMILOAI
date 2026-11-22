@@ -286,7 +286,7 @@ export default function TelegramBotsPage({
 
   return (
     <div className="page">
-      <header className="page__header page__header--row">
+      <header className="page__header page__header--row" data-tour="telegram-bots-header">
         <div>
           <h2>Телеграм-боти</h2>
           <p>Керування підключеними ботами Telegram та привʼязка до робочих просторів</p>

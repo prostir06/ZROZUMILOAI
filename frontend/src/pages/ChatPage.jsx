@@ -381,7 +381,7 @@ function ChatPage() {
           <h2>{title}</h2>
           <p>{headerSubtitle}</p>
         </div>
-        <div className="chat-controls">
+        <div className="chat-controls" data-tour="chat-controls">
           <ModelSelector
             models={models}
             selectedModel={selectedModel}

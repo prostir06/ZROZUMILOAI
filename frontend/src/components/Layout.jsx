@@ -6,6 +6,8 @@ import { useWorkspaces } from '../context/WorkspaceContext';
 import { formatChatDate } from '../utils/chat';
 import SettingsIcon from './icons/SettingsIcon';
 import ProfileIcon from './icons/ProfileIcon';
+import { useTour } from '../context/TourContext';
+import TourIcon from './icons/TourIcon';
 
 function workspaceIsActive(location, workspaceId, chats) {
   const path = location.pathname;
@@ -22,6 +24,7 @@ function workspaceIsActive(location, workspaceId, chats) {
 
 function Layout() {
   const { user, isAdmin } = useAuth();
+  const { startTour } = useTour();
   const { chats, loading: chatsLoading } = useChats();
   const { workspaces, loading: workspacesLoading } = useWorkspaces();
   const location = useLocation();
@@ -71,9 +74,21 @@ function Layout() {
 
           <div className="header__user">
             <span className="header__username">{user?.username}</span>
+            <button
+              type="button"
+              className="header__tour-btn"
+              onClick={startTour}
+              data-tour="header-tour-btn"
+              aria-label="Інтерактивний гід"
+              title="Запустити інтерактивний гід"
+            >
+              <TourIcon />
+              <span>Гід</span>
+            </button>
             <NavLink
               to="/profile"
               className={`header__profile-btn${isProfileSection ? ' header__profile-btn--active' : ''}`}
+              data-tour="header-profile"
               aria-label="Налаштування профілю"
               title="Налаштування профілю"
             >
@@ -87,6 +102,7 @@ function Layout() {
         <nav
           className={`sidebar ${menuOpen ? 'sidebar--open' : ''}`}
           aria-label="Головна навігація"
+          data-tour="sidebar-nav"
         >
           <ul className="sidebar__nav sidebar__nav--scroll">
             {isAdmin && (

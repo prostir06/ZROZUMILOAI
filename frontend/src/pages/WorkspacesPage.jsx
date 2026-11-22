@@ -16,7 +16,7 @@ function WorkspacesPage() {
 
   return (
     <div className="page">
-      <header className="page__header page__header--row">
+      <header className="page__header page__header--row" data-tour="workspaces-header">
         <div>
           <h2>Workspaces</h2>
           <p>Групуйте моделі та користувачів для спільної роботи</p>

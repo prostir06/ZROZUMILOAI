@@ -75,7 +75,7 @@ export default function ChatInput({
   const isSubmitDisabled = !input?.trim() || disabled || loading || streaming;
 
   return (
-    <form className="chat-input" onSubmit={handleSubmit}>
+    <form className="chat-input" onSubmit={handleSubmit} data-tour="chat-input">
       <textarea
         ref={textareaRef}
         value={input}

@@ -92,7 +92,7 @@ function ModelsPage() {
 
   return (
     <div className="page">
-      <header className="page__header">
+      <header className="page__header" data-tour="models-header">
         <h2>Моделі Ollama</h2>
         <p>Керуйте встановленими моделями або завантажуйте нові</p>
       </header>
