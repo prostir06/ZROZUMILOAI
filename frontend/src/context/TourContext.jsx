@@ -36,12 +36,7 @@ export function TourProvider({ children }) {
     }
   }, [steps, location.pathname, navigate]);
 
-  const finishTour = useCallback(() => {
-    setIsOpen(false);
-    markTourCompleted(userKey);
-  }, [userKey]);
-
-  const skipTour = useCallback(() => {
+  const completeTour = useCallback(() => {
     setIsOpen(false);
     markTourCompleted(userKey);
   }, [userKey]);
@@ -52,11 +47,11 @@ export function TourProvider({ children }) {
 
   const nextStep = useCallback(() => {
     if (stepIndex >= totalSteps - 1) {
-      finishTour();
+      completeTour();
       return;
     }
     openAtStep(stepIndex + 1);
-  }, [stepIndex, totalSteps, finishTour, openAtStep]);
+  }, [stepIndex, totalSteps, completeTour, openAtStep]);
 
   const prevStep = useCallback(() => {
     if (stepIndex <= 0) {
@@ -97,8 +92,8 @@ export function TourProvider({ children }) {
     startTour,
     nextStep,
     prevStep,
-    skipTour,
-    finishTour,
+    skipTour: completeTour,
+    finishTour: completeTour,
   }), [
     isOpen,
     stepIndex,
@@ -107,8 +102,7 @@ export function TourProvider({ children }) {
     startTour,
     nextStep,
     prevStep,
-    skipTour,
-    finishTour,
+    completeTour,
   ]);
 
   return (

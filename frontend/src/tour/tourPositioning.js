@@ -123,7 +123,7 @@ export function computePopoverPosition(
   };
   const safePopover = {
     width: Math.min(popoverSize?.width || 340, safeViewport.width - VIEWPORT_MARGIN * 2),
-    height: popoverSize?.height || 220,
+    height: Math.min(popoverSize?.height || 220, safeViewport.height - VIEWPORT_MARGIN * 2),
   };
 
   if (

@@ -67,4 +67,27 @@ describe('tourStorage', () => {
     expect(() => resetTourCompletion(5)).not.toThrow();
     expect(warnSpy).toHaveBeenCalledTimes(3);
   });
+
+  it('logs console.warn and never throws when localStorage getter throws SecurityError', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const originalDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      get() {
+        throw new Error('SecurityError');
+      },
+    });
+    try {
+      expect(isTourCompleted(5)).toBe(false);
+      expect(() => markTourCompleted(5)).not.toThrow();
+      expect(() => resetTourCompletion(5)).not.toThrow();
+      expect(warnSpy).toHaveBeenCalledTimes(3);
+    } finally {
+      if (originalDescriptor) {
+        Object.defineProperty(globalThis, 'localStorage', originalDescriptor);
+      } else {
+        delete globalThis.localStorage;
+      }
+    }
+  });
 });

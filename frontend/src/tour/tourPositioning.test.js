@@ -94,4 +94,20 @@ describe('tourPositioning', () => {
     expect(pos.top).toBeGreaterThanOrEqual(VIEWPORT_MARGIN);
     expect(pos.top + POPOVER.height).toBeLessThanOrEqual(tightViewport.height - VIEWPORT_MARGIN);
   });
+
+  it('keeps top within viewport margins on short viewports when popover height exceeds viewport height', () => {
+    const shortViewport = { width: 1024, height: 280 };
+    const tallPopover = { width: 340, height: 420 };
+
+    const centered = computePopoverPosition(null, tallPopover, shortViewport, 'center');
+    expect(centered.mode).toBe('centered');
+    expect(centered.top).toBeGreaterThanOrEqual(VIEWPORT_MARGIN);
+    expect(centered.top).toBeLessThanOrEqual(shortViewport.height - VIEWPORT_MARGIN);
+
+    const target = { top: 40, left: 100, right: 300, bottom: 90, width: 200, height: 50 };
+    const anchored = computePopoverPosition(target, tallPopover, shortViewport, 'bottom');
+    expect(anchored.mode).toBe('anchored');
+    expect(anchored.top).toBeGreaterThanOrEqual(VIEWPORT_MARGIN);
+    expect(anchored.top).toBeLessThanOrEqual(shortViewport.height - VIEWPORT_MARGIN);
+  });
 });

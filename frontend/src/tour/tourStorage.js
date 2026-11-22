@@ -14,22 +14,35 @@ export function getTourStorageKey(userId, version = TOUR_VERSION) {
   return `${KEY_PREFIX}_${version}_${userId}`;
 }
 
+function withTourStorage(userId, version, actionLabel, operation, fallbackValue) {
+  const key = getTourStorageKey(userId, version);
+  if (!key) {
+    return fallbackValue;
+  }
+  try {
+    if (typeof localStorage === 'undefined') {
+      return fallbackValue;
+    }
+    return operation(localStorage, key);
+  } catch (err) {
+    console.warn(`Failed to ${actionLabel} product tour status in localStorage:`, err);
+    return fallbackValue;
+  }
+}
+
 /**
  * Перевіряє, чи проходив користувач поточну версію туру.
  * @param {string | number | null | undefined} userId
  * @param {string} [version]
  */
 export function isTourCompleted(userId, version = TOUR_VERSION) {
-  const key = getTourStorageKey(userId, version);
-  if (!key || typeof localStorage === 'undefined') {
-    return false;
-  }
-  try {
-    return localStorage.getItem(key) === '1';
-  } catch (err) {
-    console.warn('Failed to read product tour status from localStorage:', err);
-    return false;
-  }
+  return withTourStorage(
+    userId,
+    version,
+    'read',
+    (storage, key) => storage.getItem(key) === '1',
+    false,
+  );
 }
 
 /**
@@ -38,15 +51,14 @@ export function isTourCompleted(userId, version = TOUR_VERSION) {
  * @param {string} [version]
  */
 export function markTourCompleted(userId, version = TOUR_VERSION) {
-  const key = getTourStorageKey(userId, version);
-  if (!key || typeof localStorage === 'undefined') {
-    return;
-  }
-  try {
-    localStorage.setItem(key, '1');
-  } catch (err) {
-    console.warn('Failed to save product tour status to localStorage:', err);
-  }
+  withTourStorage(
+    userId,
+    version,
+    'save',
+    (storage, key) => {
+      storage.setItem(key, '1');
+    },
+  );
 }
 
 /**
@@ -55,13 +67,12 @@ export function markTourCompleted(userId, version = TOUR_VERSION) {
  * @param {string} [version]
  */
 export function resetTourCompletion(userId, version = TOUR_VERSION) {
-  const key = getTourStorageKey(userId, version);
-  if (!key || typeof localStorage === 'undefined') {
-    return;
-  }
-  try {
-    localStorage.removeItem(key);
-  } catch (err) {
-    console.warn('Failed to reset product tour status in localStorage:', err);
-  }
+  withTourStorage(
+    userId,
+    version,
+    'reset',
+    (storage, key) => {
+      storage.removeItem(key);
+    },
+  );
 }

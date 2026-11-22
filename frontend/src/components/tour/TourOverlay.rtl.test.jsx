@@ -6,6 +6,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as AuthContextModule from '../../context/AuthContext';
 import { TourProvider, useTour } from '../../context/TourContext';
+import * as tourStorageModule from '../../tour/tourStorage';
 import { getTourStorageKey } from '../../tour/tourStorage';
 import TourOverlay, { TARGET_WAIT_TIMEOUT_MS } from './TourOverlay';
 
@@ -91,7 +92,9 @@ describe('TourContext + TourOverlay RTL', () => {
                 <div>
                   <nav data-tour="sidebar-nav">Sidebar</nav>
                   <div data-tour="chat-controls">Controls</div>
-                  <form data-tour="chat-input">Input</form>
+                  <form data-tour="chat-input">
+                    <textarea aria-label="Поле вводу чату" />
+                  </form>
                   <a href="/profile" data-tour="header-profile">Profile</a>
                 </div>
               )}
@@ -174,6 +177,8 @@ describe('TourContext + TourOverlay RTL', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Далі' }));
     expect(screen.getByText('Крок 4 із 8')).toBeInTheDocument();
     expect(screen.getByTestId('location-path')).toHaveTextContent('/admin/workspaces');
+    expect(screen.getByRole('dialog')).toHaveAttribute('data-tour-mode', 'centered');
+    expect(document.querySelector('.tour-spotlight')).toBeNull();
 
     const header = await screen.findByText('Workspaces');
     expect(header).toBeInTheDocument();
@@ -280,5 +285,99 @@ describe('TourContext + TourOverlay RTL', () => {
       </MemoryRouter>,
     );
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('re-centers target: null step on pre-open resize and in-step window resize', () => {
+    localStorage.setItem(getTourStorageKey(10), '1');
+    const preOpenRender = renderTourApp();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 500 });
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 600 });
+    fireEvent.click(screen.getByRole('button', { name: 'Гід' }));
+
+    const preOpenDialog = screen.getByRole('dialog');
+    expect(preOpenDialog).toHaveAttribute('data-tour-mode', 'centered');
+    const preOpenLeft = parseFloat(preOpenDialog.style.left);
+    expect(preOpenLeft).toBe(80);
+    expect(preOpenLeft).not.toBe(470);
+    expect(preOpenLeft).toBeGreaterThanOrEqual(12);
+    expect(preOpenLeft).toBeLessThan(500);
+    preOpenRender.unmount();
+
+    localStorage.clear();
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 });
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 800 });
+    renderTourApp();
+
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveStyle({ left: '470px', top: '290px' });
+
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 500 });
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 600 });
+    fireEvent(window, new Event('resize'));
+
+    const resizedLeft = parseFloat(dialog.style.left);
+    expect(resizedLeft).toBe(80);
+    expect(resizedLeft).not.toBe(470);
+    expect(resizedLeft).toBeGreaterThanOrEqual(12);
+    expect(resizedLeft).toBeLessThan(500);
+    expect(dialog).toHaveStyle({ left: '80px', top: '190px' });
+  });
+
+  it('traps Tab and Shift+Tab focus inside the dialog without escaping to background elements', () => {
+    renderTourApp();
+    const dialog = screen.getByRole('dialog');
+    const closeBtn = screen.getByRole('button', { name: 'Закрити тур' });
+    const nextBtn = screen.getByRole('button', { name: 'Далі' });
+    const bgInput = screen.getByLabelText('Поле вводу чату');
+
+    expect(dialog).toHaveFocus();
+    fireEvent.keyDown(document, { key: 'Tab' });
+    expect(closeBtn).toHaveFocus();
+
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
+    expect(nextBtn).toHaveFocus();
+
+    fireEvent.keyDown(document, { key: 'Tab' });
+    expect(closeBtn).toHaveFocus();
+
+    dialog.focus();
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
+    expect(nextBtn).toHaveFocus();
+    expect(dialog.contains(document.activeElement)).toBe(true);
+
+    bgInput.focus();
+    expect(bgInput).toHaveFocus();
+    fireEvent.keyDown(document, { key: 'Tab' });
+    expect(closeBtn).toHaveFocus();
+
+    bgInput.focus();
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
+    expect(nextBtn).toHaveFocus();
+  });
+
+  it('supports Back button, Close button marking completion, and ignores Arrow keys inside textarea', () => {
+    const markCompletedSpy = vi.spyOn(tourStorageModule, 'markTourCompleted');
+    renderTourApp();
+
+    expect(screen.getByText('Крок 1 із 5')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Далі' }));
+    expect(screen.getByText('Крок 2 із 5')).toBeInTheDocument();
+
+    const textarea = screen.getByLabelText('Поле вводу чату');
+    textarea.focus();
+    fireEvent.keyDown(textarea, { key: 'ArrowRight' });
+    expect(screen.getByText('Крок 2 із 5')).toBeInTheDocument();
+    fireEvent.keyDown(textarea, { key: 'ArrowLeft' });
+    expect(screen.getByText('Крок 2 із 5')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Назад' }));
+    expect(screen.getByText('Крок 1 із 5')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Закрити тур' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(markCompletedSpy).toHaveBeenCalledWith(10);
+    expect(localStorage.getItem(getTourStorageKey(10))).toBe('1');
   });
 });

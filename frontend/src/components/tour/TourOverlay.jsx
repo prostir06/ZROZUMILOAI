@@ -11,6 +11,14 @@ import {
 export const TARGET_WAIT_TIMEOUT_MS = 2500;
 
 const DEFAULT_POPOVER_SIZE = { width: 340, height: 220 };
+const FOCUSABLE_SELECTOR = [
+  'button:not(:disabled)',
+  '[href]',
+  'input:not(:disabled)',
+  'select:not(:disabled)',
+  'textarea:not(:disabled)',
+  '[tabindex]:not([tabindex="-1"])',
+].join(', ');
 
 function getViewportSize() {
   return {
@@ -30,27 +38,62 @@ function areRectsEqual(a, b) {
   );
 }
 
-function measureVisibleElement(selector) {
-  const element = document.querySelector(selector);
+function extractVisibleRect(element) {
   if (!element) {
-    return { element: null, rect: null };
+    return null;
   }
   const raw = element.getBoundingClientRect();
   const viewport = getViewportSize();
   if (!isRectVisibleInViewport(raw, viewport)) {
-    return { element, rect: null };
+    return null;
   }
   return {
-    element,
-    rect: {
-      top: raw.top,
-      left: raw.left,
-      right: raw.right,
-      bottom: raw.bottom,
-      width: raw.width,
-      height: raw.height,
-    },
+    top: raw.top,
+    left: raw.left,
+    right: raw.right,
+    bottom: raw.bottom,
+    width: raw.width,
+    height: raw.height,
   };
+}
+
+function isEditableTarget(element) {
+  return element instanceof HTMLElement && (
+    element.tagName === 'INPUT'
+    || element.tagName === 'TEXTAREA'
+    || element.tagName === 'SELECT'
+    || element.isContentEditable
+  );
+}
+
+function trapDialogFocus(event, container) {
+  if (!container) {
+    return;
+  }
+  const focusables = Array.from(container.querySelectorAll(FOCUSABLE_SELECTOR));
+  if (focusables.length === 0) {
+    event.preventDefault();
+    container.focus({ preventScroll: true });
+    return;
+  }
+  const first = focusables[0];
+  const last = focusables[focusables.length - 1];
+  const active = document.activeElement;
+  const isFocusableInside = active !== container
+    && container.contains(active)
+    && focusables.includes(active);
+
+  if (event.shiftKey) {
+    if (!isFocusableInside || active === first) {
+      event.preventDefault();
+      last.focus({ preventScroll: true });
+    }
+    return;
+  }
+  if (!isFocusableInside || active === last) {
+    event.preventDefault();
+    first.focus({ preventScroll: true });
+  }
 }
 
 function TourOverlay() {
@@ -66,7 +109,7 @@ function TourOverlay() {
   } = useTour();
   const location = useLocation();
 
-  const [targetRect, setTargetRect] = useState(null);
+  const [targetState, setTargetState] = useState({ stepId: null, rect: null });
   const [viewport, setViewport] = useState(() => (
     typeof window !== 'undefined' ? getViewportSize() : { width: 1280, height: 800 }
   ));
@@ -76,49 +119,80 @@ function TourOverlay() {
   const previousFocusRef = useRef(null);
   const wasOpenRef = useRef(false);
 
-  const updateTargetMeasurement = useCallback((selector, shouldScroll = false) => {
+  const targetRect = isOpen && currentStep?.target && targetState.stepId === currentStep.id
+    ? targetState.rect
+    : null;
+
+  const updateTargetState = useCallback((stepId, rect) => {
+    setTargetState((prev) => {
+      if (prev.stepId === stepId && areRectsEqual(prev.rect, rect)) {
+        return prev;
+      }
+      return { stepId, rect };
+    });
+  }, []);
+
+  const updateTargetMeasurement = useCallback((stepId, selector, shouldScroll = false) => {
     const element = document.querySelector(selector);
     if (!element) {
-      setTargetRect(null);
+      updateTargetState(stepId, null);
       return false;
     }
     if (shouldScroll && typeof element.scrollIntoView === 'function') {
       element.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
     }
-    const { rect } = measureVisibleElement(selector);
-    setTargetRect((prev) => (areRectsEqual(prev, rect) ? prev : rect));
+    updateTargetState(stepId, extractVisibleRect(element));
     return true;
-  }, []);
+  }, [updateTargetState]);
 
   const currentPath = location.pathname;
 
   useEffect(() => {
+    if (!isOpen || typeof window === 'undefined') {
+      return undefined;
+    }
+    const syncViewport = () => {
+      const next = getViewportSize();
+      setViewport((prev) => (
+        prev.width === next.width && prev.height === next.height ? prev : next
+      ));
+    };
+    syncViewport();
+    window.addEventListener('resize', syncViewport);
+    return () => window.removeEventListener('resize', syncViewport);
+  }, [isOpen]);
+
+  useEffect(() => {
     if (!isOpen || !currentStep || !currentPath) {
-      setTargetRect(null);
+      setTargetState((prev) => (
+        prev.stepId === null && prev.rect === null ? prev : { stepId: null, rect: null }
+      ));
       return undefined;
     }
 
     if (!currentStep.target) {
-      setTargetRect(null);
+      setTargetState((prev) => (
+        prev.stepId === null && prev.rect === null ? prev : { stepId: null, rect: null }
+      ));
       return undefined;
     }
 
+    const stepId = currentStep.id;
     const selector = `[data-tour="${currentStep.target}"]`;
     let observer = null;
     let timeoutId = null;
     let settled = false;
 
-    const handleViewportChange = () => {
-      setViewport(getViewportSize());
-      const { rect } = measureVisibleElement(selector);
-      setTargetRect((prev) => (areRectsEqual(prev, rect) ? prev : rect));
+    const handleTargetViewportChange = () => {
+      const rect = extractVisibleRect(document.querySelector(selector));
+      updateTargetState(stepId, rect);
     };
 
-    if (updateTargetMeasurement(selector, true)) {
+    if (updateTargetMeasurement(stepId, selector, true)) {
       settled = true;
     } else if (typeof MutationObserver !== 'undefined') {
       observer = new MutationObserver(() => {
-        if (!settled && updateTargetMeasurement(selector, true)) {
+        if (!settled && updateTargetMeasurement(stepId, selector, true)) {
           settled = true;
           if (timeoutId !== null) {
             window.clearTimeout(timeoutId);
@@ -134,23 +208,23 @@ function TourOverlay() {
           settled = true;
           observer?.disconnect();
           observer = null;
-          setTargetRect(null);
+          updateTargetState(stepId, null);
         }
       }, TARGET_WAIT_TIMEOUT_MS);
     }
 
-    window.addEventListener('resize', handleViewportChange);
-    window.addEventListener('scroll', handleViewportChange, true);
+    window.addEventListener('resize', handleTargetViewportChange);
+    window.addEventListener('scroll', handleTargetViewportChange, true);
 
     return () => {
       if (timeoutId !== null) {
         window.clearTimeout(timeoutId);
       }
       observer?.disconnect();
-      window.removeEventListener('resize', handleViewportChange);
-      window.removeEventListener('scroll', handleViewportChange, true);
+      window.removeEventListener('resize', handleTargetViewportChange);
+      window.removeEventListener('scroll', handleTargetViewportChange, true);
     };
-  }, [isOpen, currentStep, currentPath, updateTargetMeasurement]);
+  }, [isOpen, currentStep, currentPath, updateTargetMeasurement, updateTargetState]);
 
   useLayoutEffect(() => {
     if (!isOpen || !currentStep || !popoverRef.current) {
@@ -195,14 +269,15 @@ function TourOverlay() {
         skipTour();
         return;
       }
+      if (event.key === 'Tab') {
+        trapDialogFocus(event, popoverRef.current);
+        return;
+      }
       const target = event.target;
-      const isEditingText = target instanceof HTMLElement && (
-        target.tagName === 'INPUT'
-        || target.tagName === 'TEXTAREA'
-        || target.tagName === 'SELECT'
-        || target.isContentEditable
-      );
-      if (isEditingText) {
+      if (
+        isEditableTarget(target)
+        || (target === document && isEditableTarget(document.activeElement))
+      ) {
         return;
       }
       if (event.key === 'ArrowRight') {

@@ -73,6 +73,8 @@
   position: fixed;
   z-index: 2001;
   width: min(360px, calc(100vw - 24px));
+  max-height: calc(100vh - 24px);
+  overflow-y: auto;
   padding: 1.125rem 1.25rem;
   background: var(--color-surface-solid);
   backdrop-filter: var(--glass-blur);
