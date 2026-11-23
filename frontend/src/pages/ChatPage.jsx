@@ -6,6 +6,7 @@ import { useChats } from '../context/ChatContext';
 import { useWorkspaces } from '../context/WorkspaceContext';
 import { useChatScroll } from '../hooks/useChatScroll';
 import { useChatStream } from '../hooks/useChatStream';
+import ChatEmptyState from '../components/chat/ChatEmptyState';
 import ChatInput from '../components/chat/ChatInput';
 import ChatMessage from '../components/chat/ChatMessage';
 import ModelSelector from '../components/chat/ModelSelector';
@@ -217,21 +218,23 @@ function ChatPage() {
     }
   }, [navigate, workspaces]);
 
-  const handleSend = async (event) => {
-    event?.preventDefault?.();
-    if (!input.trim() || !selectedModel || loading) return;
+  const sendMessage = async (rawText, { clearInput = false } = {}) => {
+    const trimmed = rawText?.trim();
+    if (!trimmed || !selectedModel || loading || streaming) return;
 
     if (workspaceLocked && !selectedWorkspaceId) {
       return;
     }
 
-    const userMessage = { role: 'user', content: input.trim() };
+    const userMessage = { role: 'user', content: trimmed };
     const newMessages = [...messages, userMessage];
     const chatTitle = title === 'Новий чат' ? buildChatTitle(userMessage.content) : title;
     const workspaceId = selectedWorkspaceId ? Number(selectedWorkspaceId) : null;
 
     setMessages([...newMessages, { role: 'assistant', content: '' }]);
-    setInput('');
+    if (clearInput) {
+      setInput('');
+    }
     setTitle(chatTitle);
 
     let activeChatId = chatId;
@@ -298,6 +301,15 @@ function ChatPage() {
         }
       },
     });
+  };
+
+  const handleSend = async (event) => {
+    event?.preventDefault?.();
+    await sendMessage(input, { clearInput: true });
+  };
+
+  const handleSelectFaq = (question) => {
+    sendMessage(question, { clearInput: false });
   };
 
   const handleStopGeneration = useCallback(() => {
@@ -374,6 +386,8 @@ function ChatPage() {
     ? 'Почніть діалог у призначеному workspace'
     : 'Оберіть workspace, модель та почніть діалог';
 
+  const isChatDisabled = !selectedModel || (workspaceLocked && !selectedWorkspaceId) || loading || streaming;
+
   return (
     <div className="page page--chat">
       <header className="page__header page__header--row">
@@ -417,9 +431,11 @@ function ChatPage() {
           aria-live="polite"
         >
           {messages.length === 0 && (
-            <div className="chat-empty">
-              <p>Напишіть повідомлення, щоб почати розмову</p>
-            </div>
+            <ChatEmptyState
+              workspace={activeWorkspace}
+              disabled={isChatDisabled}
+              onSelectFaq={handleSelectFaq}
+            />
           )}
           {messages.map((msg, index) => (
             <ChatMessage

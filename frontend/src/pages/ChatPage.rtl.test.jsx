@@ -143,4 +143,73 @@ describe('ChatPage RTL interactions', () => {
     ).toBeInTheDocument();
     expect(screen.queryByLabelText('Текст повідомлення')).not.toBeInTheDocument();
   });
+
+  it('renders workspace greeting and sends FAQ chip question in one click without losing input draft', async () => {
+    vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({ isAdmin: false });
+    vi.spyOn(WorkspaceContextModule, 'useWorkspaces').mockReturnValue({
+      workspaces: [{
+        ...SAMPLE_WORKSPACE,
+        embed_greeting: 'Вітаю на курсі лідерства!',
+        embed_faq_questions: ['Яка програма курсу?', 'Як отримати сертифікат?'],
+      }],
+    });
+    const createChatSpy = vi.spyOn(api, 'createChat').mockResolvedValue({ id: 91 });
+    const streamSpy = vi.spyOn(api, 'chatStream').mockImplementation(
+      async (_model, _messages, onChunk) => {
+        onChunk({ message: { content: 'Програма складається з 5 модулів.' } });
+      },
+    );
+
+    renderChatAt('/workspace/10');
+
+    expect(await screen.findByText('Вітаю на курсі лідерства!')).toBeInTheDocument();
+    const chip = screen.getByRole('button', { name: 'Яка програма курсу?' });
+    await waitFor(() => expect(chip).not.toBeDisabled());
+
+    const textarea = screen.getByLabelText('Текст повідомлення');
+    fireEvent.change(textarea, { target: { value: 'Моя чернетка' } });
+
+    fireEvent.click(chip);
+
+    await waitFor(() => {
+      expect(createChatSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          model: 'llama3.2:latest',
+          workspace: 10,
+          messages: [{ role: 'user', content: 'Яка програма курсу?' }],
+        }),
+      );
+      expect(streamSpy).toHaveBeenCalledWith(
+        'llama3.2:latest',
+        [{ role: 'user', content: 'Яка програма курсу?' }],
+        expect.any(Function),
+        10,
+        expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      );
+    });
+
+    expect(await screen.findByText('Програма складається з 5 модулів.')).toBeInTheDocument();
+    expect(screen.queryByText('Вітаю на курсі лідерства!')).not.toBeInTheDocument();
+    expect(textarea).toHaveValue('Моя чернетка');
+  });
+
+  it('disables FAQ chips when no chat models are available', async () => {
+    vi.spyOn(api, 'getModels').mockResolvedValue({ models: [] });
+    vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({ isAdmin: false });
+    vi.spyOn(WorkspaceContextModule, 'useWorkspaces').mockReturnValue({
+      workspaces: [{
+        ...SAMPLE_WORKSPACE,
+        model_names: [],
+        embed_faq_questions: ['Питання без моделі'],
+      }],
+    });
+    const createChatSpy = vi.spyOn(api, 'createChat');
+
+    renderChatAt('/workspace/10');
+
+    const chip = await screen.findByRole('button', { name: 'Питання без моделі' });
+    expect(chip).toBeDisabled();
+    fireEvent.click(chip);
+    expect(createChatSpy).not.toHaveBeenCalled();
+  });
 });
