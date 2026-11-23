@@ -257,6 +257,42 @@ describe('useWorkspacesAdmin hook', () => {
       }),
     );
   });
+
+  it('calls onWorkspacesChange after save and delete and warns without throwing if it rejects', async () => {
+    vi.spyOn(api, 'createWorkspace').mockResolvedValue({ id: 55, name: 'Synced WS' });
+    vi.spyOn(api, 'deleteWorkspace').mockResolvedValue({});
+    vi.spyOn(api, 'getWorkspaces').mockResolvedValue([]);
+    vi.spyOn(api, 'getUsers').mockResolvedValue([]);
+    vi.spyOn(api, 'getModels').mockResolvedValue({ models: [] });
+    vi.spyOn(api, 'getTelegramBots').mockResolvedValue([]);
+    globalThis.window.confirm = vi.fn().mockReturnValue(true);
+
+    const onWorkspacesChange = vi
+      .fn()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error('Refresh failed'));
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    let hookValue;
+    function TestComponent() {
+      hookValue = useWorkspacesAdmin({ onWorkspacesChange });
+      return React.createElement('div');
+    }
+
+    renderToString(React.createElement(TestComponent));
+
+    hookValue.openCreateForm();
+    hookValue.handleNameChange({ target: { value: 'Synced WS' } });
+    await hookValue.handleSave();
+    expect(onWorkspacesChange).toHaveBeenCalledTimes(1);
+
+    await expect(hookValue.handleDelete(55, 'Synced WS')).resolves.not.toThrow();
+    expect(onWorkspacesChange).toHaveBeenCalledTimes(2);
+    expect(warnSpy).toHaveBeenCalledWith(
+      'Failed to refresh workspace context:',
+      expect.any(Error),
+    );
+  });
 });
 
 describe('WorkspaceModal component', () => {
@@ -400,6 +436,18 @@ describe('WorkspaceModal component', () => {
     expect(html).not.toContain('(зараз у: Current WS)');
     expect(html).toContain('Unassigned Bot');
     expect(html).toContain('@unassigned_bot');
+  });
+
+  it('renders clarified greeting and FAQ labels shared across chat, Telegram, and widget', () => {
+    const html = renderToString(
+      <WorkspaceModal
+        {...defaultProps}
+        formMode="create"
+      />,
+    );
+
+    expect(html).toContain('Привітання чату / віджета (опційно)');
+    expect(html).toContain('Швидкі питання FAQ (чат, Telegram, віджет — по одному на рядок)');
   });
 
   it('catches error and logs when loadWidgetTokens fails', async () => {

@@ -1,8 +1,12 @@
+import { useOptionalWorkspaces } from '../context/WorkspaceContext';
 import useWorkspacesAdmin from './workspaces/useWorkspacesAdmin';
 import WorkspaceModal from './workspaces/WorkspaceModal';
 
 function WorkspacesPage() {
-  const admin = useWorkspacesAdmin();
+  const workspaceContext = useOptionalWorkspaces();
+  const admin = useWorkspacesAdmin({
+    onWorkspacesChange: workspaceContext?.refreshWorkspaces,
+  });
   const {
     workspaces,
     loading,

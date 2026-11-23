@@ -90,7 +90,7 @@ export default function WorkspaceModal({
         </div>
 
         <div className="form__group">
-          <label htmlFor="workspace_embed_greeting">Привітання embed (опційно)</label>
+          <label htmlFor="workspace_embed_greeting">Привітання чату / віджета (опційно)</label>
           <input
             id="workspace_embed_greeting"
             value={form.embed_greeting}
@@ -100,7 +100,7 @@ export default function WorkspaceModal({
         </div>
 
         <div className="form__group">
-          <label htmlFor="workspace_embed_faq">FAQ embed (по одному питанню на рядок)</label>
+          <label htmlFor="workspace_embed_faq">Швидкі питання FAQ (чат, Telegram, віджет — по одному на рядок)</label>
           <textarea
             id="workspace_embed_faq"
             value={form.embed_faq_questions}

@@ -54,3 +54,7 @@ export function useWorkspaces() {
   }
   return context;
 }
+
+export function useOptionalWorkspaces() {
+  return useContext(WorkspaceContext);
+}

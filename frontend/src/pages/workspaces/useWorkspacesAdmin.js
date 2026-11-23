@@ -33,6 +33,7 @@ export function useWorkspacesAdmin({
   initialFormMode = null,
   initialEditingId = null,
   initialForm = null,
+  onWorkspacesChange = null,
 } = {}) {
   const [workspaces, setWorkspaces] = useState(initialWorkspaces);
   const [users, setUsers] = useState(initialUsers);
@@ -230,6 +231,17 @@ export function useWorkspacesAdmin({
     setForm((prev) => ({ ...prev, model_name: event.target.value }));
   };
 
+  const notifyWorkspacesChanged = async () => {
+    if (!onWorkspacesChange) {
+      return;
+    }
+    try {
+      await onWorkspacesChange();
+    } catch (err) {
+      console.warn('Failed to refresh workspace context:', err);
+    }
+  };
+
   const handleSave = async (event) => {
     if (event?.preventDefault) {
       event.preventDefault();
@@ -272,6 +284,7 @@ export function useWorkspacesAdmin({
       }
       resetForm();
       await loadData();
+      await notifyWorkspacesChanged();
     } catch (err) {
       console.error('Failed to save workspace:', err);
       setError(err.message || 'Помилка збереження workspace');
@@ -290,6 +303,7 @@ export function useWorkspacesAdmin({
         resetForm();
       }
       await loadData();
+      await notifyWorkspacesChanged();
     } catch (err) {
       console.error('Failed to delete workspace:', err);
       setError(err.message || 'Помилка видалення workspace');
