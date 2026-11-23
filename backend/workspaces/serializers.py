@@ -10,6 +10,27 @@ User = get_user_model()
 
 SEARCH_SOURCE_CHOICES = [choice[0] for choice in Workspace.SearchSource.choices]
 LLM_PROVIDER_CHOICES = [choice[0] for choice in Workspace.LLMProvider.choices]
+MAX_FAQ_QUESTIONS = 8
+MAX_FAQ_LENGTH = 200
+
+
+def normalize_faq_questions(raw_faq):
+    """Нормалізувати список коротких FAQ: лише непорожні унікальні рядки (до 8)."""
+    if not isinstance(raw_faq, list):
+        return []
+    cleaned = []
+    seen = set()
+    for item in raw_faq:
+        if not isinstance(item, str):
+            continue
+        text = item.strip()[:MAX_FAQ_LENGTH]
+        if not text or text in seen:
+            continue
+        seen.add(text)
+        cleaned.append(text)
+        if len(cleaned) >= MAX_FAQ_QUESTIONS:
+            break
+    return cleaned
 
 
 class WorkspaceUserSerializer(serializers.ModelSerializer):
@@ -130,22 +151,15 @@ class WorkspaceSerializer(serializers.ModelSerializer):
         return text[:500]
 
     def validate_embed_faq_questions(self, value):
-        """Список рядків FAQ для embed (макс. 8 коротких питань)."""
+        """Список рядків FAQ для чату, Telegram та embed (макс. 8 коротких питань)."""
         if value is None or value == '':
             return []
         if not isinstance(value, list):
             raise serializers.ValidationError('FAQ має бути списком рядків')
-        cleaned = []
-        try:
-            for item in value:
-                text = str(item).strip()
-                if text:
-                    cleaned.append(text[:200])
-                if len(cleaned) >= 8:
-                    break
-        except (TypeError, ValueError) as exc:
-            raise serializers.ValidationError('Некоректний список FAQ') from exc
-        return cleaned
+        for item in value:
+            if not isinstance(item, str):
+                raise serializers.ValidationError('Некоректний список FAQ')
+        return normalize_faq_questions(value)
 
     def validate(self, attrs):
         initial = getattr(self, 'initial_data', {}) or {}
@@ -252,6 +266,9 @@ class WorkspaceSerializer(serializers.ModelSerializer):
 class WorkspaceBriefSerializer(serializers.ModelSerializer):
     """Workspace info for chat selection."""
 
+    embed_greeting = serializers.SerializerMethodField()
+    embed_faq_questions = serializers.SerializerMethodField()
+
     class Meta:
         model = Workspace
         fields = (
@@ -261,8 +278,16 @@ class WorkspaceBriefSerializer(serializers.ModelSerializer):
             'temperature',
             'model_names',
             'llm_provider',
+            'embed_greeting',
+            'embed_faq_questions',
         )
         read_only_fields = fields
+
+    def get_embed_greeting(self, obj):
+        return obj.embed_greeting.strip() if isinstance(obj.embed_greeting, str) else ''
+
+    def get_embed_faq_questions(self, obj):
+        return normalize_faq_questions(obj.embed_faq_questions)
 
 
 class WidgetTokenSerializer(serializers.ModelSerializer):
