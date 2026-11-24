@@ -191,6 +191,10 @@ class AnalyticsCsvExportApiTests(APITestCase):
             username='export_teacher',
             password='password123',
         )
+        self.student = User.objects.create_user(
+            username='export_student',
+            password='password123',
+        )
         self.outsider = User.objects.create_user(
             username='export_outsider',
             password='password123',
@@ -201,7 +205,8 @@ class AnalyticsCsvExportApiTests(APITestCase):
             email='admin@example.com',
         )
         self.workspace = Workspace.objects.create(name='Physics 101')
-        self.workspace.users.add(self.teacher)
+        self.workspace.curators.add(self.teacher)
+        self.workspace.users.add(self.student)
 
         self.url = reverse(
             'workspace_analytics_export',
@@ -216,6 +221,12 @@ class AnalyticsCsvExportApiTests(APITestCase):
     def test_unassigned_user_returns_403(self):
         """Користувач без доступу до воркспейсу отримує 403."""
         self.client.force_authenticate(user=self.outsider)
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_student_in_users_returns_403(self):
+        """Звичайний студент із Workspace.users отримує 403."""
+        self.client.force_authenticate(user=self.student)
         response = self.client.get(self.url)
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
 

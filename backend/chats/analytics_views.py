@@ -15,13 +15,14 @@ from chats.analytics_service import (
 )
 from chats.models import WorkspaceChatLog
 from workspaces.models import Workspace
+from workspaces.permissions import can_manage_workspace
 
 
 class WorkspaceAnalyticsView(APIView):
     """
     Get aggregated analytics and KPIs for a specific workspace.
 
-    Access permitted to superusers, staff, and assigned workspace teachers.
+    Access permitted to superusers, staff, and assigned workspace curators.
     """
 
     permission_classes = [IsAuthenticated]
@@ -30,12 +31,7 @@ class WorkspaceAnalyticsView(APIView):
         """Return analytics KPIs and knowledge gaps for the workspace."""
         workspace = get_object_or_404(Workspace, pk=workspace_id)
 
-        is_privileged = request.user.is_staff or request.user.is_superuser
-        has_access = (
-            is_privileged
-            or workspace.users.filter(pk=request.user.pk).exists()
-        )
-        if not has_access:
+        if not can_manage_workspace(request.user, workspace):
             return Response(
                 {'detail': 'Доступ заборонено'},
                 status=status.HTTP_403_FORBIDDEN,
@@ -55,7 +51,7 @@ class WorkspaceAnalyticsExportView(APIView):
     """
     Export workspace analytics data as Cyrillic-compatible CSV.
 
-    Access permitted to superusers, staff, and assigned workspace teachers.
+    Access permitted to superusers, staff, and assigned workspace curators.
     """
 
     permission_classes = [IsAuthenticated]
@@ -64,12 +60,7 @@ class WorkspaceAnalyticsExportView(APIView):
         """Return CSV file attachment for workspace analytics."""
         workspace = get_object_or_404(Workspace, pk=workspace_id)
 
-        is_privileged = request.user.is_staff or request.user.is_superuser
-        has_access = (
-            is_privileged
-            or workspace.users.filter(pk=request.user.pk).exists()
-        )
-        if not has_access:
+        if not can_manage_workspace(request.user, workspace):
             return Response(
                 {'detail': 'Доступ заборонено'},
                 status=status.HTTP_403_FORBIDDEN,
@@ -102,7 +93,7 @@ class WorkspaceKnowledgeGapResolveView(APIView):
     """
     Mark a knowledge gap (workspace chat log) as resolved or unresolved.
 
-    Access permitted to superusers, staff, and assigned workspace teachers.
+    Access permitted to superusers, staff, and assigned workspace curators.
     """
 
     permission_classes = [IsAuthenticated]
@@ -111,12 +102,7 @@ class WorkspaceKnowledgeGapResolveView(APIView):
         """Toggle or set resolved status on the workspace chat log."""
         workspace = get_object_or_404(Workspace, pk=workspace_id)
 
-        is_privileged = request.user.is_staff or request.user.is_superuser
-        has_access = (
-            is_privileged
-            or workspace.users.filter(pk=request.user.pk).exists()
-        )
-        if not has_access:
+        if not can_manage_workspace(request.user, workspace):
             return Response(
                 {'detail': 'Доступ заборонено'},
                 status=status.HTTP_403_FORBIDDEN,

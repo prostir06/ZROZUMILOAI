@@ -478,6 +478,10 @@ class WorkspaceAnalyticsApiTests(APITestCase):
             username='teacher',
             password='password123',
         )
+        self.student = User.objects.create_user(
+            username='student',
+            password='password123',
+        )
         self.outsider = User.objects.create_user(
             username='outsider',
             password='password123',
@@ -488,7 +492,8 @@ class WorkspaceAnalyticsApiTests(APITestCase):
             email='admin@example.com',
         )
         self.workspace = Workspace.objects.create(name='Math 202')
-        self.workspace.users.add(self.teacher)
+        self.workspace.curators.add(self.teacher)
+        self.workspace.users.add(self.student)
 
         self.url = reverse(
             'workspace_analytics',
@@ -503,6 +508,12 @@ class WorkspaceAnalyticsApiTests(APITestCase):
     def test_unassigned_user_forbidden(self):
         """Користувач, не призначений до простору, отримує 403."""
         self.client.force_authenticate(user=self.outsider)
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_student_in_users_forbidden_403(self):
+        """Звичайний студент із Workspace.users отримує 403."""
+        self.client.force_authenticate(user=self.student)
         response = self.client.get(self.url)
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
 
@@ -559,6 +570,10 @@ class WorkspaceKnowledgeGapResolveApiTests(APITestCase):
             username='teacher',
             password='password123',
         )
+        self.student = User.objects.create_user(
+            username='student',
+            password='password123',
+        )
         self.outsider = User.objects.create_user(
             username='outsider',
             password='password123',
@@ -569,7 +584,8 @@ class WorkspaceKnowledgeGapResolveApiTests(APITestCase):
             email='admin@example.com',
         )
         self.workspace = Workspace.objects.create(name='Physics 101')
-        self.workspace.users.add(self.teacher)
+        self.workspace.curators.add(self.teacher)
+        self.workspace.users.add(self.student)
 
         self.other_workspace = Workspace.objects.create(name='Chemistry 101')
 
@@ -594,6 +610,12 @@ class WorkspaceKnowledgeGapResolveApiTests(APITestCase):
     def test_outsider_forbidden_403(self):
         """Користувач без доступу до простору отримує 403."""
         self.client.force_authenticate(user=self.outsider)
+        response = self.client.patch(self.resolve_url, {'resolved': True})
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_student_in_users_forbidden_403(self):
+        """Звичайний студент із Workspace.users отримує 403."""
+        self.client.force_authenticate(user=self.student)
         response = self.client.patch(self.resolve_url, {'resolved': True})
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
 

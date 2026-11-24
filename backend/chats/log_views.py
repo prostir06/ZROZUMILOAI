@@ -18,6 +18,12 @@ from llm.admission import (
 )
 from llm.base import LLMProviderError
 from llm.ollama_provider import OllamaProvider
+from workspaces.permissions import (
+    IsAdminOrCurator,
+    can_manage_workspace,
+    get_manageable_workspaces,
+    is_admin,
+)
 
 from .analytics_service import filter_logs_by_date_range
 from .export_service import (
@@ -35,9 +41,11 @@ from .table_analysis import analyze_chat_table, pick_chat_model
 logger = logging.getLogger(__name__)
 
 
-def filtered_chat_logs(params):
-    """Та сама вибірка, що в таблиці Chats Info."""
+def filtered_chat_logs(params, user=None):
+    """Та сама вибірка, що в таблиці Chats Info (обмежена для куратора)."""
     logs = WorkspaceChatLog.objects.select_related('workspace', 'user')
+    if user is not None and not is_admin(user):
+        logs = logs.filter(workspace__in=get_manageable_workspaces(user))
     needs_handoff = params.get('needs_handoff')
     if needs_handoff in (True, '1', 'true', 'yes'):
         logs = logs.filter(needs_handoff=True)
@@ -73,13 +81,13 @@ def filtered_chat_logs(params):
 
 
 class WorkspaceChatLogListView(APIView):
-    """Список записаних чатів workspace (лише admin) з фільтрами і пагінацією."""
+    """Список записаних чатів workspace (admin і куратор) з фільтрами і пагінацією."""
 
-    permission_classes = (IsAdminUser,)
+    permission_classes = (IsAdminOrCurator,)
 
     def get(self, request):
         try:
-            logs = filtered_chat_logs(request.query_params)
+            logs = filtered_chat_logs(request.query_params, user=request.user)
 
             try:
                 limit = min(max(int(request.query_params.get('limit', 50)), 1), 200)
@@ -106,9 +114,12 @@ class WorkspaceChatLogListView(APIView):
 
 
 class WorkspaceChatLogDetailView(APIView):
-    """Оновити feedback/handoff або видалити запис Chats Info (admin)."""
+    """Оновити feedback/handoff (admin/куратор) або видалити запис Chats Info (admin)."""
 
-    permission_classes = (IsAdminUser,)
+    def get_permissions(self):
+        if self.request.method == 'DELETE':
+            return [IsAdminUser()]
+        return [IsAdminOrCurator()]
 
     def patch(self, request, log_id):
         try:
@@ -119,6 +130,12 @@ class WorkspaceChatLogDetailView(APIView):
             return Response(
                 {'error': 'Запис не знайдено'},
                 status=status.HTTP_404_NOT_FOUND,
+            )
+
+        if log.workspace is None or not can_manage_workspace(request.user, log.workspace):
+            return Response(
+                {'error': 'Доступ заборонено'},
+                status=status.HTTP_403_FORBIDDEN,
             )
 
         error = apply_feedback_fields(log, request.data)
@@ -191,10 +208,10 @@ class WorkspaceChatLogFeedbackView(APIView):
 class WorkspaceChatLogAnalysisView(APIView):
     """Дашборд: локальна модель аналізує поточну таблицю чатів."""
 
-    permission_classes = (IsAdminUser,)
+    permission_classes = (IsAdminOrCurator,)
 
     def post(self, request):
-        logs = filtered_chat_logs(request.data)
+        logs = filtered_chat_logs(request.data, user=request.user)
         if logs.count() == 0:
             return Response(analyze_chat_table(logs, provider=None, model=''))
 
@@ -260,17 +277,18 @@ class WorkspaceChatLogClearView(APIView):
 
 
 class WorkspaceChatLogExportView(APIView):
-    """Експорт записів Chats Info (лише admin)."""
+    """Експорт записів Chats Info (admin і куратор)."""
 
-    permission_classes = (IsAdminUser,)
+    permission_classes = (IsAdminOrCurator,)
 
     def get(self, request):
         export_format = parse_export_format(request)
 
         try:
-            logs = WorkspaceChatLog.objects.select_related('workspace').order_by(
-                '-created_at',
-            )
+            logs = filtered_chat_logs(
+                request.query_params,
+                user=request.user,
+            ).order_by('-created_at')
             rows = serialize_logs(logs)
             timestamp = build_export_timestamp(logs)
             return build_export_response(rows, export_format, timestamp=timestamp)
