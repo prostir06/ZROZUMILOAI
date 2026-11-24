@@ -39,12 +39,29 @@ function PrivateRoute({ children }) {
 }
 
 function AdminRoute({ children }) {
-  const { isAdmin, loading } = useAuth();
+  const { isAdmin, canManageWorkspaces, loading } = useAuth();
 
   if (loading) {
     return <RouteFallback />;
   }
-  return isAdmin ? children : <Navigate to="/" replace />;
+  if (isAdmin) {
+    return children;
+  }
+  return <Navigate to={canManageWorkspaces ? '/admin/workspaces' : '/'} replace />;
+}
+
+function CuratorOrAdminRoute({ children }) {
+  const { canManageWorkspaces, loading } = useAuth();
+
+  if (loading) {
+    return <RouteFallback />;
+  }
+  return canManageWorkspaces ? children : <Navigate to="/" replace />;
+}
+
+function AdminIndexRedirect() {
+  const { isAdmin } = useAuth();
+  return <Navigate to={isAdmin ? '/admin/dashboard' : '/admin/workspaces'} replace />;
 }
 
 function RegisterRoute() {
@@ -103,19 +120,19 @@ function App() {
           <Route
             path="admin"
             element={(
-              <AdminRoute>
+              <CuratorOrAdminRoute>
                 <AdminLayout />
-              </AdminRoute>
+              </CuratorOrAdminRoute>
             )}
           >
-            <Route index element={<Navigate to="/admin/dashboard" replace />} />
-            <Route path="dashboard" element={<DashboardPage />} />
+            <Route index element={<AdminIndexRedirect />} />
+            <Route path="dashboard" element={<AdminRoute><DashboardPage /></AdminRoute>} />
             <Route path="workspaces" element={<WorkspacesPage />} />
-            <Route path="telegram-bots" element={<TelegramBotsPage />} />
+            <Route path="telegram-bots" element={<AdminRoute><TelegramBotsPage /></AdminRoute>} />
             <Route path="chats" element={<WorkspaceChatsPage />} />
-            <Route path="models" element={<ModelsPage />} />
-            <Route path="users" element={<UsersPage />} />
-            <Route path="backups" element={<BackupPage />} />
+            <Route path="models" element={<AdminRoute><ModelsPage /></AdminRoute>} />
+            <Route path="users" element={<AdminRoute><UsersPage /></AdminRoute>} />
+            <Route path="backups" element={<AdminRoute><BackupPage /></AdminRoute>} />
           </Route>
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />

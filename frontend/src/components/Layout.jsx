@@ -23,7 +23,7 @@ function workspaceIsActive(location, workspaceId, chats) {
 }
 
 function Layout() {
-  const { user, isAdmin } = useAuth();
+  const { user, isAdmin, canManageWorkspaces } = useAuth();
   const { startTour } = useTour();
   const { chats, loading: chatsLoading } = useChats();
   const { workspaces, loading: workspacesLoading } = useWorkspaces();
@@ -243,17 +243,17 @@ function Layout() {
             )}
           </ul>
 
-          {isAdmin && (
+          {canManageWorkspaces && (
             <div className="sidebar__footer">
               <NavLink
-                to="/admin"
+                to={isAdmin ? '/admin' : '/admin/workspaces'}
                 className={`sidebar__admin-btn${isAdminSection ? ' sidebar__admin-btn--active' : ''}`}
                 onClick={closeMenu}
-                aria-label="Адміністрування"
-                title="Адміністрування"
+                aria-label={isAdmin ? 'Адміністрування' : 'Кабінет куратора'}
+                title={isAdmin ? 'Адміністрування' : 'Кабінет куратора'}
               >
                 <SettingsIcon />
-                <span>Адміністрування</span>
+                <span>{isAdmin ? 'Адміністрування' : 'Кабінет куратора'}</span>
               </NavLink>
             </div>
           )}

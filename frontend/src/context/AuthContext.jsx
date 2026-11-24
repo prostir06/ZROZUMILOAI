@@ -56,6 +56,9 @@ export function AuthProvider({ children }) {
     setUser(null);
   }, []);
 
+  const isAdmin = Boolean(user?.is_staff);
+  const isCurator = Boolean(user?.is_curator);
+
   // P1: стабільне value — менше зайвих re-render у Layout/сторінок.
   const value = useMemo(() => ({
     user,
@@ -63,9 +66,11 @@ export function AuthProvider({ children }) {
     login,
     logout,
     isAuthenticated: !!user,
-    isAdmin: user?.is_staff || false,
+    isAdmin,
+    isCurator,
+    canManageWorkspaces: isAdmin || isCurator,
     allowRegistration,
-  }), [user, loading, login, logout, allowRegistration]);
+  }), [user, loading, login, logout, isAdmin, isCurator, allowRegistration]);
 
   return (
     <AuthContext.Provider value={value}>
@@ -80,4 +85,8 @@ export function useAuth() {
     throw new Error('useAuth must be used within AuthProvider');
   }
   return context;
+}
+
+export function useOptionalAuth() {
+  return useContext(AuthContext);
 }
