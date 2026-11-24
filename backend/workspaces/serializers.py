@@ -33,6 +33,29 @@ def normalize_faq_questions(raw_faq):
     return cleaned
 
 
+class WorkspaceGreetingFaqValidationMixin:
+    """Спільна валідація embed_greeting і embed_faq_questions без дублювання."""
+
+    def validate_embed_greeting(self, value):
+        """Обрізати привітання embed до безпечної довжини."""
+        try:
+            text = str(value or '').strip()
+        except (TypeError, ValueError) as exc:
+            raise serializers.ValidationError('Некоректне привітання') from exc
+        return text[:500]
+
+    def validate_embed_faq_questions(self, value):
+        """Список рядків FAQ для чату, Telegram та embed (макс. 8 коротких питань)."""
+        if value is None or value == '':
+            return []
+        if not isinstance(value, list):
+            raise serializers.ValidationError('FAQ має бути списком рядків')
+        for item in value:
+            if not isinstance(item, str):
+                raise serializers.ValidationError('Некоректний список FAQ')
+        return normalize_faq_questions(value)
+
+
 class WorkspaceUserSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
@@ -40,12 +63,23 @@ class WorkspaceUserSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
-class WorkspaceSerializer(serializers.ModelSerializer):
+class WorkspaceSerializer(
+    WorkspaceGreetingFaqValidationMixin,
+    serializers.ModelSerializer,
+):
     users = WorkspaceUserSerializer(many=True, read_only=True)
     user_ids = serializers.PrimaryKeyRelatedField(
         many=True,
         queryset=User.objects.all(),
         source='users',
+        write_only=True,
+        required=False,
+    )
+    curators = WorkspaceUserSerializer(many=True, read_only=True)
+    curator_ids = serializers.PrimaryKeyRelatedField(
+        many=True,
+        queryset=User.objects.all(),
+        source='curators',
         write_only=True,
         required=False,
     )
@@ -93,6 +127,8 @@ class WorkspaceSerializer(serializers.ModelSerializer):
             'embed_faq_questions',
             'users',
             'user_ids',
+            'curators',
+            'curator_ids',
             'telegram_bots',
             'telegram_bot_ids',
             'created_at',
@@ -141,25 +177,6 @@ class WorkspaceSerializer(serializers.ModelSerializer):
             if len(cleaned) >= 20:
                 break
         return cleaned
-
-    def validate_embed_greeting(self, value):
-        """Обрізати привітання embed до безпечної довжини."""
-        try:
-            text = str(value or '').strip()
-        except (TypeError, ValueError) as exc:
-            raise serializers.ValidationError('Некоректне привітання') from exc
-        return text[:500]
-
-    def validate_embed_faq_questions(self, value):
-        """Список рядків FAQ для чату, Telegram та embed (макс. 8 коротких питань)."""
-        if value is None or value == '':
-            return []
-        if not isinstance(value, list):
-            raise serializers.ValidationError('FAQ має бути списком рядків')
-        for item in value:
-            if not isinstance(item, str):
-                raise serializers.ValidationError('Некоректний список FAQ')
-        return normalize_faq_questions(value)
 
     def validate(self, attrs):
         initial = getattr(self, 'initial_data', {}) or {}
@@ -235,6 +252,7 @@ class WorkspaceSerializer(serializers.ModelSerializer):
     @transaction.atomic
     def create(self, validated_data):
         users = validated_data.pop('users', [])
+        curators = validated_data.pop('curators', [])
         api_key = validated_data.pop('meilisearch_api_key', None)
         telegram_bots = validated_data.pop('telegram_bot_ids', None)
         workspace = Workspace.objects.create(**validated_data)
@@ -243,6 +261,8 @@ class WorkspaceSerializer(serializers.ModelSerializer):
             workspace.save(update_fields=['meilisearch_api_key'])
         if users:
             workspace.users.set(users)
+        if curators:
+            workspace.curators.set(curators)
         if telegram_bots is not None:
             self._sync_telegram_bots(workspace, telegram_bots)
         return workspace
@@ -250,6 +270,7 @@ class WorkspaceSerializer(serializers.ModelSerializer):
     @transaction.atomic
     def update(self, instance, validated_data):
         users = validated_data.pop('users', None)
+        curators = validated_data.pop('curators', None)
         api_key = validated_data.pop('meilisearch_api_key', None)
         telegram_bots = validated_data.pop('telegram_bot_ids', None)
         for attr, value in validated_data.items():
@@ -258,9 +279,45 @@ class WorkspaceSerializer(serializers.ModelSerializer):
         instance.save()
         if users is not None:
             instance.users.set(users)
+        if curators is not None:
+            instance.curators.set(curators)
         if telegram_bots is not None:
             self._sync_telegram_bots(instance, telegram_bots)
         return instance
+
+
+class CuratorWorkspaceSerializer(
+    WorkspaceGreetingFaqValidationMixin,
+    serializers.ModelSerializer,
+):
+    """Серіалізатор для куратора: лише контент/поведінка без адмін-секретів."""
+
+    temperature = serializers.FloatField(
+        min_value=0.0,
+        max_value=2.0,
+        required=False,
+    )
+
+    class Meta:
+        model = Workspace
+        fields = (
+            'id',
+            'name',
+            'system_prompt',
+            'temperature',
+            'model_names',
+            'llm_provider',
+            'embed_greeting',
+            'embed_faq_questions',
+            'updated_at',
+        )
+        read_only_fields = (
+            'id',
+            'name',
+            'model_names',
+            'llm_provider',
+            'updated_at',
+        )
 
 
 class WorkspaceBriefSerializer(serializers.ModelSerializer):

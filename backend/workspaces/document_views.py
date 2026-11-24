@@ -2,9 +2,7 @@
 import logging
 
 from rest_framework import status
-from rest_framework.exceptions import NotFound
 from rest_framework.parsers import FormParser, MultiPartParser
-from rest_framework.permissions import IsAdminUser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -13,9 +11,9 @@ from .document_serializers import (
     WorkspaceDocumentUploadSerializer,
 )
 from .models import WorkspaceDocument
+from .permissions import IsAdminOrCurator, get_manageable_workspace_or_404
 from .rag.service import sanitize_filename, workspace_rag_stats
 from .rag.tasks import schedule_document_ingest
-from .services import get_workspace_or_404
 
 logger = logging.getLogger(__name__)
 
@@ -50,19 +48,17 @@ def _queue_document_ingest(document):
 
 
 class WorkspaceDocumentListCreateView(APIView):
-    """Список або завантаження документів workspace (admin)."""
+    """Список або завантаження документів workspace (admin або куратор)."""
 
-    permission_classes = (IsAdminUser,)
+    permission_classes = (IsAdminOrCurator,)
     parser_classes = (MultiPartParser, FormParser)
 
     def get(self, request, workspace_id):
+        workspace = self._get_workspace(workspace_id)
         try:
-            workspace = self._get_workspace(workspace_id)
             documents = workspace.documents.all()
             serializer = WorkspaceDocumentSerializer(documents, many=True)
             return Response(serializer.data)
-        except NotFound:
-            raise
         except Exception as exc:
             logger.error('List documents failed: %s', exc)
             return Response(
@@ -99,19 +95,20 @@ class WorkspaceDocumentListCreateView(APIView):
         )
 
     def _get_workspace(self, workspace_id):
-        return get_workspace_or_404(workspace_id)
+        return get_manageable_workspace_or_404(self.request.user, workspace_id)
 
 
 class WorkspaceDocumentDeleteView(APIView):
-    """Видалити документ workspace (admin)."""
+    """Видалити документ workspace (admin або куратор)."""
 
-    permission_classes = (IsAdminUser,)
+    permission_classes = (IsAdminOrCurator,)
 
     def delete(self, request, workspace_id, document_id):
+        workspace = get_manageable_workspace_or_404(request.user, workspace_id)
         try:
             document = WorkspaceDocument.objects.get(
                 pk=document_id,
-                workspace_id=workspace_id,
+                workspace_id=workspace.id,
             )
         except WorkspaceDocument.DoesNotExist:
             return Response(
@@ -148,13 +145,14 @@ class WorkspaceDocumentRetryView(APIView):
     Статус стає PROCESSING одразу; фактичний ingest виконує Celery/worker.
     """
 
-    permission_classes = (IsAdminUser,)
+    permission_classes = (IsAdminOrCurator,)
 
     def post(self, request, workspace_id, document_id):
+        workspace = get_manageable_workspace_or_404(request.user, workspace_id)
         try:
             document = WorkspaceDocument.objects.get(
                 pk=document_id,
-                workspace_id=workspace_id,
+                workspace_id=workspace.id,
             )
         except WorkspaceDocument.DoesNotExist:
             return Response(
@@ -187,10 +185,10 @@ class WorkspaceDocumentRetryView(APIView):
 class WorkspaceRagStatsView(APIView):
     """Статистика RAG + масовий reindex failed документів."""
 
-    permission_classes = (IsAdminUser,)
+    permission_classes = (IsAdminOrCurator,)
 
     def get(self, request, workspace_id):
-        workspace = get_workspace_or_404(workspace_id)
+        workspace = get_manageable_workspace_or_404(request.user, workspace_id)
         try:
             return Response(workspace_rag_stats(workspace))
         except Exception as exc:
@@ -202,7 +200,7 @@ class WorkspaceRagStatsView(APIView):
 
     def post(self, request, workspace_id):
         """Поставити всі failed документи у чергу повторно (по одному, fail-isolated)."""
-        workspace = get_workspace_or_404(workspace_id)
+        workspace = get_manageable_workspace_or_404(request.user, workspace_id)
 
         failed_ids = list(
             workspace.documents.filter(

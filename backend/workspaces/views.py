@@ -6,7 +6,17 @@ from rest_framework.views import APIView
 from config.pagination import OptionalLimitOffsetPagination
 
 from .models import Workspace
-from .serializers import WorkspaceBriefSerializer, WorkspaceSerializer
+from .permissions import (
+    IsAdminOrCurator,
+    IsAdminOrWorkspaceCurator,
+    get_manageable_workspaces,
+    is_admin,
+)
+from .serializers import (
+    CuratorWorkspaceSerializer,
+    WorkspaceBriefSerializer,
+    WorkspaceSerializer,
+)
 from .services import get_user_workspaces
 
 
@@ -22,18 +32,41 @@ class MyWorkspacesView(APIView):
 
 
 class WorkspaceListCreateView(generics.ListCreateAPIView):
-    """List or create workspaces (admin only)."""
+    """List manageable workspaces (admin or curator) or create workspace (admin only)."""
 
-    permission_classes = (permissions.IsAdminUser,)
-    serializer_class = WorkspaceSerializer
     pagination_class = OptionalLimitOffsetPagination
-    queryset = Workspace.objects.prefetch_related('users', 'telegram_bots').all()
+
+    def get_permissions(self):
+        if self.request.method == 'POST':
+            return [permissions.IsAdminUser()]
+        return [IsAdminOrCurator()]
+
+    def get_serializer_class(self):
+        if is_admin(self.request.user):
+            return WorkspaceSerializer
+        return CuratorWorkspaceSerializer
+
+    def get_queryset(self):
+        return (
+            get_manageable_workspaces(self.request.user)
+            .prefetch_related('users', 'curators', 'telegram_bots')
+        )
 
 
 class WorkspaceDetailView(generics.RetrieveUpdateDestroyAPIView):
-    """Get, update or delete a workspace (admin only)."""
+    """Get/update manageable workspace or delete workspace (admin only)."""
 
-    permission_classes = (permissions.IsAdminUser,)
-    serializer_class = WorkspaceSerializer
-    queryset = Workspace.objects.prefetch_related('users', 'telegram_bots').all()
     lookup_url_kwarg = 'workspace_id'
+
+    def get_permissions(self):
+        if self.request.method == 'DELETE':
+            return [permissions.IsAdminUser()]
+        return [IsAdminOrWorkspaceCurator()]
+
+    def get_serializer_class(self):
+        if is_admin(self.request.user):
+            return WorkspaceSerializer
+        return CuratorWorkspaceSerializer
+
+    def get_queryset(self):
+        return Workspace.objects.prefetch_related('users', 'curators', 'telegram_bots').all()
