@@ -3,6 +3,7 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../api/client';
+import * as authContext from '../context/AuthContext';
 import WorkspacesPage from './WorkspacesPage';
 
 const INITIAL_WORKSPACE = {
@@ -90,5 +91,70 @@ describe('WorkspacesPage RTL interactions', () => {
       expect(screen.getByRole('alert')).toHaveTextContent('Не вдалося завантажити дані');
     });
     expect(consoleSpy).toHaveBeenCalled();
+  });
+
+  it('hides admin-only actions, columns, and admin API calls in curator mode', async () => {
+    vi.spyOn(authContext, 'useOptionalAuth').mockReturnValue({ isAdmin: false });
+    const getUsersSpy = vi.spyOn(api, 'getUsers');
+    const getModelsSpy = vi.spyOn(api, 'getModels');
+    const getBotsSpy = vi.spyOn(api, 'getTelegramBots');
+    const getTokensSpy = vi.spyOn(api, 'getWidgetTokens');
+    const getDocsSpy = vi.spyOn(api, 'getWorkspaceDocuments').mockResolvedValue([]);
+    const getStatsSpy = vi.spyOn(api, 'getWorkspaceRagStats').mockResolvedValue({
+      documents_total: 0,
+      documents_ready: 0,
+      documents_processing: 0,
+      documents_failed: 0,
+      chunks_total: 0,
+    });
+    vi.spyOn(api, 'getWorkspaceAnalytics').mockResolvedValue({
+      total_queries: 0,
+      unique_users: 0,
+      channels: { web: 0, telegram: 0, widget: 0 },
+      handoff_count: 0,
+      handoff_rate: 0,
+      feedback_up: 0,
+      feedback_down: 0,
+      csat_score: 0,
+      knowledge_gaps: [],
+      timeline: [],
+    });
+    vi.spyOn(api, 'getWorkspaces').mockResolvedValue([INITIAL_WORKSPACE]);
+    const updateSpy = vi.spyOn(api, 'updateWorkspace').mockResolvedValue(INITIAL_WORKSPACE);
+
+    render(<WorkspacesPage />);
+
+    expect(await screen.findByText('Фінансова грамотність')).toBeInTheDocument();
+    expect(getUsersSpy).not.toHaveBeenCalled();
+    expect(getModelsSpy).not.toHaveBeenCalled();
+    expect(getBotsSpy).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Створити workspace' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Видалити' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Користувачі' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Куратори' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Телеграм-боти' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Редагувати' }));
+
+    expect(getTokensSpy).not.toHaveBeenCalled();
+    expect(getDocsSpy).toHaveBeenCalledWith(1);
+    expect(getStatsSpy).toHaveBeenCalledWith(1);
+    expect(screen.getByLabelText('Назва')).toBeDisabled();
+    expect(screen.queryByText('Куратори (викладачі)')).not.toBeInTheDocument();
+    expect(screen.queryByText('Телеграм-боти')).not.toBeInTheDocument();
+    expect(screen.getByText('Документи (RAG)')).toBeInTheDocument();
+    expect(await screen.findByText('Аналітика та прогалини знань')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Системний промпт'), { target: { value: 'Оновлений промпт' } });
+    fireEvent.submit(screen.getByRole('button', { name: 'Зберегти' }).closest('form'));
+
+    await waitFor(() => {
+      expect(updateSpy).toHaveBeenCalledWith(1, {
+        system_prompt: 'Оновлений промпт',
+        temperature: 0.5,
+        embed_greeting: '',
+        embed_faq_questions: [],
+      });
+    });
   });
 });

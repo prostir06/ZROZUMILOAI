@@ -49,7 +49,7 @@ export default function WorkspaceChatsTable({
               <th>Feedback</th>
               <th>Handoff</th>
               <th>Sent At</th>
-              <th aria-label="Дії" />
+              {Boolean(onDelete) && <th aria-label="Дії" />}
             </tr>
           </thead>
           <tbody>
@@ -72,16 +72,18 @@ export default function WorkspaceChatsTable({
                 <td>{log.feedback || '—'}</td>
                 <td>{log.needs_handoff ? 'так' : '—'}</td>
                 <td>{log.sent_at}</td>
-                <td className="table__actions">
-                  <button
-                    type="button"
-                    className="btn btn--ghost btn--sm"
-                    onClick={() => onDelete(log.id)}
-                    aria-label={`Видалити запис ${log.id}`}
-                  >
-                    Видалити
-                  </button>
-                </td>
+                {Boolean(onDelete) && (
+                  <td className="table__actions">
+                    <button
+                      type="button"
+                      className="btn btn--ghost btn--sm"
+                      onClick={() => onDelete(log.id)}
+                      aria-label={`Видалити запис ${log.id}`}
+                    >
+                      Видалити
+                    </button>
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>

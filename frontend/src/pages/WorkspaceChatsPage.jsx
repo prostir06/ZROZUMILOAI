@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api/client';
 import ChatTableAnalysis from '../components/analytics/ChatTableAnalysis';
+import { useOptionalAuth } from '../context/AuthContext';
 import WorkspaceChatsFilters from '../components/chats/WorkspaceChatsFilters';
 import WorkspaceChatsTable, {
   CHANNEL_META,
@@ -272,6 +273,8 @@ export function useWorkspaceChats({ initialWorkspaces = [] } = {}) {
 }
 
 function WorkspaceChatsPage({ initialWorkspaces } = {}) {
+  const auth = useOptionalAuth();
+  const isAdmin = auth?.isAdmin ?? true;
   const {
     logs,
     total,
@@ -351,14 +354,16 @@ function WorkspaceChatsPage({ initialWorkspaces } = {}) {
               </div>
             )}
           </div>
-          <button
-            type="button"
-            className="btn btn--ghost"
-            onClick={handleClear}
-            disabled={total === 0}
-          >
-            Очистити чати
-          </button>
+          {isAdmin && (
+            <button
+              type="button"
+              className="btn btn--ghost"
+              onClick={handleClear}
+              disabled={total === 0}
+            >
+              Очистити чати
+            </button>
+          )}
         </div>
       </header>
 
@@ -395,7 +400,7 @@ function WorkspaceChatsPage({ initialWorkspaces } = {}) {
           loading={loading}
           canPrev={canPrev}
           canNext={canNext}
-          onDelete={handleDelete}
+          onDelete={isAdmin ? handleDelete : undefined}
           onPrevPage={() => setOffset((prev) => Math.max(0, prev - PAGE_SIZE))}
           onNextPage={() => setOffset((prev) => prev + PAGE_SIZE)}
         />

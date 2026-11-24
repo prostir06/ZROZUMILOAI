@@ -6,6 +6,7 @@ export const emptyForm = {
   system_prompt: '',
   temperature: 0.7,
   user_ids: [],
+  curator_ids: [],
   telegram_bot_ids: [],
   model_name: '',
   search_source: 'internal',
@@ -34,6 +35,7 @@ export function useWorkspacesAdmin({
   initialEditingId = null,
   initialForm = null,
   onWorkspacesChange = null,
+  isAdmin = true,
 } = {}) {
   const [workspaces, setWorkspaces] = useState(initialWorkspaces);
   const [users, setUsers] = useState(initialUsers);
@@ -79,6 +81,14 @@ export function useWorkspacesAdmin({
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
+      if (!isAdmin) {
+        const workspacesData = await api.getWorkspaces();
+        setWorkspaces(workspacesData);
+        setUsers([]);
+        setModels([]);
+        setTelegramBots([]);
+        return;
+      }
       const [workspacesData, usersData, modelsData, telegramBotsData] = await Promise.all([
         api.getWorkspaces(),
         api.getUsers(),
@@ -101,7 +111,7 @@ export function useWorkspacesAdmin({
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [isAdmin]);
 
   useEffect(() => {
     loadData();
@@ -165,6 +175,9 @@ export function useWorkspacesAdmin({
   }, [editingId, documents]);
 
   const openCreateForm = () => {
+    if (!isAdmin) {
+      return;
+    }
     setError('');
     setForm(emptyForm);
     setFormMode('create');
@@ -178,6 +191,7 @@ export function useWorkspacesAdmin({
       system_prompt: workspace.system_prompt || '',
       temperature: workspace.temperature ?? 0.7,
       user_ids: workspace.users ? workspace.users.map((user) => user.id) : [],
+      curator_ids: workspace.curators ? workspace.curators.map((user) => user.id) : [],
       telegram_bot_ids: (workspace.telegram_bots || []).map((bot) => bot.id),
       model_name: workspace.model_names?.[0] || '',
       search_source: workspace.search_source || 'internal',
@@ -193,7 +207,9 @@ export function useWorkspacesAdmin({
     });
     setFormMode('edit');
     setEditingId(workspace.id);
-    loadWidgetTokens(workspace.id);
+    if (isAdmin) {
+      loadWidgetTokens(workspace.id);
+    }
     loadDocuments(workspace.id);
   };
 
@@ -209,23 +225,23 @@ export function useWorkspacesAdmin({
     setForm((prev) => ({ ...prev, temperature: Number(event.target.value) }));
   };
 
-  const toggleUserId = (userId) => {
-    setForm((prev) => ({
-      ...prev,
-      user_ids: prev.user_ids.includes(userId)
-        ? prev.user_ids.filter((id) => id !== userId)
-        : [...prev.user_ids, userId],
-    }));
+  const toggleIdInField = (field, id) => {
+    setForm((prev) => {
+      const current = prev[field] || [];
+      return {
+        ...prev,
+        [field]: current.includes(id)
+          ? current.filter((itemId) => itemId !== id)
+          : [...current, id],
+      };
+    });
   };
 
-  const toggleTelegramBotId = (botId) => {
-    setForm((prev) => ({
-      ...prev,
-      telegram_bot_ids: (prev.telegram_bot_ids || []).includes(botId)
-        ? (prev.telegram_bot_ids || []).filter((id) => id !== botId)
-        : [...(prev.telegram_bot_ids || []), botId],
-    }));
-  };
+  const toggleUserId = (userId) => toggleIdInField('user_ids', userId);
+
+  const toggleCuratorId = (userId) => toggleIdInField('curator_ids', userId);
+
+  const toggleTelegramBotId = (botId) => toggleIdInField('telegram_bot_ids', botId);
 
   const handleModelChange = (event) => {
     setForm((prev) => ({ ...prev, model_name: event.target.value }));
@@ -252,27 +268,40 @@ export function useWorkspacesAdmin({
     const currentMode = formModeRef.current;
     const currentId = editingIdRef.current;
 
-    const payload = {
-      name: currentForm.name.trim(),
+    if (!isAdmin && currentMode !== 'edit') {
+      return;
+    }
+
+    const embedFaqQuestions = currentForm.embed_faq_questions
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .slice(0, 8);
+
+    const baseCuratorPayload = {
       system_prompt: currentForm.system_prompt.trim(),
       temperature: currentForm.temperature,
-      user_ids: currentForm.user_ids,
-      telegram_bot_ids: currentForm.telegram_bot_ids || [],
-      model_names: currentForm.model_name ? [currentForm.model_name] : [],
-      search_source: currentForm.search_source,
-      meilisearch_url: currentForm.meilisearch_url.trim(),
-      meilisearch_index_prefix: currentForm.meilisearch_index_prefix.trim(),
-      meilisearch_indexes: parseIndexes(currentForm.meilisearch_indexes),
-      meilisearch_course_id: currentForm.meilisearch_course_id.trim(),
       embed_greeting: currentForm.embed_greeting.trim(),
-      embed_faq_questions: currentForm.embed_faq_questions
-        .split('\n')
-        .map((line) => line.trim())
-        .filter(Boolean)
-        .slice(0, 8),
+      embed_faq_questions: embedFaqQuestions,
     };
 
-    if (currentForm.meilisearch_api_key.trim()) {
+    const payload = isAdmin
+      ? {
+          ...baseCuratorPayload,
+          name: currentForm.name.trim(),
+          user_ids: currentForm.user_ids,
+          curator_ids: currentForm.curator_ids || [],
+          telegram_bot_ids: currentForm.telegram_bot_ids || [],
+          model_names: currentForm.model_name ? [currentForm.model_name] : [],
+          search_source: currentForm.search_source,
+          meilisearch_url: currentForm.meilisearch_url.trim(),
+          meilisearch_index_prefix: currentForm.meilisearch_index_prefix.trim(),
+          meilisearch_indexes: parseIndexes(currentForm.meilisearch_indexes),
+          meilisearch_course_id: currentForm.meilisearch_course_id.trim(),
+        }
+      : baseCuratorPayload;
+
+    if (isAdmin && currentForm.meilisearch_api_key.trim()) {
       payload.meilisearch_api_key = currentForm.meilisearch_api_key.trim();
     }
 
@@ -292,6 +321,9 @@ export function useWorkspacesAdmin({
   };
 
   const handleDelete = async (workspaceId, name) => {
+    if (!isAdmin) {
+      return;
+    }
     if (typeof window !== 'undefined' && window.confirm && !window.confirm(`Видалити workspace "${name}"?`)) {
       return;
     }
@@ -477,7 +509,9 @@ export function useWorkspacesAdmin({
     handlePromptChange,
     handleTemperatureChange,
     toggleUserId,
+    toggleCuratorId,
     toggleTelegramBotId,
+    isAdmin,
     handleModelChange,
     handleCreateWidgetToken,
     handleDeleteWidgetToken,

@@ -3,7 +3,33 @@ import DocumentsRagSection from './DocumentsRagSection';
 import MeilisearchSection from './MeilisearchSection';
 import WidgetTokensSection from './WidgetTokensSection';
 
+function UserCheckboxGroup({ label, users, selectedIds, onToggle }) {
+  return (
+    <div className="form__group">
+      <span className="form__group-label">{label}</span>
+      <div className="checkbox-list">
+        {users.length === 0 ? (
+          <p className="empty-state">Немає користувачів</p>
+        ) : (
+          users.map((user) => (
+            <label key={user.id} className="checkbox">
+              <input
+                type="checkbox"
+                checked={Boolean(selectedIds?.includes(user.id))}
+                onChange={() => onToggle?.(user.id)}
+              />
+              {user.username}
+              {user.is_staff && ' (адмін)'}
+            </label>
+          ))
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function WorkspaceModal({
+  isAdmin = true,
   formMode,
   editingId,
   form,
@@ -16,6 +42,7 @@ export default function WorkspaceModal({
   handlePromptChange,
   handleTemperatureChange,
   toggleUserId,
+  toggleCuratorId,
   handleModelChange,
   handleSave,
   handleSubmit,
@@ -71,6 +98,8 @@ export default function WorkspaceModal({
             id="workspace_name"
             value={form.name}
             onChange={handleNameChange}
+            readOnly={!isAdmin}
+            disabled={!isAdmin}
             required
             maxLength={200}
             placeholder="Напр. Команда підтримки"
@@ -125,83 +154,80 @@ export default function WorkspaceModal({
           />
         </div>
 
-        <div className="form__row">
-          <div className="form__group">
-            <span className="form__group-label">Користувачі</span>
-            <div className="checkbox-list">
-              {users.length === 0 ? (
-                <p className="empty-state">Немає користувачів</p>
-              ) : (
-                users.map((user) => (
-                  <label key={user.id} className="checkbox">
-                    <input
-                      type="checkbox"
-                      checked={form.user_ids?.includes(user.id)}
-                      onChange={() => toggleUserId(user.id)}
-                    />
-                    {user.username}
-                    {user.is_staff && ' (адмін)'}
-                  </label>
-                ))
-              )}
+        {isAdmin && (
+          <>
+            <div className="form__row">
+              <UserCheckboxGroup
+                label="Користувачі"
+                users={users}
+                selectedIds={form.user_ids}
+                onToggle={toggleUserId}
+              />
+
+              <UserCheckboxGroup
+                label="Куратори (викладачі)"
+                users={users}
+                selectedIds={form.curator_ids}
+                onToggle={toggleCuratorId}
+              />
+
+              <div className="form__group">
+                <label htmlFor="workspace_model">Модель</label>
+                {providerModels.length === 0 ? (
+                  <p className="empty-state">Немає встановлених моделей Ollama</p>
+                ) : (
+                  <select
+                    id="workspace_model"
+                    value={form.model_name}
+                    onChange={handleModelChange}
+                  >
+                    <option value="">— Не обрано —</option>
+                    {providerModels.map((model) => (
+                      <option key={model.name} value={model.name}>
+                        {model.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
             </div>
-          </div>
 
-          <div className="form__group">
-            <label htmlFor="workspace_model">Модель</label>
-            {providerModels.length === 0 ? (
-              <p className="empty-state">Немає встановлених моделей Ollama</p>
-            ) : (
-              <select
-                id="workspace_model"
-                value={form.model_name}
-                onChange={handleModelChange}
-              >
-                <option value="">— Не обрано —</option>
-                {providerModels.map((model) => (
-                  <option key={model.name} value={model.name}>
-                    {model.name}
-                  </option>
-                ))}
-              </select>
-            )}
-          </div>
-        </div>
+            <div className="form__group">
+              <span className="form__group-label">Телеграм-боти</span>
+              <div className="checkbox-list">
+                {telegramBots.length === 0 ? (
+                  <p className="empty-state">
+                    Немає створених Телеграм-ботів. Додайте їх у розділі «Телеграм-бот».
+                  </p>
+                ) : (
+                  telegramBots.map((bot) => (
+                    <label key={bot.id} className="checkbox">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(form.telegram_bot_ids?.includes(bot.id))}
+                        onChange={() => toggleTelegramBotId?.(bot.id)}
+                      />
+                      <span>
+                        {bot.name}
+                        {bot.bot_username ? ` (@${bot.bot_username})` : ''}
+                        {bot.workspace && bot.workspace !== editingId && (
+                          <small
+                            className="text-muted"
+                            style={{ color: 'var(--color-text-muted)' }}
+                          >
+                            {` (зараз у: ${bot.workspace_name})`}
+                          </small>
+                        )}
+                      </span>
+                    </label>
+                  ))
+                )}
+              </div>
+            </div>
 
-        <div className="form__group">
-          <span className="form__group-label">Телеграм-боти</span>
-          <div className="checkbox-list">
-            {telegramBots.length === 0 ? (
-              <p className="empty-state">
-                Немає створених Телеграм-ботів. Додайте їх у розділі «Телеграм-бот».
-              </p>
-            ) : (
-              telegramBots.map((bot) => (
-                <label key={bot.id} className="checkbox">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(form.telegram_bot_ids?.includes(bot.id))}
-                    onChange={() => toggleTelegramBotId?.(bot.id)}
-                  />
-                  <span>
-                    {bot.name}
-                    {bot.bot_username ? ` (@${bot.bot_username})` : ''}
-                    {bot.workspace && bot.workspace !== editingId && (
-                      <small
-                        className="text-muted"
-                        style={{ color: 'var(--color-text-muted)' }}
-                      >
-                        {` (зараз у: ${bot.workspace_name})`}
-                      </small>
-                    )}
-                  </span>
-                </label>
-              ))
-            )}
-          </div>
-        </div>
-
-        <MeilisearchSection form={form} setForm={setForm} />
+            <MeilisearchSection form={form} setForm={setForm} />
+          </>
+        )}
 
         <div className="form__actions">
           <button type="submit" className="btn btn--primary">
@@ -213,7 +239,7 @@ export default function WorkspaceModal({
         </div>
       </form>
 
-      {formMode === 'edit' && (
+      {isAdmin && formMode === 'edit' && (
         <WidgetTokensSection
           widgetTokenLabel={widgetTokenLabel}
           setWidgetTokenLabel={setWidgetTokenLabel}

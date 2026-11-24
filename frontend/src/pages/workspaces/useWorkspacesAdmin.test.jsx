@@ -37,6 +37,7 @@ describe('useWorkspacesAdmin helpers', () => {
     expect(emptyForm.system_prompt).toBe('');
     expect(emptyForm.temperature).toBe(0.7);
     expect(emptyForm.user_ids).toEqual([]);
+    expect(emptyForm.curator_ids).toEqual([]);
     expect(emptyForm.telegram_bot_ids).toEqual([]);
     expect(emptyForm.model_name).toBe('');
     expect(emptyForm.search_source).toBe('internal');
@@ -85,6 +86,7 @@ describe('useWorkspacesAdmin hook', () => {
     expect(typeof hookValue.openCreate).toBe('function');
     expect(typeof hookValue.openEdit).toBe('function');
     expect(typeof hookValue.closeForm).toBe('function');
+    expect(typeof hookValue.toggleCuratorId).toBe('function');
     expect(typeof hookValue.toggleTelegramBotId).toBe('function');
   });
 
@@ -254,6 +256,61 @@ describe('useWorkspacesAdmin hook', () => {
       expect.objectContaining({
         name: 'Existing WS',
         telegram_bot_ids: [999],
+      }),
+    );
+  });
+
+  it('populates, toggles, and saves curator_ids in admin mode', async () => {
+    const createSpy = vi.spyOn(api, 'createWorkspace').mockResolvedValue({ id: 1 });
+    const updateSpy = vi.spyOn(api, 'updateWorkspace').mockResolvedValue({ id: 2 });
+    vi.spyOn(api, 'getWorkspaces').mockResolvedValue([]);
+    vi.spyOn(api, 'getUsers').mockResolvedValue([]);
+    vi.spyOn(api, 'getModels').mockResolvedValue({ models: [] });
+    vi.spyOn(api, 'getTelegramBots').mockResolvedValue([]);
+    vi.spyOn(api, 'getWidgetTokens').mockResolvedValue([]);
+    vi.spyOn(api, 'getWorkspaceDocuments').mockResolvedValue([]);
+    vi.spyOn(api, 'getWorkspaceRagStats').mockResolvedValue(null);
+
+    let hookValue;
+    function TestComponent() {
+      hookValue = useWorkspacesAdmin();
+      return React.createElement('div');
+    }
+
+    renderToString(React.createElement(TestComponent));
+
+    hookValue.openCreateForm();
+    hookValue.handleNameChange({ target: { value: 'Curated WS' } });
+    hookValue.toggleCuratorId(5);
+    hookValue.toggleCuratorId(8);
+    expect(hookValue.form.curator_ids).toEqual([5, 8]);
+    hookValue.toggleCuratorId(5);
+    expect(hookValue.form.curator_ids).toEqual([8]);
+
+    await hookValue.handleSave();
+    expect(createSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: 'Curated WS',
+        curator_ids: [8],
+      }),
+    );
+
+    hookValue.openEditForm({
+      id: 77,
+      name: 'Existing Curated WS',
+      curators: [{ id: 11, username: 'curator1' }],
+    });
+    expect(hookValue.form.curator_ids).toEqual([11]);
+
+    hookValue.toggleCuratorId(11);
+    hookValue.toggleCuratorId(12);
+    await hookValue.handleSave();
+
+    expect(updateSpy).toHaveBeenCalledWith(
+      77,
+      expect.objectContaining({
+        name: 'Existing Curated WS',
+        curator_ids: [12],
       }),
     );
   });

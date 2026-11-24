@@ -3,6 +3,7 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../api/client';
+import * as authContext from '../context/AuthContext';
 import WorkspaceChatsPage from './WorkspaceChatsPage';
 
 const SAMPLE_WORKSPACES = [
@@ -133,5 +134,18 @@ describe('WorkspaceChatsPage RTL integration', () => {
         expect.any(Object),
       );
     });
+  });
+
+  it('hides clear and row delete controls when user is a curator (isAdmin=false)', async () => {
+    vi.spyOn(authContext, 'useOptionalAuth').mockReturnValue({ isAdmin: false });
+
+    render(<WorkspaceChatsPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Що таке бюджет?')).toBeInTheDocument();
+    });
+
+    expect(screen.queryByRole('button', { name: 'Очистити чати' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Видалити/ })).not.toBeInTheDocument();
   });
 });
