@@ -2,9 +2,19 @@
 from rest_framework import generics, permissions
 
 from config.pagination import OptionalLimitOffsetPagination
+from workspaces.services import get_user_workspaces
 
 from .models import Chat
 from .serializers import ChatListSerializer, ChatSerializer
+
+
+def get_user_chat_queryset(user):
+    """Return saved chats accessible to the current user (staff or member/curator)."""
+    queryset = Chat.objects.filter(user=user)
+    if not user.is_staff:
+        workspace_ids = get_user_workspaces(user).values_list('id', flat=True)
+        queryset = queryset.filter(workspace_id__in=workspace_ids)
+    return queryset
 
 
 class ChatListCreateView(generics.ListCreateAPIView):
@@ -19,11 +29,7 @@ class ChatListCreateView(generics.ListCreateAPIView):
         return ChatSerializer
 
     def get_queryset(self):
-        queryset = Chat.objects.filter(user=self.request.user)
-        if not self.request.user.is_staff:
-            workspace_ids = self.request.user.workspaces.values_list('id', flat=True)
-            queryset = queryset.filter(workspace_id__in=workspace_ids)
-        return queryset
+        return get_user_chat_queryset(self.request.user)
 
     def perform_create(self, serializer):
         serializer.save(user=self.request.user)
@@ -37,8 +43,4 @@ class ChatDetailView(generics.RetrieveUpdateDestroyAPIView):
     lookup_url_kwarg = 'chat_id'
 
     def get_queryset(self):
-        queryset = Chat.objects.filter(user=self.request.user)
-        if not self.request.user.is_staff:
-            workspace_ids = self.request.user.workspaces.values_list('id', flat=True)
-            queryset = queryset.filter(workspace_id__in=workspace_ids)
-        return queryset
+        return get_user_chat_queryset(self.request.user)

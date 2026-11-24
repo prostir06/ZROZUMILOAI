@@ -123,3 +123,57 @@ class CuratorPermissionsAndChatAccessTests(APITestCase):
         resp_student = self.client.get(url)
         self.assertEqual(resp_student.status_code, status.HTTP_200_OK)
         self.assertFalse(resp_student.data['is_curator'])
+
+    def test_curator_saved_chats_crud_without_users_membership(self):
+        self.client.force_authenticate(user=self.curator)
+        list_url = reverse('chat_list_create')
+
+        create_resp = self.client.post(
+            list_url,
+            {
+                'title': 'Тестовий чат куратора',
+                'model': 'gemma3:latest',
+                'workspace': self.ws_curated.id,
+                'messages': [{'role': 'user', 'content': 'Привіт'}],
+            },
+            format='json',
+        )
+        self.assertEqual(create_resp.status_code, status.HTTP_201_CREATED)
+        chat_id = create_resp.data['id']
+
+        list_resp = self.client.get(list_url)
+        self.assertEqual(list_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual([c['id'] for c in list_resp.data], [chat_id])
+
+        detail_url = reverse('chat_detail', kwargs={'chat_id': chat_id})
+        get_resp = self.client.get(detail_url)
+        self.assertEqual(get_resp.status_code, status.HTTP_200_OK)
+
+        patch_resp = self.client.patch(
+            detail_url,
+            {
+                'title': 'Оновлений чат куратора',
+                'messages': [
+                    {'role': 'user', 'content': 'Привіт'},
+                    {'role': 'assistant', 'content': 'Вітаю!'},
+                ],
+            },
+            format='json',
+        )
+        self.assertEqual(patch_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(patch_resp.data['messages']), 2)
+
+        delete_resp = self.client.delete(detail_url)
+        self.assertEqual(delete_resp.status_code, status.HTTP_204_NO_CONTENT)
+
+        forbidden_create = self.client.post(
+            list_url,
+            {
+                'title': 'Чужий чат',
+                'model': 'llama3:latest',
+                'workspace': self.ws_other.id,
+                'messages': [{'role': 'user', 'content': 'Привіт'}],
+            },
+            format='json',
+        )
+        self.assertEqual(forbidden_create.status_code, status.HTTP_403_FORBIDDEN)
