@@ -1,6 +1,7 @@
 """Допоміжні функції контролю доступу до workspace та підготовки чату."""
 import logging
 
+from django.db.models import Q
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from .models import Workspace
@@ -18,7 +19,7 @@ def get_allowed_model_names(user):
         return None
 
     names = set()
-    for workspace in user.workspaces.all():
+    for workspace in get_user_workspaces(user):
         for model_name in workspace.model_names or []:
             if model_name:
                 names.add(model_name)
@@ -36,10 +37,10 @@ def get_workspace_or_404(workspace_id):
 
 
 def get_user_workspaces(user):
-    """Return workspaces available to the user in chat."""
+    """Return workspaces available to the user in chat (assigned users or curators)."""
     if user.is_staff:
         return Workspace.objects.all()
-    return user.workspaces.all()
+    return Workspace.objects.filter(Q(users=user) | Q(curators=user)).distinct()
 
 
 def get_workspace_for_user(user, workspace_id):
@@ -60,7 +61,10 @@ def get_workspace_for_user(user, workspace_id):
     if user.is_staff:
         return workspace
 
-    if not workspace.users.filter(pk=user.pk).exists():
+    if not (
+        workspace.users.filter(pk=user.pk).exists()
+        or workspace.curators.filter(pk=user.pk).exists()
+    ):
         raise PermissionDenied('Немає доступу до цього workspace')
 
     return workspace
@@ -104,7 +108,7 @@ def resolve_workspace_for_chat(user, model_name, workspace_id=None):
         return None
 
     matches = [
-        workspace for workspace in user.workspaces.all()
+        workspace for workspace in get_user_workspaces(user)
         if model_name in (workspace.model_names or [])
     ]
     if len(matches) == 1:

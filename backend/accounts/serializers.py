@@ -13,6 +13,7 @@ class UserSerializer(serializers.ModelSerializer):
     """Public user representation."""
 
     api_key_prefix = serializers.SerializerMethodField()
+    is_curator = serializers.SerializerMethodField()
 
     class Meta:
         model = User
@@ -23,6 +24,7 @@ class UserSerializer(serializers.ModelSerializer):
             'first_name',
             'last_name',
             'is_staff',
+            'is_curator',
             'api_key_prefix',
         )
         read_only_fields = fields
@@ -33,6 +35,9 @@ class UserSerializer(serializers.ModelSerializer):
             return f'{obj.api_key.key_prefix}...'
         except ApiKey.DoesNotExist:
             return None
+
+    def get_is_curator(self, obj):
+        return obj.curated_workspaces.exists()
 
 
 class UserCreateResponseSerializer(UserSerializer):

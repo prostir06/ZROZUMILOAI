@@ -82,6 +82,11 @@ class Workspace(models.Model):
         related_name='workspaces',
         blank=True,
     )
+    curators = models.ManyToManyField(
+        settings.AUTH_USER_MODEL,
+        related_name='curated_workspaces',
+        blank=True,
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
