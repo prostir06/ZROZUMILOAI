@@ -212,4 +212,32 @@ describe('ChatPage RTL interactions', () => {
     fireEvent.click(chip);
     expect(createChatSpy).not.toHaveBeenCalled();
   });
+
+  it('disables Export button on empty chat and enables export menu after messages exist', async () => {
+    vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({ isAdmin: true });
+    vi.spyOn(WorkspaceContextModule, 'useWorkspaces').mockReturnValue({
+      workspaces: [SAMPLE_WORKSPACE],
+    });
+    vi.spyOn(api, 'createChat').mockResolvedValue({ id: 99 });
+    vi.spyOn(api, 'chatStream').mockImplementation(async (_model, _messages, onChunk) => {
+      onChunk({ message: { content: 'Відповідь для експорту.' } });
+    });
+
+    renderChatAt('/');
+
+    const exportBtn = await screen.findByRole('button', { name: /Експорт/ });
+    expect(exportBtn).toBeDisabled();
+
+    const textarea = screen.getByLabelText('Текст повідомлення');
+    await waitFor(() => expect(textarea).not.toBeDisabled());
+    fireEvent.change(textarea, { target: { value: 'Питання для експорту' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Надіслати' }));
+
+    expect(await screen.findByText('Відповідь для експорту.')).toBeInTheDocument();
+    await waitFor(() => expect(exportBtn).not.toBeDisabled());
+
+    fireEvent.click(exportBtn);
+    expect(screen.getByRole('menuitem', { name: 'Завантажити Markdown (.md)' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Друк / Зберегти як PDF' })).toBeInTheDocument();
+  });
 });

@@ -7,6 +7,7 @@ import { useWorkspaces } from '../context/WorkspaceContext';
 import { useChatScroll } from '../hooks/useChatScroll';
 import { useChatStream } from '../hooks/useChatStream';
 import ChatEmptyState from '../components/chat/ChatEmptyState';
+import ChatExportMenu from '../components/chat/ChatExportMenu';
 import ChatInput from '../components/chat/ChatInput';
 import ChatMessage from '../components/chat/ChatMessage';
 import ModelSelector from '../components/chat/ModelSelector';
@@ -406,11 +407,24 @@ function ChatPage() {
             isAdmin={isAdmin}
             workspaceLocked={workspaceLocked}
           />
+          <ChatExportMenu
+            title={title}
+            workspaceName={activeWorkspace?.name || ''}
+            modelName={selectedModel}
+            messages={messages}
+            disabled={loading || streaming}
+          />
           <button type="button" className="btn btn--ghost" onClick={handleClear}>
             {chatId ? 'Видалити' : 'Очистити'}
           </button>
         </div>
       </header>
+
+      <div className="chat-print-meta" aria-hidden="true">
+        {activeWorkspace?.name && <span>Workspace: {activeWorkspace.name}</span>}
+        {selectedModel && <span>Модель: {selectedModel}</span>}
+        <span>Дата: {new Date().toLocaleDateString('uk-UA')}</span>
+      </div>
 
       {activeWorkspace && (
         <div className="chat-workspace-meta">
