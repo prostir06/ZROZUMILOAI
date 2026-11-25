@@ -440,6 +440,9 @@
 .chat-export__menu {
   min-width: 15.5rem;
   max-width: calc(100vw - 2rem);
+  background: var(--color-surface-solid);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
 }
 
 .chat-export__error {
@@ -478,9 +481,24 @@
   .chat-input {
     flex-direction: column;
   }
+
+  .chat-export__menu {
+    left: 0;
+    right: auto;
+    max-width: calc(100vw - 2rem);
+  }
 }
 
 @media print {
+  :root {
+    --color-text: #111827 !important;
+    --color-text-muted: #4b5563 !important;
+    --color-surface: #ffffff !important;
+    --color-surface-solid: #ffffff !important;
+    --color-border: #d1d5db !important;
+    --color-border-subtle: #d1d5db !important;
+  }
+
   body {
     background: #ffffff;
     color: #111827;
@@ -495,6 +513,7 @@
   .chat-feedback,
   .chat-workspace-meta,
   .tour-layer,
+  .code-copy-btn,
   .chat-export__sr-status,
   .chat-export__error {
     display: none !important;
@@ -543,6 +562,17 @@
     color: #111827;
     white-space: pre-wrap;
     word-break: break-word;
+  }
+
+  .chat-message pre {
+    border: 1px solid #d1d5db;
+  }
+
+  .markdown-body .code-block-wrapper,
+  .markdown-body .code-block-header {
+    background: #f3f4f6;
+    color: #111827;
+    border: 1px solid #d1d5db;
   }
 
   .chat-message__role,

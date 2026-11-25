@@ -134,4 +134,33 @@ describe('ChatExportMenu', () => {
     });
     expect(printSpy).toHaveBeenCalledTimes(1);
   });
+
+  it('clears copy error banner when download or print is triggered', async () => {
+    vi.spyOn(chatExport, 'copyTextToClipboard').mockRejectedValue(new Error('denied'));
+    vi.spyOn(chatExport, 'downloadTextFile').mockImplementation(() => {});
+    vi.spyOn(window, 'print').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    render(<ChatExportMenu title="Тема 1" messages={SAMPLE_MESSAGES} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Експорт/ }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Скопіювати як Markdown' }));
+    });
+    expect(screen.getByText('Не вдалося скопіювати')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Експорт/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Завантажити Markdown (.md)' }));
+    expect(screen.queryByText('Не вдалося скопіювати')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Експорт/ }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Скопіювати як Markdown' }));
+    });
+    expect(screen.getByText('Не вдалося скопіювати')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Експорт/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Друк / Зберегти як PDF' }));
+    expect(screen.queryByText('Не вдалося скопіювати')).not.toBeInTheDocument();
+  });
 });

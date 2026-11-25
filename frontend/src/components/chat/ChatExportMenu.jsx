@@ -78,6 +78,7 @@ export default function ChatExportMenu({
     const content = formatFn(payload);
     const filename = buildExportFilename(title, extension, payload.exportedAt);
     downloadTextFile(content, filename, mimeType);
+    setCopyError('');
     setOpen(false);
   };
 
@@ -105,6 +106,7 @@ export default function ChatExportMenu({
   };
 
   const handlePrint = () => {
+    setCopyError('');
     setOpen(false);
     const schedule = typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function'
       ? (cb) => window.requestAnimationFrame(() => setTimeout(cb, 0))
