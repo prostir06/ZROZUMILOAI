@@ -493,6 +493,8 @@
   :root {
     --color-text: #111827 !important;
     --color-text-muted: #4b5563 !important;
+    --color-primary: #0f766e !important;
+    --color-primary-soft: #f3f4f6 !important;
     --color-surface: #ffffff !important;
     --color-surface-solid: #ffffff !important;
     --color-border: #d1d5db !important;
@@ -548,12 +550,24 @@
     backdrop-filter: none;
   }
 
+  .chat-message-row {
+    max-width: 100%;
+    margin-bottom: 1rem;
+  }
+
   .chat-message {
     max-width: 100%;
     background: #ffffff;
     color: #111827;
     border: 1px solid #d1d5db;
     box-shadow: none;
+  }
+
+  .chat-message__avatar--user,
+  .chat-citation__score {
+    background: #f3f4f6;
+    color: #111827;
+    border: 1px solid #d1d5db;
   }
 
   .chat-message pre,
@@ -568,11 +582,20 @@
     border: 1px solid #d1d5db;
   }
 
-  .markdown-body .code-block-wrapper,
-  .markdown-body .code-block-header {
+  .markdown-body .code-block-wrapper {
     background: #f3f4f6;
     color: #111827;
     border: 1px solid #d1d5db;
+  }
+
+  .markdown-body .code-block-header {
+    background: #f3f4f6;
+    color: #111827;
+    border-bottom: 1px solid #d1d5db;
+  }
+
+  .markdown-body .code-block-wrapper pre {
+    border: none;
   }
 
   .chat-message__role,
