@@ -48,4 +48,16 @@ describe('filterSidebarChats', () => {
     expect(result.filteredChats).toEqual([]);
     expect(result.matchingWorkspaceIds.size).toBe(0);
   });
+
+  it('handles null or undefined chats and workspaces safely', () => {
+    const emptyIdle = filterSidebarChats(null, null, '');
+    expect(emptyIdle.isFiltering).toBe(false);
+    expect(emptyIdle.filteredChats).toEqual([]);
+    expect(emptyIdle.matchingWorkspaceIds.size).toBe(0);
+
+    const emptySearch = filterSidebarChats(null, null, 'тест');
+    expect(emptySearch.isFiltering).toBe(true);
+    expect(emptySearch.filteredChats).toEqual([]);
+    expect(emptySearch.matchingWorkspaceIds.size).toBe(0);
+  });
 });

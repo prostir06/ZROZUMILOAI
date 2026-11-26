@@ -98,4 +98,52 @@ describe('ChatContext renameChat and deleteChat', () => {
       expect(screen.getByText('Перший чат')).toBeInTheDocument();
     });
   });
+
+  it('truncates rename title to 200 characters and returns updated chat', async () => {
+    const longTitle = 'а'.repeat(230);
+    const expectedTitle = 'а'.repeat(200);
+    const updateSpy = vi.spyOn(api, 'updateChat').mockResolvedValue({
+      id: 1,
+      title: expectedTitle,
+      updated_at: '2026-11-26T10:10:00Z',
+    });
+
+    let latestCtx;
+    render(
+      <ChatProvider>
+        <TestConsumer onReady={(ctx) => { latestCtx = ctx; }} />
+      </ChatProvider>,
+    );
+
+    expect(await screen.findByText('Перший чат')).toBeInTheDocument();
+
+    let result;
+    await act(async () => {
+      result = await latestCtx.renameChat(1, `  ${longTitle}  `);
+    });
+
+    expect(updateSpy).toHaveBeenCalledWith(1, { title: expectedTitle });
+    expect(result).toEqual({
+      id: 1,
+      title: expectedTitle,
+      updated_at: '2026-11-26T10:10:00Z',
+    });
+    expect(screen.getByText(expectedTitle)).toBeInTheDocument();
+  });
+
+  it('propagates API error on deleteChat without removing chat from state', async () => {
+    vi.spyOn(api, 'deleteChat').mockRejectedValue(new Error('Не вдалося видалити чат'));
+    let latestCtx;
+    render(
+      <ChatProvider>
+        <TestConsumer onReady={(ctx) => { latestCtx = ctx; }} />
+      </ChatProvider>,
+    );
+
+    expect(await screen.findByText('Другий чат')).toBeInTheDocument();
+
+    await expect(latestCtx.deleteChat(2)).rejects.toThrow('Не вдалося видалити чат');
+    expect(screen.getByText('Другий чат')).toBeInTheDocument();
+    expect(screen.getByText('Перший чат')).toBeInTheDocument();
+  });
 });
