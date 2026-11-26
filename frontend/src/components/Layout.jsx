@@ -303,6 +303,7 @@ function Layout() {
               <NavLink
                 to={isAdmin ? '/admin' : '/admin/workspaces'}
                 className={`sidebar__admin-btn${isAdminSection ? ' sidebar__admin-btn--active' : ''}`}
+                data-tour="sidebar-admin-btn"
                 onClick={closeMenu}
                 aria-label={isAdmin ? 'Адміністрування' : 'Кабінет куратора'}
                 title={isAdmin ? 'Адміністрування' : 'Кабінет куратора'}

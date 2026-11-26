@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as AuthContextModule from '../../context/AuthContext';
 import { TourProvider, useTour } from '../../context/TourContext';
 import * as tourStorageModule from '../../tour/tourStorage';
-import { getTourStorageKey } from '../../tour/tourStorage';
+import { getTourStorageKey, markTourCompleted } from '../../tour/tourStorage';
 import TourOverlay, { TARGET_WAIT_TIMEOUT_MS } from './TourOverlay';
 
 function makeVisibleRect(overrides = {}) {
@@ -95,6 +95,20 @@ describe('TourContext + TourOverlay RTL', () => {
                   <form data-tour="chat-input">
                     <textarea aria-label="Поле вводу чату" />
                   </form>
+                  <a href="/profile" data-tour="header-profile">Profile</a>
+                </div>
+              )}
+            />
+            <Route
+              path="/workspace/:workspaceId"
+              element={(
+                <div>
+                  <nav data-tour="sidebar-nav">Sidebar</nav>
+                  <div data-tour="chat-controls">Controls</div>
+                  <form data-tour="chat-input">
+                    <textarea aria-label="Поле вводу чату" />
+                  </form>
+                  <a href="/admin/workspaces" data-tour="sidebar-admin-btn">Кабінет куратора</a>
                   <a href="/profile" data-tour="header-profile">Profile</a>
                 </div>
               )}
@@ -379,5 +393,90 @@ describe('TourContext + TourOverlay RTL', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(markCompletedSpy).toHaveBeenCalledWith(10);
     expect(localStorage.getItem(getTourStorageKey(10))).toBe('1');
+  });
+
+  it('auto-launches 7-step curator tour independently of student key, persists curator completion, and supports replay', () => {
+    markTourCompleted(10);
+    const markCompletedSpy = vi.spyOn(tourStorageModule, 'markTourCompleted');
+
+    const firstRender = renderTourApp({
+      authState: {
+        user: { id: 10, username: 'curator1' },
+        loading: false,
+        isAuthenticated: true,
+        isAdmin: false,
+        isCurator: true,
+      },
+      initialEntries: ['/workspace/1'],
+    });
+
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByText('Крок 1 із 7')).toBeInTheDocument();
+    expect(screen.getByText('Кабінет куратора ZROZUMILOAI')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Пропустити' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(markCompletedSpy).toHaveBeenCalledWith(10, undefined, 'curator');
+    expect(localStorage.getItem(getTourStorageKey(10, undefined, 'curator'))).toBe('1');
+    firstRender.unmount();
+
+    // Після завершення кураторський тур не автозапускається повторно, але відкривається кнопкою «Гід»
+    renderTourApp({
+      authState: {
+        user: { id: 10, username: 'curator1' },
+        loading: false,
+        isAuthenticated: true,
+        isAdmin: false,
+        isCurator: true,
+      },
+      initialEntries: ['/workspace/1'],
+    });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Гід' }));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByText('Крок 1 із 7')).toBeInTheDocument();
+  });
+
+  it('auto-launches curator tour when student is promoted to curator mid-session', () => {
+    markTourCompleted(25);
+    const authSpy = vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
+      user: { id: 25, username: 'promoted-user' },
+      loading: false,
+      isAuthenticated: true,
+      isAdmin: false,
+      isCurator: false,
+    });
+
+    const { rerender } = render(
+      <MemoryRouter initialEntries={['/workspace/1']}>
+        <TourProvider>
+          <TourTriggerButton />
+          <TourOverlay />
+        </TourProvider>
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    authSpy.mockReturnValue({
+      user: { id: 25, username: 'promoted-user' },
+      loading: false,
+      isAuthenticated: true,
+      isAdmin: false,
+      isCurator: true,
+    });
+    rerender(
+      <MemoryRouter initialEntries={['/workspace/1']}>
+        <TourProvider>
+          <TourTriggerButton />
+          <TourOverlay />
+        </TourProvider>
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByText('Крок 1 із 7')).toBeInTheDocument();
+    expect(screen.getByText('Кабінет куратора ZROZUMILOAI')).toBeInTheDocument();
   });
 });

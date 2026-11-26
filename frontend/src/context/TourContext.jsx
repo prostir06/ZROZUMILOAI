@@ -1,13 +1,13 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from './AuthContext';
-import { doesPathMatchStep, getTourSteps } from '../tour/tourSteps';
+import { doesPathMatchStep, getTourRole, getTourSteps } from '../tour/tourSteps';
 import { isTourCompleted, markTourCompleted } from '../tour/tourStorage';
 
 const TourContext = createContext(null);
 
 export function TourProvider({ children }) {
-  const { user, loading, isAuthenticated, isAdmin } = useAuth();
+  const { user, loading, isAuthenticated, isAdmin, isCurator } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -16,7 +16,9 @@ export function TourProvider({ children }) {
   const autoStartedUserRef = useRef(null);
 
   const userKey = user?.id ?? user?.username ?? null;
-  const steps = useMemo(() => getTourSteps(Boolean(isAdmin)), [isAdmin]);
+  const tourRole = getTourRole({ isAdmin: Boolean(isAdmin), isCurator: Boolean(isCurator) });
+  const storageRole = tourRole === 'curator' ? 'curator' : null;
+  const steps = useMemo(() => getTourSteps(tourRole), [tourRole]);
   const totalSteps = steps.length;
   const currentStep = isOpen && stepIndex >= 0 && stepIndex < totalSteps
     ? steps[stepIndex]
@@ -38,8 +40,12 @@ export function TourProvider({ children }) {
 
   const completeTour = useCallback(() => {
     setIsOpen(false);
-    markTourCompleted(userKey);
-  }, [userKey]);
+    if (storageRole) {
+      markTourCompleted(userKey, undefined, storageRole);
+    } else {
+      markTourCompleted(userKey);
+    }
+  }, [userKey, storageRole]);
 
   const startTour = useCallback(() => {
     openAtStep(0);
@@ -75,14 +81,20 @@ export function TourProvider({ children }) {
     ) {
       return;
     }
-    if (autoStartedUserRef.current === userKey) {
+    const autoStartKey = `${userKey}:${tourRole}`;
+    if (autoStartedUserRef.current === autoStartKey) {
       return;
     }
-    autoStartedUserRef.current = userKey;
-    if (!isTourCompleted(userKey)) {
+    autoStartedUserRef.current = autoStartKey;
+    const completed = storageRole
+      ? isTourCompleted(userKey, undefined, storageRole)
+      : isTourCompleted(userKey);
+    if (!completed) {
       openAtStep(0);
+    } else {
+      setIsOpen(false);
     }
-  }, [isAuthenticated, loading, userKey, location.pathname, openAtStep]);
+  }, [isAuthenticated, loading, userKey, tourRole, storageRole, location.pathname, openAtStep]);
 
   const value = useMemo(() => ({
     isOpen,
