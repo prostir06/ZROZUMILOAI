@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useChats } from '../context/ChatContext';
@@ -39,6 +39,12 @@ function Layout() {
   const [searchQuery, setSearchQuery] = useState('');
   const isAdminSection = location.pathname.startsWith('/admin');
   const isProfileSection = location.pathname.startsWith('/profile');
+
+  useEffect(() => {
+    if (chats.length === 0) {
+      setSearchQuery('');
+    }
+  }, [chats.length]);
 
   const closeMenu = useCallback(() => setMenuOpen(false), []);
 

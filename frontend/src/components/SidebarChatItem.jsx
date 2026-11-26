@@ -15,15 +15,25 @@ function SidebarChatItem({
   const [submitting, setSubmitting] = useState(false);
   const [actionError, setActionError] = useState('');
 
+  const prevModeRef = useRef('idle');
   const inputRef = useRef(null);
   const cancelBtnRef = useRef(null);
+  const renameBtnRef = useRef(null);
+  const deleteBtnRef = useRef(null);
 
   useEffect(() => {
+    const prevMode = prevModeRef.current;
+    prevModeRef.current = mode;
+
     if (mode === 'rename' && inputRef.current) {
       inputRef.current.focus();
       inputRef.current.select();
     } else if (mode === 'confirm-delete' && cancelBtnRef.current) {
       cancelBtnRef.current.focus();
+    } else if (mode === 'idle' && prevMode === 'rename' && renameBtnRef.current) {
+      renameBtnRef.current.focus();
+    } else if (mode === 'idle' && prevMode === 'confirm-delete' && deleteBtnRef.current) {
+      deleteBtnRef.current.focus();
     }
   }, [mode]);
 
@@ -182,6 +192,7 @@ function SidebarChatItem({
           </NavLink>
           <div className="sidebar__chat-actions">
             <button
+              ref={renameBtnRef}
               type="button"
               className="sidebar__chat-action-btn"
               aria-label="Перейменувати чат"
@@ -191,6 +202,7 @@ function SidebarChatItem({
               ✎
             </button>
             <button
+              ref={deleteBtnRef}
               type="button"
               className="sidebar__chat-action-btn sidebar__chat-action-btn--danger"
               aria-label="Видалити чат"

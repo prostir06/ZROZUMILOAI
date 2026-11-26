@@ -39,26 +39,48 @@ function ChatPage() {
     () => (chatId ? chats.find((item) => String(item.id) === String(chatId)) : null),
     [chats, chatId],
   );
+  const titleRef = useRef(title);
+  titleRef.current = title;
   const syncedTitleRef = useRef(null);
+  const hasPendingAutosaveRef = useRef(false);
   const prevChatIdRef = useRef(chatId);
   const prevSidebarTitleRef = useRef(activeSidebarChat?.title ?? null);
+  const sidebarRenamedDuringLoadRef = useRef(null);
 
   useEffect(() => {
     if (prevChatIdRef.current !== chatId) {
       prevChatIdRef.current = chatId;
       prevSidebarTitleRef.current = activeSidebarChat?.title ?? null;
+      syncedTitleRef.current = null;
+      hasPendingAutosaveRef.current = false;
+      sidebarRenamedDuringLoadRef.current = null;
       return;
     }
 
     const nextSidebarTitle = activeSidebarChat?.title ?? null;
-    if (!chatId || loadingChat || !nextSidebarTitle) {
+    if (!chatId || !nextSidebarTitle) {
       prevSidebarTitleRef.current = nextSidebarTitle;
       return;
     }
 
-    if (prevSidebarTitleRef.current !== null && prevSidebarTitleRef.current !== nextSidebarTitle) {
-      syncedTitleRef.current = nextSidebarTitle;
-      setTitle(nextSidebarTitle);
+    if (loadingChat) {
+      if (prevSidebarTitleRef.current !== null && prevSidebarTitleRef.current !== nextSidebarTitle) {
+        sidebarRenamedDuringLoadRef.current = nextSidebarTitle;
+      }
+      prevSidebarTitleRef.current = nextSidebarTitle;
+      return;
+    }
+
+    const pendingLoadRename = sidebarRenamedDuringLoadRef.current;
+    sidebarRenamedDuringLoadRef.current = null;
+
+    const sidebarChanged =
+      prevSidebarTitleRef.current !== null && prevSidebarTitleRef.current !== nextSidebarTitle;
+    const candidateTitle = pendingLoadRename || (sidebarChanged ? nextSidebarTitle : null);
+
+    if (candidateTitle && candidateTitle !== titleRef.current) {
+      syncedTitleRef.current = candidateTitle;
+      setTitle(candidateTitle);
     }
     prevSidebarTitleRef.current = nextSidebarTitle;
   }, [chatId, loadingChat, activeSidebarChat?.title]);
@@ -209,12 +231,16 @@ function ChatPage() {
   useEffect(() => {
     if (syncedTitleRef.current !== null && syncedTitleRef.current === title) {
       syncedTitleRef.current = null;
-      return undefined;
+      if (!hasPendingAutosaveRef.current) {
+        return undefined;
+      }
     }
     if (!chatId || loadingChat || streaming || skipSaveRef.current) return undefined;
     if (messages.length === 0) return undefined;
 
+    hasPendingAutosaveRef.current = true;
     const timer = setTimeout(() => {
+      hasPendingAutosaveRef.current = false;
       // P0: do not refresh sidebar on each autosave — persist chat payload only.
       api.updateChat(chatId, {
         title,

@@ -210,4 +210,48 @@ describe('Layout sidebar search and chat management', () => {
       expect(screen.getByTestId('location-probe')).toHaveTextContent('/workspace/1');
     });
   });
+
+  it('clears search filter and restores workspaces when the last matching chat is deleted', async () => {
+    function SingleChatHost() {
+      const [chats, setChats] = useState([
+        { id: 10, title: 'Закони Ньютона', workspace: 1, updated_at: '2026-11-26T10:00:00Z' },
+      ]);
+      vi.spyOn(ChatContextModule, 'useChats').mockReturnValue({
+        chats,
+        loading: false,
+        renameChat: renameChatMock,
+        deleteChat: async (id) => {
+          await deleteChatMock(id);
+          setChats((prev) => prev.filter((item) => item.id !== id));
+          return true;
+        },
+      });
+
+      return (
+        <MemoryRouter initialEntries={['/']}>
+          <Routes>
+            <Route path="/" element={<Layout />}>
+              <Route index element={<LocationProbe />} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      );
+    }
+
+    render(<SingleChatHost />);
+
+    const search = screen.getByRole('searchbox', { name: 'Пошук чатів' });
+    fireEvent.change(search, { target: { value: 'Ньютона' } });
+    expect(screen.queryByRole('link', { name: /^Алгебра$/i })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Видалити чат' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Підтвердити видалення' }));
+
+    await waitFor(() => {
+      expect(deleteChatMock).toHaveBeenCalledWith(10);
+      expect(screen.queryByText('Нічого не знайдено')).not.toBeInTheDocument();
+      expect(screen.getByRole('link', { name: /^Фізика 101$/i })).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: /^Алгебра$/i })).toBeInTheDocument();
+    });
+  });
 });

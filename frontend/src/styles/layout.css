@@ -286,6 +286,12 @@
   border-color: var(--color-primary);
 }
 
+.sidebar__search-input::-webkit-search-cancel-button,
+.sidebar__search-input::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
 .sidebar__search-clear {
   position: absolute;
   right: 0.35rem;
@@ -375,7 +381,7 @@
 
 .sidebar__chat-action-btn:hover:not(:disabled) {
   color: var(--color-text);
-  background: var(--color-surface-hover);
+  background: var(--btn-ghost-hover);
 }
 
 .sidebar__chat-action-btn--danger:hover:not(:disabled) {
@@ -415,6 +421,7 @@
 
 .sidebar__chat-rename-input:focus {
   outline: none;
+  border-color: var(--color-primary);
 }
 
 .sidebar__chat-confirm {

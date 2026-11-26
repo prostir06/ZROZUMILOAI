@@ -158,17 +158,23 @@ describe('SidebarChatItem', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Перейменувати чат' }));
     fireEvent.keyDown(screen.getByRole('button', { name: 'Зберегти назву' }), { key: 'Escape' });
     expect(screen.queryByRole('textbox', { name: 'Нова назва чату' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Перейменувати чат' })).toHaveFocus();
 
     fireEvent.click(screen.getByRole('button', { name: 'Видалити чат' }));
-    const confirmBtn = screen.getByRole('button', { name: 'Підтвердити видалення' });
     const cancelBtn = screen.getByRole('button', { name: 'Скасувати видалення' });
     expect(cancelBtn).toHaveFocus();
 
-    fireEvent.click(confirmBtn);
-    expect(confirmBtn).toBeDisabled();
-    expect(cancelBtn).toBeDisabled();
+    fireEvent.click(cancelBtn);
+    expect(screen.getByRole('button', { name: 'Видалити чат' })).toHaveFocus();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Видалити чат' }));
+    const pendingConfirmBtn = screen.getByRole('button', { name: 'Підтвердити видалення' });
+    const pendingCancelBtn = screen.getByRole('button', { name: 'Скасувати видалення' });
+    fireEvent.click(pendingConfirmBtn);
+    expect(pendingConfirmBtn).toBeDisabled();
+    expect(pendingCancelBtn).toBeDisabled();
 
     resolveDelete(true);
-    await waitFor(() => expect(confirmBtn).not.toBeDisabled());
+    await waitFor(() => expect(pendingConfirmBtn).not.toBeDisabled());
   });
 });

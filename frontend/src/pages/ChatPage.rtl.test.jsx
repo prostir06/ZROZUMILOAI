@@ -289,4 +289,81 @@ describe('ChatPage RTL interactions', () => {
     await new Promise((resolve) => setTimeout(resolve, 600));
     expect(updateSpy).not.toHaveBeenCalled();
   });
+
+  it('preserves pending autosave when external sidebar rename arrives and allows autosave after no-op sync', async () => {
+    let currentChats = [
+      { id: 56, title: 'Стара назва', workspace: 10, updated_at: '2026-11-26T10:00:00Z' },
+    ];
+    vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({ isAdmin: true });
+    vi.spyOn(WorkspaceContextModule, 'useWorkspaces').mockReturnValue({
+      workspaces: [{
+        ...SAMPLE_WORKSPACE,
+        model_names: ['llama3.2:latest', 'gemma3:latest'],
+      }],
+    });
+    vi.spyOn(api, 'getModels').mockResolvedValue({
+      models: [
+        { name: 'llama3.2:latest', provider: 'ollama' },
+        { name: 'gemma3:latest', provider: 'ollama' },
+      ],
+    });
+    vi.spyOn(ChatContextModule, 'useChats').mockImplementation(() => ({
+      chats: currentChats,
+      refreshChats: refreshChatsMock,
+    }));
+    vi.spyOn(api, 'getChat').mockResolvedValue({
+      id: 56,
+      title: 'Початкова назва',
+      model: 'llama3.2:latest',
+      workspace: 10,
+      messages: [{ role: 'user', content: 'Привіт' }],
+    });
+    const updateSpy = vi.spyOn(api, 'updateChat').mockResolvedValue({});
+
+    const { rerender } = render(
+      <MemoryRouter initialEntries={['/chat/56']}>
+        <Routes>
+          <Route path="/chat/:chatId" element={<ChatPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByRole('heading', { name: 'Початкова назва' })).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    updateSpy.mockClear();
+
+    // No-op sidebar sync (sidebar catches up to ChatPage's loaded title)
+    currentChats = [
+      { id: 56, title: 'Початкова назва', workspace: 10, updated_at: '2026-11-26T10:02:00Z' },
+    ];
+    rerender(
+      <MemoryRouter initialEntries={['/chat/56']}>
+        <Routes>
+          <Route path="/chat/:chatId" element={<ChatPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    // Trigger pending autosave via model change, then rename externally during 500ms window
+    const modelSelect = screen.getByLabelText('Оберіть модель');
+    fireEvent.change(modelSelect, { target: { value: 'gemma3:latest' } });
+
+    currentChats = [
+      { id: 56, title: 'Перейменовано під час автозбереження', workspace: 10, updated_at: '2026-11-26T10:05:00Z' },
+    ];
+    rerender(
+      <MemoryRouter initialEntries={['/chat/56']}>
+        <Routes>
+          <Route path="/chat/:chatId" element={<ChatPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(updateSpy).toHaveBeenCalledWith('56', expect.objectContaining({
+        title: 'Перейменовано під час автозбереження',
+        model: 'gemma3:latest',
+      }));
+    });
+  });
 });
