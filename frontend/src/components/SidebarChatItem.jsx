@@ -93,6 +93,12 @@ function SidebarChatItem({
         <form
           className={`sidebar__chat-rename${nested ? ' sidebar__chat-rename--nested' : ''}`}
           onSubmit={handleRenameSubmit}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              cancelMode();
+            }
+          }}
         >
           <input
             ref={inputRef}
@@ -103,12 +109,6 @@ function SidebarChatItem({
             aria-label="Нова назва чату"
             disabled={submitting}
             onChange={(e) => setDraftTitle(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape') {
-                e.preventDefault();
-                cancelMode();
-              }
-            }}
           />
           <button
             type="submit"
@@ -204,7 +204,10 @@ function SidebarChatItem({
       )}
 
       {actionError && (
-        <p className="sidebar__chat-error" role="alert">
+        <p
+          className={`sidebar__chat-error${nested ? ' sidebar__chat-error--nested' : ''}`}
+          role="alert"
+        >
           {actionError}
         </p>
       )}
