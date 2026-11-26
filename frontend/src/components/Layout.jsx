@@ -1,13 +1,14 @@
-import { useMemo, useState } from 'react';
-import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import { useCallback, useMemo, useState } from 'react';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useChats } from '../context/ChatContext';
 import { useWorkspaces } from '../context/WorkspaceContext';
-import { formatChatDate } from '../utils/chat';
+import { useTour } from '../context/TourContext';
+import { filterSidebarChats } from '../utils/sidebarChats';
 import SettingsIcon from './icons/SettingsIcon';
 import ProfileIcon from './icons/ProfileIcon';
-import { useTour } from '../context/TourContext';
 import TourIcon from './icons/TourIcon';
+import SidebarChatItem from './SidebarChatItem';
 
 function workspaceIsActive(location, workspaceId, chats) {
   const path = location.pathname;
@@ -25,34 +26,64 @@ function workspaceIsActive(location, workspaceId, chats) {
 function Layout() {
   const { user, isAdmin, canManageWorkspaces } = useAuth();
   const { startTour } = useTour();
-  const { chats, loading: chatsLoading } = useChats();
+  const {
+    chats,
+    loading: chatsLoading,
+    renameChat,
+    deleteChat,
+  } = useChats();
   const { workspaces, loading: workspacesLoading } = useWorkspaces();
   const location = useLocation();
+  const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
   const isAdminSection = location.pathname.startsWith('/admin');
   const isProfileSection = location.pathname.startsWith('/profile');
 
-  const closeMenu = () => setMenuOpen(false);
+  const closeMenu = useCallback(() => setMenuOpen(false), []);
+
+  const handleDeleteChat = useCallback(async (chat) => {
+    await deleteChat(chat.id);
+    const activeMatch = location.pathname.match(/^\/chat\/(\d+)$/);
+    if (activeMatch && String(chat.id) === activeMatch[1]) {
+      const target = chat.workspace ? `/workspace/${chat.workspace}` : '/';
+      navigate(target, { replace: true });
+      closeMenu();
+    }
+  }, [closeMenu, deleteChat, location.pathname, navigate]);
+
+  const { filteredChats, matchingWorkspaceIds, isFiltering } = useMemo(
+    () => filterSidebarChats(chats, workspaces, searchQuery),
+    [chats, workspaces, searchQuery],
+  );
 
   const chatsByWorkspace = useMemo(() => {
     const map = new Map();
     workspaces.forEach((workspace) => {
       map.set(workspace.id, []);
     });
-    chats.forEach((chat) => {
+    filteredChats.forEach((chat) => {
       if (chat.workspace && map.has(chat.workspace)) {
         map.get(chat.workspace).push(chat);
       }
     });
     return map;
-  }, [chats, workspaces]);
+  }, [filteredChats, workspaces]);
 
-  const orphanChats = useMemo(
-    () => (isAdmin ? chats.filter((chat) => !chat.workspace) : []),
-    [chats, isAdmin],
+  const visibleWorkspaces = useMemo(
+    () => (isFiltering
+      ? workspaces.filter((ws) => matchingWorkspaceIds.has(String(ws.id)))
+      : workspaces),
+    [isFiltering, matchingWorkspaceIds, workspaces],
   );
 
-  const showWorkspaceNav = !isAdmin && workspaces.length > 0;
+  const orphanChats = useMemo(
+    () => (isAdmin ? filteredChats.filter((chat) => !chat.workspace) : []),
+    [filteredChats, isAdmin],
+  );
+
+  const showWorkspaceNav = !isAdmin && visibleWorkspaces.length > 0;
+  const showEmptySearch = isFiltering && filteredChats.length === 0 && visibleWorkspaces.length === 0;
 
   return (
     <div className="layout">
@@ -104,6 +135,38 @@ function Layout() {
           aria-label="Головна навігація"
           data-tour="sidebar-nav"
         >
+          {chats.length > 0 && (
+            <div className="sidebar__search">
+              <div className="sidebar__search-field">
+                <input
+                  type="search"
+                  className="sidebar__search-input"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape' && searchQuery) {
+                      e.preventDefault();
+                      setSearchQuery('');
+                    }
+                  }}
+                  placeholder="Пошук чатів…"
+                  aria-label="Пошук чатів"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    className="sidebar__search-clear"
+                    aria-label="Очистити пошук"
+                    title="Очистити"
+                    onClick={() => setSearchQuery('')}
+                  >
+                    ×
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
           <ul className="sidebar__nav sidebar__nav--scroll">
             {isAdmin && (
               <li>
@@ -113,7 +176,7 @@ function Layout() {
               </li>
             )}
 
-            {showWorkspaceNav && workspaces.map((workspace) => {
+            {showWorkspaceNav && visibleWorkspaces.map((workspace) => {
               const workspaceChats = chatsByWorkspace.get(workspace.id) || [];
               const isActive = workspaceIsActive(location, workspace.id, chats);
 
@@ -133,18 +196,15 @@ function Layout() {
                     )}
                   </NavLink>
                   {workspaceChats.map((chat) => (
-                    <NavLink
+                    <SidebarChatItem
                       key={chat.id}
-                      to={`/chat/${chat.id}`}
-                      className="sidebar__chat-link sidebar__chat-link--nested"
-                      onClick={closeMenu}
-                      title={chat.title}
-                    >
-                      <span className="sidebar__chat-title">{chat.title}</span>
-                      <span className="sidebar__chat-meta">
-                        {formatChatDate(chat.updated_at)}
-                      </span>
-                    </NavLink>
+                      chat={chat}
+                      nested
+                      asListItem={false}
+                      onSelect={closeMenu}
+                      onRename={renameChat}
+                      onDelete={handleDeleteChat}
+                    />
                   ))}
                 </li>
               );
@@ -154,12 +214,12 @@ function Layout() {
               <li className="sidebar__empty">Немає призначених workspace</li>
             )}
 
-            {isAdmin && workspaces.length > 0 && (
+            {isAdmin && visibleWorkspaces.length > 0 && (
               <>
                 <li className="sidebar__section" aria-hidden="true">
                   Workspaces
                 </li>
-                {workspaces.map((workspace) => {
+                {visibleWorkspaces.map((workspace) => {
                   const workspaceChats = chatsByWorkspace.get(workspace.id) || [];
                   const isActive = workspaceIsActive(location, workspace.id, chats);
 
@@ -173,18 +233,15 @@ function Layout() {
                         <span className="sidebar__workspace-name">{workspace.name}</span>
                       </NavLink>
                       {workspaceChats.map((chat) => (
-                        <NavLink
+                        <SidebarChatItem
                           key={chat.id}
-                          to={`/chat/${chat.id}`}
-                          className="sidebar__chat-link sidebar__chat-link--nested"
-                          onClick={closeMenu}
-                          title={chat.title}
-                        >
-                          <span className="sidebar__chat-title">{chat.title}</span>
-                          <span className="sidebar__chat-meta">
-                            {formatChatDate(chat.updated_at)}
-                          </span>
-                        </NavLink>
+                          chat={chat}
+                          nested
+                          asListItem={false}
+                          onSelect={closeMenu}
+                          onRename={renameChat}
+                          onDelete={handleDeleteChat}
+                        />
                       ))}
                     </li>
                   );
@@ -198,44 +255,36 @@ function Layout() {
                   Без workspace
                 </li>
                 {orphanChats.map((chat) => (
-                  <li key={chat.id}>
-                    <NavLink
-                      to={`/chat/${chat.id}`}
-                      className="sidebar__chat-link"
-                      onClick={closeMenu}
-                      title={chat.title}
-                    >
-                      <span className="sidebar__chat-title">{chat.title}</span>
-                      <span className="sidebar__chat-meta">
-                        {formatChatDate(chat.updated_at)}
-                      </span>
-                    </NavLink>
-                  </li>
+                  <SidebarChatItem
+                    key={chat.id}
+                    chat={chat}
+                    onSelect={closeMenu}
+                    onRename={renameChat}
+                    onDelete={handleDeleteChat}
+                  />
                 ))}
               </>
             )}
 
-            {isAdmin && chats.length > 0 && workspaces.length === 0 && orphanChats.length === 0 && (
+            {isAdmin && filteredChats.length > 0 && workspaces.length === 0 && orphanChats.length === 0 && (
               <>
                 <li className="sidebar__section" aria-hidden="true">
                   Збережені чати
                 </li>
-                {chats.map((chat) => (
-                  <li key={chat.id}>
-                    <NavLink
-                      to={`/chat/${chat.id}`}
-                      className="sidebar__chat-link"
-                      onClick={closeMenu}
-                      title={chat.title}
-                    >
-                      <span className="sidebar__chat-title">{chat.title}</span>
-                      <span className="sidebar__chat-meta">
-                        {formatChatDate(chat.updated_at)}
-                      </span>
-                    </NavLink>
-                  </li>
+                {filteredChats.map((chat) => (
+                  <SidebarChatItem
+                    key={chat.id}
+                    chat={chat}
+                    onSelect={closeMenu}
+                    onRename={renameChat}
+                    onDelete={handleDeleteChat}
+                  />
                 ))}
               </>
+            )}
+
+            {showEmptySearch && (
+              <li className="sidebar__empty">Нічого не знайдено</li>
             )}
 
             {(chatsLoading || workspacesLoading) && chats.length === 0 && (

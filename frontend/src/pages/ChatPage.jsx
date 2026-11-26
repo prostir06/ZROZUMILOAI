@@ -19,7 +19,7 @@ function ChatPage() {
   const { chatId, workspaceId: routeWorkspaceId } = useParams();
   const navigate = useNavigate();
   const { isAdmin } = useAuth();
-  const { refreshChats } = useChats();
+  const { chats = [], refreshChats } = useChats();
   const { workspaces } = useWorkspaces();
 
   const [models, setModels] = useState([]);
@@ -34,6 +34,34 @@ function ChatPage() {
   const messagesContainerRef = useRef(null);
   const skipSaveRef = useRef(false);
   const localChatIdRef = useRef(null);
+
+  const activeSidebarChat = useMemo(
+    () => (chatId ? chats.find((item) => String(item.id) === String(chatId)) : null),
+    [chats, chatId],
+  );
+  const syncedTitleRef = useRef(null);
+  const prevChatIdRef = useRef(chatId);
+  const prevSidebarTitleRef = useRef(activeSidebarChat?.title ?? null);
+
+  useEffect(() => {
+    if (prevChatIdRef.current !== chatId) {
+      prevChatIdRef.current = chatId;
+      prevSidebarTitleRef.current = activeSidebarChat?.title ?? null;
+      return;
+    }
+
+    const nextSidebarTitle = activeSidebarChat?.title ?? null;
+    if (!chatId || loadingChat || !nextSidebarTitle) {
+      prevSidebarTitleRef.current = nextSidebarTitle;
+      return;
+    }
+
+    if (prevSidebarTitleRef.current !== null && prevSidebarTitleRef.current !== nextSidebarTitle) {
+      syncedTitleRef.current = nextSidebarTitle;
+      setTitle(nextSidebarTitle);
+    }
+    prevSidebarTitleRef.current = nextSidebarTitle;
+  }, [chatId, loadingChat, activeSidebarChat?.title]);
 
   const workspaceLocked = !isAdmin;
 
@@ -179,6 +207,10 @@ function ChatPage() {
   }, [chatId, navigate, routeWorkspaceId]);
 
   useEffect(() => {
+    if (syncedTitleRef.current !== null && syncedTitleRef.current === title) {
+      syncedTitleRef.current = null;
+      return undefined;
+    }
     if (!chatId || loadingChat || streaming || skipSaveRef.current) return undefined;
     if (messages.length === 0) return undefined;
 

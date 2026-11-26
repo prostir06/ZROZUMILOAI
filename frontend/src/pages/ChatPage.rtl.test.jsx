@@ -240,4 +240,53 @@ describe('ChatPage RTL interactions', () => {
     expect(screen.getByRole('menuitem', { name: 'Завантажити Markdown (.md)' })).toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: 'Друк / Зберегти як PDF' })).toBeInTheDocument();
   });
+
+  it('syncs header title when active chat is renamed via ChatContext without triggering extra autosave', async () => {
+    let currentChats = [
+      { id: 55, title: 'Початкова назва', workspace: 10, updated_at: '2026-11-26T10:00:00Z' },
+    ];
+    vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({ isAdmin: true });
+    vi.spyOn(WorkspaceContextModule, 'useWorkspaces').mockReturnValue({
+      workspaces: [SAMPLE_WORKSPACE],
+    });
+    vi.spyOn(ChatContextModule, 'useChats').mockImplementation(() => ({
+      chats: currentChats,
+      refreshChats: refreshChatsMock,
+    }));
+    vi.spyOn(api, 'getChat').mockResolvedValue({
+      id: 55,
+      title: 'Початкова назва',
+      model: 'llama3.2:latest',
+      workspace: 10,
+      messages: [{ role: 'user', content: 'Привіт' }],
+    });
+    const updateSpy = vi.spyOn(api, 'updateChat').mockResolvedValue({});
+
+    const { rerender } = render(
+      <MemoryRouter initialEntries={['/chat/55']}>
+        <Routes>
+          <Route path="/chat/:chatId" element={<ChatPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByRole('heading', { name: 'Початкова назва' })).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    updateSpy.mockClear();
+
+    currentChats = [
+      { id: 55, title: 'Перейменований чат', workspace: 10, updated_at: '2026-11-26T10:05:00Z' },
+    ];
+    rerender(
+      <MemoryRouter initialEntries={['/chat/55']}>
+        <Routes>
+          <Route path="/chat/:chatId" element={<ChatPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByRole('heading', { name: 'Перейменований чат' })).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(updateSpy).not.toHaveBeenCalled();
+  });
 });
