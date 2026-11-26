@@ -139,12 +139,109 @@ export const ADMIN_TOUR_STEPS = [
   },
 ];
 
+export const CURATOR_TOUR_STEPS = [
+  {
+    id: 'curator-welcome',
+    title: 'Кабінет куратора ZROZUMILOAI',
+    description:
+      'Огляд інструментів викладача: тестування призначених курсів, керування базою знань RAG, аналітика звернень та робота із журналом чатів.',
+    target: null,
+    placement: 'center',
+    route: '/',
+    matchPrefixes: [...CHAT_MATCH_PREFIXES, '/admin/workspaces', '/admin/chats'],
+  },
+  {
+    id: 'curator-sidebar',
+    title: 'Призначені workspace та пошук чатів',
+    description:
+      'У бічній панелі зібрані закріплені за вами workspace із моделями, а також швидкий пошук, перейменування й видалення діалогів.',
+    target: 'sidebar-nav',
+    placement: 'right',
+    route: '/',
+    matchPrefixes: CHAT_MATCH_PREFIXES,
+  },
+  {
+    id: 'curator-chat',
+    title: 'Тестування чату, RAG та експорт',
+    description:
+      'Перевіряйте якість відповідей у призначених курсах, переглядайте цитати RAG-документів, оцінки й експортуйте діалог у Markdown, текст або PDF.',
+    target: 'chat-input',
+    placement: 'top',
+    route: '/',
+    matchPrefixes: CHAT_MATCH_PREFIXES,
+  },
+  {
+    id: 'curator-cabinet-entry',
+    title: 'Вхід у «Кабінет куратора»',
+    description:
+      'Натисніть цю кнопку в нижній частині панелі, щоб перейти до керування призначеними курсами та аналітикою студентів.',
+    target: 'sidebar-admin-btn',
+    placement: 'right',
+    route: null,
+    matchPrefixes: [],
+  },
+  {
+    id: 'curator-workspaces',
+    title: 'Workspaces, RAG, FAQ та аналітика',
+    description:
+      'Редагуйте системний промпт, завантажуйте й переіндексуйте документи бази знань (RAG), налаштовуйте FAQ-підказки та відстежуйте прогалини знань.',
+    target: 'workspaces-header',
+    placement: 'bottom',
+    route: '/admin/workspaces',
+    matchPrefixes: ['/admin/workspaces'],
+  },
+  {
+    id: 'curator-chats-info',
+    title: 'Журнал чатів і handoff',
+    description:
+      'Переглядайте звернення з Web, Telegram та віджетів, позначайте запити «Покликати людину» як вирішені, запускайте LLM-аналіз і експортуйте датасети.',
+    target: 'chats-info-header',
+    placement: 'bottom',
+    route: '/admin/chats',
+    matchPrefixes: ['/admin/chats'],
+  },
+  {
+    id: 'curator-finish',
+    title: 'Профіль і повторний запуск гіда',
+    description:
+      'Тур завершено! У профілі можна змінити тему або пароль, а цей гід завжди доступний кнопкою «Гід» у шапці.',
+    target: 'header-tour-btn',
+    placement: 'bottom',
+    route: null,
+    matchPrefixes: [],
+  },
+];
+
+/**
+ * Визначає профіль туру за прапорцями ролі користувача (пріоритет: admin > curator > user).
+ * @param {{ isAdmin?: boolean, isCurator?: boolean }} [flags]
+ * @returns {'admin' | 'curator' | 'user'}
+ */
+export function getTourRole({ isAdmin = false, isCurator = false } = {}) {
+  if (isAdmin) {
+    return 'admin';
+  }
+  if (isCurator) {
+    return 'curator';
+  }
+  return 'user';
+}
+
 /**
  * Повертає набір кроків туру відповідно до ролі користувача.
- * @param {boolean} isAdmin
+ * Приймає рядок ролі, об'єкт { isAdmin, isCurator } або boolean (для зворотної сумісності).
+ * @param {'admin' | 'curator' | 'user' | { isAdmin?: boolean, isCurator?: boolean } | boolean} [roleOrIsAdmin=false]
  */
-export function getTourSteps(isAdmin) {
-  return isAdmin ? ADMIN_TOUR_STEPS : USER_TOUR_STEPS;
+export function getTourSteps(roleOrIsAdmin = false) {
+  if (typeof roleOrIsAdmin === 'string') {
+    if (roleOrIsAdmin === 'admin') return ADMIN_TOUR_STEPS;
+    if (roleOrIsAdmin === 'curator') return CURATOR_TOUR_STEPS;
+    return USER_TOUR_STEPS;
+  }
+  if (roleOrIsAdmin && typeof roleOrIsAdmin === 'object') {
+    return getTourSteps(getTourRole(roleOrIsAdmin));
+  }
+  return roleOrIsAdmin ? ADMIN_TOUR_STEPS : USER_TOUR_STEPS;
 }
 
 /**

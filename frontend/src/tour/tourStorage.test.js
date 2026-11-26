@@ -48,6 +48,27 @@ describe('tourStorage', () => {
     expect(isTourCompleted(7)).toBe(false);
   });
 
+  it('builds role-scoped curator key without changing legacy keys and tracks curator completion independently', () => {
+    vi.stubGlobal('localStorage', createMemoryStorage());
+
+    expect(getTourStorageKey(42, 'v1')).toBe('zrozumiloai_tour_completed_v1_42');
+    expect(getTourStorageKey(42, 'v1', 'user')).toBe('zrozumiloai_tour_completed_v1_42');
+    expect(getTourStorageKey(42, 'v1', 'admin')).toBe('zrozumiloai_tour_completed_v1_42');
+    expect(getTourStorageKey(42, 'v1', 'curator')).toBe('zrozumiloai_tour_completed_v1_curator_42');
+    expect(getTourStorageKey('', 'v1', 'curator')).toBeNull();
+
+    markTourCompleted(42);
+    expect(isTourCompleted(42)).toBe(true);
+    expect(isTourCompleted(42, 'v1', 'curator')).toBe(false);
+
+    markTourCompleted(42, 'v1', 'curator');
+    expect(isTourCompleted(42, 'v1', 'curator')).toBe(true);
+
+    resetTourCompletion(42, 'v1', 'curator');
+    expect(isTourCompleted(42, 'v1', 'curator')).toBe(false);
+    expect(isTourCompleted(42)).toBe(true);
+  });
+
   it('logs console.warn and never throws when localStorage throws', () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     vi.stubGlobal('localStorage', {
