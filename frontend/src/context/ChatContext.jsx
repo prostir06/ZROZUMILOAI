@@ -31,13 +31,39 @@ export function ChatProvider({ children }) {
     }
   }, [isAuthenticated]);
 
+  const renameChat = useCallback(async (chatId, newTitle) => {
+    const trimmed = String(newTitle || '').trim().slice(0, 200);
+    if (!trimmed) {
+      throw new Error('Назва чату не може бути порожньою');
+    }
+
+    const updated = await api.updateChat(chatId, { title: trimmed });
+    const nextTitle = updated?.title ?? trimmed;
+    setChats((prev) => prev.map((chat) => (
+      String(chat.id) === String(chatId)
+        ? {
+            ...chat,
+            title: nextTitle,
+            updated_at: updated?.updated_at ?? chat.updated_at,
+          }
+        : chat
+    )));
+    return updated || { id: chatId, title: nextTitle };
+  }, []);
+
+  const deleteChat = useCallback(async (chatId) => {
+    await api.deleteChat(chatId);
+    setChats((prev) => prev.filter((chat) => String(chat.id) !== String(chatId)));
+    return true;
+  }, []);
+
   useEffect(() => {
     refreshChats();
   }, [refreshChats]);
 
   const value = useMemo(
-    () => ({ chats, loading, error, refreshChats }),
-    [chats, loading, error, refreshChats],
+    () => ({ chats, loading, error, refreshChats, renameChat, deleteChat }),
+    [chats, loading, error, refreshChats, renameChat, deleteChat],
   );
 
   return (
