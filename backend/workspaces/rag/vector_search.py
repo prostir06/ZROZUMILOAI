@@ -25,7 +25,8 @@ def search_with_pgvector(workspace, query_vector, top_k):
     :return: список dict з content, score, document_name
     """
     try:
-        chunks = (
+        # Django QuerySets are lazy and execute SQL on iteration.
+        chunks = list(
             DocumentChunk.objects.filter(
                 workspace=workspace,
                 document__status=WorkspaceDocument.Status.READY,

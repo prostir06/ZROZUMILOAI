@@ -6,6 +6,7 @@ import re
 from django.db.models import Count, Q
 
 from .models import WorkspaceChatLog
+from .services import extract_response_from_ollama_payload
 
 logger = logging.getLogger(__name__)
 
@@ -172,9 +173,7 @@ def analyze_chat_table(logs, provider, model):
             'num_ctx': ANALYSIS_CONTEXT,
         },
     )
-    content = ''
-    if isinstance(response, dict):
-        content = (response.get('message') or {}).get('content') or ''
+    content = extract_response_from_ollama_payload(response)
     parsed = parse_model_analysis(content)
     result.update(parsed)
     return result

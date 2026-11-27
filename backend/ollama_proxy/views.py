@@ -10,7 +10,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.throttling import ClientIPScopedRateThrottle
-from chats.services import extract_prompt_from_messages
+from chats.services import decode_stream_line, extract_prompt_from_messages
 from config.http_utils import (
     validate_chat_messages,
     validation_error_message,
@@ -95,12 +95,17 @@ class ModelPullView(APIView):
             try:
                 response = service.pull_model(name)
                 for line in response.iter_lines():
-                    if line:
-                        yield f'data: {line.decode("utf-8")}\n\n'
+                    decoded = decode_stream_line(line)
+                    if decoded:
+                        yield f'data: {decoded}\n\n'
                 yield 'data: {"status":"done"}\n\n'
             except requests.RequestException as exc:
                 logger.warning('Ollama model pull stream failed for %s: %s', name, exc)
                 payload = json.dumps({'error': str(exc)})
+                yield f'data: {payload}\n\n'
+            except Exception as exc:
+                logger.exception('Unexpected error in Ollama model pull stream for %s: %s', name, exc)
+                payload = json.dumps({'error': 'Неочікувана помилка завантаження моделі'})
                 yield f'data: {payload}\n\n'
             finally:
                 if response is not None:

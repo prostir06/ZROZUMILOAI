@@ -646,6 +646,81 @@ class BackupServiceTests(TestCase):
                 self.assertEqual(first, second)
                 self.assertEqual(mock_manifest.call_count, 1)
 
+    def test_dump_sqlite_error_raises_runtime_error_with_cause(self):
+        """sqlite3.Error під час дампу SQLite обгортається у RuntimeError зі збереженням __cause__."""
+        import sqlite3
+
+        from backups.engine.sqlite import dump_sqlite
+
+        target = Path(self.temp_dir) / 'out.sqlite3'
+        original = sqlite3.OperationalError('database is locked')
+        with patch('sqlite3.connect', side_effect=original):
+            with self.assertRaises(RuntimeError) as ctx:
+                dump_sqlite(target, {'NAME': ':memory:'})
+
+        self.assertIs(ctx.exception.__cause__, original)
+
+    def test_dump_sqlite_missing_file_raises_file_not_found(self):
+        """Відсутній файл SQLite на диску викликає FileNotFoundError."""
+        from backups.engine.sqlite import dump_sqlite
+
+        target = Path(self.temp_dir) / 'out.sqlite3'
+        missing = Path(self.temp_dir) / 'nonexistent.sqlite3'
+        with self.assertRaises(FileNotFoundError):
+            dump_sqlite(target, {'NAME': str(missing)})
+
+    def test_run_psql_missing_binary_raises_runtime_error_with_cause(self):
+        """FileNotFoundError при запуску psql обгортається у RuntimeError з __cause__."""
+        from backups.engine.postgres import run_psql
+
+        original = FileNotFoundError('psql not found')
+        with patch('backups.engine.postgres.subprocess.run', side_effect=original):
+            with self.assertRaises(RuntimeError) as ctx:
+                run_psql({'NAME': 'test', 'USER': 'pg_user'})
+
+        self.assertIn('psql недоступний', str(ctx.exception))
+        self.assertIs(ctx.exception.__cause__, original)
+
+    def test_dump_postgresql_missing_binary_raises_runtime_error_with_cause(self):
+        """FileNotFoundError при запуску pg_dump обгортається у RuntimeError з __cause__."""
+        from backups.engine.postgres import dump_postgresql
+
+        original = FileNotFoundError('pg_dump not found')
+        target = Path(self.temp_dir) / 'out.sql'
+        with patch('backups.engine.postgres.subprocess.run', side_effect=original):
+            with self.assertRaises(RuntimeError) as ctx:
+                dump_postgresql(target, {'NAME': 'test', 'USER': 'pg_user'})
+
+        self.assertIn('pg_dump недоступний', str(ctx.exception))
+        self.assertIs(ctx.exception.__cause__, original)
+
+    def test_find_latest_backup_skips_candidate_on_stat_oserror(self):
+        """find_latest_backup пропускає файл, якщо stat() кидає OSError, і повертає валідний."""
+        tmp_path = Path(self.temp_dir)
+        backup_dir = tmp_path / 'backups'
+        service = BackupService(backup_dir=backup_dir)
+
+        good_file = backup_dir / 'backup_good.sqlite3'
+        vanished_file = backup_dir / 'backup_vanished.sqlite3'
+        good_file.write_bytes(b'sqlite')
+        vanished_file.write_bytes(b'sqlite')
+
+        real_stat = Path.stat
+
+        def flaky_stat(self_path, *args, **kwargs):
+            if self_path.name == vanished_file.name:
+                raise FileNotFoundError('vanished between iterdir and stat')
+            return real_stat(self_path, *args, **kwargs)
+
+        with override_settings(
+            DATABASES={'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': str(tmp_path / 'db.sqlite3')}},
+        ):
+            with patch.object(Path, 'is_file', return_value=True):
+                with patch.object(Path, 'stat', autospec=True, side_effect=flaky_stat):
+                    latest = service.find_latest_backup()
+
+        self.assertEqual(latest, good_file)
+
 
 
 

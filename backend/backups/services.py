@@ -281,14 +281,15 @@ class BackupService:
                     and any(path.name.endswith(ext) for ext in ALLOWED_EXTENSIONS)
                     and self._is_compatible_backup(path, engine_type)
                 ):
-                    candidates.append(path)
+                    # Capture mtime here to avoid TOCTOU if the file vanishes before max().
+                    candidates.append((path.stat().st_mtime, path))
             except OSError as exc:
                 logger.warning('Failed to inspect backup candidate %s: %s', path.name, exc)
                 continue
 
         if not candidates:
             return None
-        return max(candidates, key=lambda path: path.stat().st_mtime)
+        return max(candidates, key=lambda item: item[0])[1]
 
     def restore_backup(self, filename):
         """Restore database and optional media from a backup file."""

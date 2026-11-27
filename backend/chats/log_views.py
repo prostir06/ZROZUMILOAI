@@ -211,7 +211,8 @@ class WorkspaceChatLogAnalysisView(APIView):
     permission_classes = (IsAdminOrCurator,)
 
     def post(self, request):
-        logs = filtered_chat_logs(request.data, user=request.user)
+        params = request.data if isinstance(request.data, dict) else {}
+        logs = filtered_chat_logs(params, user=request.user)
         if logs.count() == 0:
             return Response(analyze_chat_table(logs, provider=None, model=''))
 

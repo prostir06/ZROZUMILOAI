@@ -97,3 +97,21 @@ class BackupApiAclTests(APITestCase):
             response.status_code,
             status.HTTP_500_INTERNAL_SERVER_ERROR,
         )
+
+    def test_backup_service_init_permission_error_returns_500(self):
+        """PermissionError при ініціалізації BackupService повертає 500 JSON у всіх view."""
+        from unittest.mock import patch
+
+        self.client.force_authenticate(user=self.admin)
+        download_url = reverse('backup_download', kwargs={'filename': 'test.sql'})
+        delete_url = reverse('backup_delete', kwargs={'filename': 'test.sql'})
+
+        with patch('backups.views.BackupService', side_effect=PermissionError('denied')):
+            resp_get = self.client.get(self.list_url)
+            resp_post = self.client.post(self.list_url)
+            resp_dl = self.client.get(download_url)
+            resp_del = self.client.delete(delete_url)
+
+        for resp in (resp_get, resp_post, resp_dl, resp_del):
+            self.assertEqual(resp.status_code, status.HTTP_500_INTERNAL_SERVER_ERROR)
+            self.assertIn('error', resp.data)

@@ -2,7 +2,7 @@
 from unittest.mock import MagicMock, patch
 
 from django.contrib.postgres.indexes import GinIndex
-from django.db import connection, migrations
+from django.db import DatabaseError, connection, migrations
 from django.db.migrations.loader import MigrationLoader
 from django.test import SimpleTestCase, TestCase, override_settings
 from pgvector.django import HnswIndex
@@ -174,3 +174,20 @@ class PgvectorSearchTests(SimpleTestCase):
         self.assertEqual(len(results), 1)
         self.assertEqual(results[0]['content'], 'FAQ текст')
         self.assertAlmostEqual(results[0]['score'], 0.8)
+
+    @patch('workspaces.rag.vector_search.DocumentChunk')
+    def test_search_with_pgvector_catches_database_error_on_evaluation(self, mock_chunk_model):
+        lazy_qs = MagicMock()
+        lazy_qs.__iter__.side_effect = DatabaseError('pgvector query failed')
+
+        queryset = MagicMock()
+        queryset.annotate.return_value = queryset
+        queryset.order_by.return_value = queryset
+        queryset.select_related.return_value = queryset
+        queryset.__getitem__.return_value = lazy_qs
+        mock_chunk_model.objects.filter.return_value = queryset
+
+        with self.assertLogs('workspaces.rag.vector_search', level='ERROR'):
+            results = search_with_pgvector(workspace=MagicMock(), query_vector=[0.1] * 768, top_k=3)
+
+        self.assertEqual(results, [])

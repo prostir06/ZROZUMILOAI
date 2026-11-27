@@ -11,11 +11,17 @@ from celery import shared_task
 from django.conf import settings
 from django.db import close_old_connections, transaction
 
-from llm.admission import OllamaBusy
+from llm.admission import AdmissionUnavailable, OllamaBusy
 
 logger = logging.getLogger(__name__)
 
-_TRANSIENT_INGEST_ERRORS = (ConnectionError, OSError, TimeoutError, OllamaBusy)
+_TRANSIENT_INGEST_ERRORS = (
+    ConnectionError,
+    OSError,
+    TimeoutError,
+    OllamaBusy,
+    AdmissionUnavailable,
+)
 
 
 def ingest_document_by_id(document_id, request_id='-', *, reraise_transient=False):

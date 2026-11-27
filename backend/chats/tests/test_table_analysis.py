@@ -8,7 +8,7 @@ from rest_framework import status
 from rest_framework.test import APITestCase
 
 from chats.models import WorkspaceChatLog
-from chats.table_analysis import parse_model_analysis, pick_chat_model
+from chats.table_analysis import analyze_chat_table, parse_model_analysis, pick_chat_model
 from llm.admission import AdmissionUnavailable, OllamaBusy
 from llm.base import LLMProviderError
 from workspaces.models import Workspace
@@ -183,3 +183,13 @@ class WorkspaceChatLogAnalysisApiTests(APITestCase):
 
         self.assertEqual(response.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
         release.assert_called_once_with('token-1')
+
+    def test_analyze_chat_table_handles_non_dict_message_payload(self):
+        provider = MagicMock()
+        provider.chat.return_value = {'message': 'unexpected string payload'}
+        logs = WorkspaceChatLog.objects.all()
+
+        result = analyze_chat_table(logs, provider, 'qwen3:latest')
+
+        self.assertEqual(result['total'], 1)
+        self.assertEqual(result['summary'], '')

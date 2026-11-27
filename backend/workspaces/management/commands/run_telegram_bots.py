@@ -29,9 +29,8 @@ class Command(BaseCommand):
             signal.signal(signal.SIGINT, _shutdown)
             if hasattr(signal, "SIGTERM"):
                 signal.signal(signal.SIGTERM, _shutdown)
-        except (ValueError, AttributeError):
-            # Not in main thread or signal not supported
-            pass
+        except (ValueError, AttributeError) as exc:
+            logger.debug('Signal handlers not registered: %s', exc)
 
         self.stdout.write(self.style.SUCCESS("Telegram Bot Poller запущено."))
         try:

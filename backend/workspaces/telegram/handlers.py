@@ -2,6 +2,8 @@
 import logging
 from typing import Any
 
+from django.db import DatabaseError
+
 from chats.feedback import apply_feedback_fields, save_log_feedback
 from chats.models import WorkspaceChatLog
 from chats.services import extract_response_from_ollama_payload
@@ -10,6 +12,43 @@ from workspaces.models import TelegramBot, TelegramChatSession
 from workspaces.telegram.client import TelegramClient
 
 logger = logging.getLogger(__name__)
+
+
+def _get_or_create_session(
+    bot: TelegramBot,
+    chat_id: int,
+    username: str,
+) -> TelegramChatSession | None:
+    """Retrieve or create a Telegram chat session, returning None on DB failure."""
+    try:
+        session, _ = TelegramChatSession.objects.get_or_create(
+            bot=bot,
+            telegram_chat_id=chat_id,
+            defaults={"telegram_username": username},
+        )
+        return session
+    except Exception as exc:
+        logger.error(
+            "Error retrieving/creating chat session for bot %s chat %s: %s",
+            bot.id,
+            chat_id,
+            exc,
+            exc_info=True,
+        )
+        try:
+            return TelegramChatSession.objects.filter(
+                bot=bot,
+                telegram_chat_id=chat_id,
+            ).first()
+        except DatabaseError as fallback_exc:
+            logger.error(
+                "Fallback session lookup failed for bot %s chat %s: %s",
+                bot.id,
+                chat_id,
+                fallback_exc,
+                exc_info=True,
+            )
+            return None
 
 
 def handle_telegram_update(
@@ -72,23 +111,9 @@ def handle_telegram_update(
         if not chat_id:
             return
 
-        try:
-            session, _ = TelegramChatSession.objects.get_or_create(
-                bot=bot,
-                telegram_chat_id=chat_id,
-                defaults={"telegram_username": username},
-            )
-        except Exception as exc:
-            logger.error(
-                "Error retrieving/creating chat session for bot %s chat %s: %s",
-                bot.id,
-                chat_id,
-                exc,
-                exc_info=True,
-            )
-            session = TelegramChatSession.objects.filter(bot=bot, telegram_chat_id=chat_id).first()
-            if not session:
-                return
+        session = _get_or_create_session(bot, chat_id, username)
+        if not session:
+            return
 
         if username and session.telegram_username != username:
             session.telegram_username = username
@@ -167,23 +192,9 @@ def handle_telegram_update(
         if not chat_id or not text:
             return
 
-        try:
-            session, _ = TelegramChatSession.objects.get_or_create(
-                bot=bot,
-                telegram_chat_id=chat_id,
-                defaults={"telegram_username": username},
-            )
-        except Exception as exc:
-            logger.error(
-                "Error retrieving/creating chat session for bot %s chat %s: %s",
-                bot.id,
-                chat_id,
-                exc,
-                exc_info=True,
-            )
-            session = TelegramChatSession.objects.filter(bot=bot, telegram_chat_id=chat_id).first()
-            if not session:
-                return
+        session = _get_or_create_session(bot, chat_id, username)
+        if not session:
+            return
 
         if username and session.telegram_username != username:
             session.telegram_username = username

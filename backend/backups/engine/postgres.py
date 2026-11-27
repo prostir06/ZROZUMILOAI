@@ -52,6 +52,9 @@ def run_psql(
     except subprocess.TimeoutExpired as exc:
         logger.error('psql timed out after %ss', timeout)
         raise RuntimeError('psql перевищив ліміт часу') from exc
+    except OSError as exc:
+        logger.error('psql unavailable: %s', exc)
+        raise RuntimeError('psql недоступний') from exc
 
     if result.returncode != 0:
         logger.error(
@@ -98,6 +101,9 @@ def dump_postgresql(
     except subprocess.TimeoutExpired as exc:
         logger.error('pg_dump timed out after %ss', timeout)
         raise RuntimeError('pg_dump перевищив ліміт часу') from exc
+    except OSError as exc:
+        logger.error('pg_dump unavailable: %s', exc)
+        raise RuntimeError('pg_dump недоступний') from exc
 
     if result.returncode != 0:
         logger.error(

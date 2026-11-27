@@ -22,6 +22,11 @@ def dump_sqlite(
         shutil.copy2(db_path, target_filepath)
         return
 
+    db_name_str = str(db_name or '')
+    is_memory_db = db_name_str == ':memory:' or 'mode=memory' in db_name_str
+    if not is_memory_db:
+        raise FileNotFoundError(f'Файл БД не знайдено: {db_path}')
+
     try:
         import sqlite3
         if connection.connection is None:
@@ -31,11 +36,10 @@ def dump_sqlite(
             connection.connection.backup(dest)
         finally:
             dest.close()
-        return
     except Exception as exc:
         logger.error('SQLite dump failed: %s', exc)
-
-    raise FileNotFoundError(f'Файл БД не знайдено: {db_path}')
+        # Preserve original sqlite3/OS cause instead of masking it as FileNotFoundError.
+        raise RuntimeError(f'Не вдалося створити дамп SQLite: {exc}') from exc
 
 
 def restore_sqlite(

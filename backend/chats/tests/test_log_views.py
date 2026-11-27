@@ -257,3 +257,12 @@ class WorkspaceChatLogApiTests(APITestCase):
         self.assertEqual(resp_invalid.status_code, status.HTTP_200_OK)
         self.assertEqual(resp_invalid.data['count'], 3)
 
+    def test_analysis_endpoint_accepts_non_dict_json_body(self):
+        """Не-dict JSON body у POST /logs/analysis/ не викликає AttributeError."""
+        WorkspaceChatLog.objects.all().delete()
+        self.client.force_authenticate(user=self.admin)
+        url = reverse('workspace_chat_logs_analysis')
+        response = self.client.post(url, ['not', 'a', 'dict'], format='json')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['total'], 0)
+

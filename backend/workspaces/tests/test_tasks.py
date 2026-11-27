@@ -3,7 +3,7 @@ from unittest.mock import MagicMock, patch
 
 from django.test import SimpleTestCase, override_settings
 
-from llm.admission import OllamaBusy
+from llm.admission import AdmissionUnavailable, OllamaBusy
 from workspaces.rag.tasks import ingest_document_by_id, schedule_document_ingest
 
 
@@ -103,7 +103,11 @@ class IngestDocumentByIdTests(SimpleTestCase):
             mock_model.objects.select_related.return_value.get.return_value = (
                 document
             )
-            for transient_exc in (ConnectionError('net'), OllamaBusy('busy')):
+            for transient_exc in (
+                ConnectionError('net'),
+                OllamaBusy('busy'),
+                AdmissionUnavailable('redis down'),
+            ):
                 with patch(
                     'workspaces.rag.service.ingest_workspace_document',
                     side_effect=transient_exc,

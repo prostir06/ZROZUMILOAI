@@ -79,3 +79,41 @@ class OllamaProxyErrorLoggingTests(TestCase):
         self.assertTrue(
             any('Ollama model pull stream failed for llama3' in msg for msg in captured.output),
         )
+
+    @patch('ollama_proxy.views.OllamaService')
+    def test_model_pull_stream_skips_invalid_utf8_chunk(self, mock_service_cls):
+        mock_resp = mock_service_cls.return_value.pull_model.return_value
+        mock_resp.iter_lines.return_value = [
+            b'\xff\xfeinvalid',
+            b'{"status":"pulling"}',
+        ]
+        response = self.client.post(
+            reverse('ollama_pull'),
+            {'name': 'llama3'},
+            format='json',
+        )
+        body = b''.join(response.streaming_content).decode('utf-8')
+        self.assertIn('{"status":"pulling"}', body)
+        self.assertIn('{"status":"done"}', body)
+        mock_resp.close.assert_called_once()
+
+    @patch('ollama_proxy.views.OllamaService')
+    def test_model_pull_stream_unexpected_error_yields_sse_error(self, mock_service_cls):
+        def broken_iter():
+            yield b'{"status":"starting"}'
+            raise RuntimeError('stream corrupted')
+
+        mock_resp = mock_service_cls.return_value.pull_model.return_value
+        mock_resp.iter_lines.return_value = broken_iter()
+        response = self.client.post(
+            reverse('ollama_pull'),
+            {'name': 'llama3'},
+            format='json',
+        )
+        with self.assertLogs('ollama_proxy.views', level='ERROR') as captured:
+            body = b''.join(response.streaming_content).decode('utf-8')
+        self.assertIn('"error"', body)
+        self.assertTrue(
+            any('Unexpected error in Ollama model pull stream for llama3' in msg for msg in captured.output),
+        )
+        mock_resp.close.assert_called_once()

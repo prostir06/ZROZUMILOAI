@@ -18,10 +18,10 @@ class BackupListCreateView(APIView):
     permission_classes = (IsAdminUser,)
 
     def get(self, request):
-        service = BackupService()
         try:
+            service = BackupService()
             return Response({'backups': service.list_backups()})
-        except RuntimeError as exc:
+        except (RuntimeError, OSError) as exc:
             logger.exception('Backup list failed: %s', exc)
             return Response(
                 {'error': 'Не вдалося отримати список резервних копій'},
@@ -29,8 +29,8 @@ class BackupListCreateView(APIView):
             )
 
     def post(self, request):
-        service = BackupService()
         try:
+            service = BackupService()
             backup = service.create_backup()
             return Response(backup, status=status.HTTP_201_CREATED)
         except (RuntimeError, FileNotFoundError, OSError, PermissionError) as exc:
@@ -47,8 +47,8 @@ class BackupDownloadView(APIView):
     permission_classes = (IsAdminUser,)
 
     def get(self, request, filename):
-        service = BackupService()
         try:
+            service = BackupService()
             path = service.get_backup_path(filename)
             return FileResponse(
                 path.open('rb'),
@@ -84,8 +84,8 @@ class BackupDeleteView(APIView):
     permission_classes = (IsAdminUser,)
 
     def delete(self, request, filename):
-        service = BackupService()
         try:
+            service = BackupService()
             result = service.delete_backup(filename)
             return Response(result)
         except ValueError as exc:

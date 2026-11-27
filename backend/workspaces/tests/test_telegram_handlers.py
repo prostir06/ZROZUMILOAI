@@ -1,6 +1,7 @@
 """Tests for Telegram Update handlers."""
 from unittest.mock import MagicMock, patch
 
+from django.db import DatabaseError
 from django.test import TestCase
 from rest_framework.response import Response
 
@@ -370,4 +371,32 @@ class TelegramHandlerTests(TestCase):
         mock_run_chat.assert_not_called()
         self.assertTrue(
             any("Invalid Telegram FAQ callback data" in msg for msg in captured.output),
+        )
+
+    @patch("workspaces.telegram.handlers.run_chat")
+    @patch("workspaces.telegram.handlers.TelegramChatSession.objects")
+    def test_session_db_error_on_create_and_fallback_returns_gracefully(
+        self,
+        mock_sessions,
+        mock_run_chat,
+    ):
+        mock_sessions.get_or_create.side_effect = DatabaseError("db down")
+        mock_sessions.filter.return_value.first.side_effect = DatabaseError("fallback db down")
+
+        update = {
+            "update_id": 12,
+            "message": {
+                "message_id": 201,
+                "chat": {"id": 12345},
+                "from": {"id": 12345, "username": "student"},
+                "text": "Привіт",
+            },
+        }
+
+        with self.assertLogs("workspaces.telegram.handlers", level="ERROR") as captured:
+            handle_telegram_update(self.bot, update, client=self.client_mock)
+
+        mock_run_chat.assert_not_called()
+        self.assertTrue(
+            any("Fallback session lookup failed" in msg for msg in captured.output),
         )
