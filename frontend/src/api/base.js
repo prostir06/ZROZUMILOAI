@@ -68,7 +68,10 @@ export class BaseApiClient {
     };
 
     const isFormData = options.body instanceof FormData;
-    if (!isFormData && !headers['Content-Type']) {
+    const hasContentType = Object.keys(headers).some(
+      (key) => key.toLowerCase() === 'content-type',
+    );
+    if (options.body !== undefined && !isFormData && !hasContentType) {
       headers['Content-Type'] = 'application/json';
     }
 

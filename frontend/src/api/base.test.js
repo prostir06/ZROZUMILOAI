@@ -193,4 +193,29 @@ describe('ApiBase error resilience', () => {
     expect(loginData.user.username).toBe('admin');
     expect(warnSpy).toHaveBeenCalled();
   });
+
+  it('sets Content-Type only when a non-FormData body is present and respects existing header case-insensitively', async () => {
+    globalThis.localStorage = {
+      getItem: () => 'token-1',
+      setItem: () => {},
+      removeItem: () => {},
+    };
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200 });
+    globalThis.fetch = fetchMock;
+
+    const api = new BaseApiClient();
+    await api.request('/backups/latest/download/');
+    expect(fetchMock.mock.calls[0][1].headers['Content-Type']).toBeUndefined();
+
+    await api.request('/chats/', { method: 'POST', body: JSON.stringify({ title: 'Test' }) });
+    expect(fetchMock.mock.calls[1][1].headers['Content-Type']).toBe('application/json');
+
+    await api.request('/custom/', {
+      method: 'POST',
+      body: 'raw',
+      headers: { 'content-type': 'text/plain' },
+    });
+    expect(fetchMock.mock.calls[2][1].headers['Content-Type']).toBeUndefined();
+    expect(fetchMock.mock.calls[2][1].headers['content-type']).toBe('text/plain');
+  });
 });
