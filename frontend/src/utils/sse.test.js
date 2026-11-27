@@ -42,4 +42,35 @@ describe('consumeSSE', () => {
     await consumeSSE(response, (chunk) => received.push(chunk));
     expect(received).toEqual([{ ok: 1 }]);
   });
+
+  it('не створює unhandled rejection якщо reader.cancel() відхиляється при abort', async () => {
+    const cancelError = new Error('Stream already errored');
+    const debugSpy = vi.spyOn(console, 'debug').mockImplementation(() => {});
+    const controller = new AbortController();
+    const response = {
+      body: {
+        getReader() {
+          return {
+            read: vi.fn().mockImplementation(
+              () => new Promise((_, reject) => {
+                controller.signal.addEventListener('abort', () => {
+                  reject(new DOMException('Aborted', 'AbortError'));
+                }, { once: true });
+              }),
+            ),
+            cancel: vi.fn().mockRejectedValue(cancelError),
+          };
+        },
+      },
+    };
+
+    const promise = consumeSSE(response, () => {}, { signal: controller.signal });
+    controller.abort();
+
+    await expect(promise).rejects.toMatchObject({ name: 'AbortError' });
+    await vi.waitFor(() => {
+      expect(debugSpy).toHaveBeenCalledWith('Reader cancel error:', cancelError);
+    });
+    debugSpy.mockRestore();
+  });
 });

@@ -33,6 +33,7 @@ function ChatPage() {
   const messagesEndRef = useRef(null);
   const messagesContainerRef = useRef(null);
   const skipSaveRef = useRef(false);
+  // Tracks newly created chat ID to skip redundant getChat refetch right after navigate.
   const localChatIdRef = useRef(null);
 
   const activeSidebarChat = useMemo(
@@ -41,10 +42,13 @@ function ChatPage() {
   );
   const titleRef = useRef(title);
   titleRef.current = title;
+  // Title applied from sidebar rename; suppresses one redundant autosave pass.
   const syncedTitleRef = useRef(null);
+  // Ensures an already-queued autosave is not cancelled by an external sidebar rename.
   const hasPendingAutosaveRef = useRef(false);
   const prevChatIdRef = useRef(chatId);
   const prevSidebarTitleRef = useRef(activeSidebarChat?.title ?? null);
+  // Buffers a sidebar rename arriving while getChat is in flight so it applies after load.
   const sidebarRenamedDuringLoadRef = useRef(null);
 
   useEffect(() => {
@@ -121,12 +125,18 @@ function ChatPage() {
   }, [models, activeWorkspace, isAdmin, workspaceModels]);
 
   useEffect(() => {
+    let cancelled = false;
     api.getModels().catch((err) => {
       console.error('Failed to load models for chat:', err);
       return { models: [] };
     }).then((modelsData) => {
-      setModels(modelsData.models || []);
+      if (!cancelled) {
+        setModels(modelsData?.models || []);
+      }
     });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
@@ -203,8 +213,13 @@ function ChatPage() {
     setLoadingChat(true);
     skipSaveRef.current = true;
 
+    // Ignore stale responses/rejections if chatId changes or component unmounts mid-request.
+    let cancelled = false;
+    let skipSaveTimer = null;
+
     api.getChat(chatId)
       .then((data) => {
+        if (cancelled) return;
         setMessages(data.messages || []);
         setTitle(data.title || 'Новий чат');
         if (data.model) {
@@ -215,17 +230,24 @@ function ChatPage() {
         }
       })
       .catch((err) => {
+        if (cancelled) return;
         console.error('Failed to load chat history:', err);
         navigate('/', { replace: true });
       })
       .finally(() => {
+        if (cancelled) return;
         setLoadingChat(false);
-        setTimeout(() => {
+        skipSaveTimer = setTimeout(() => {
           skipSaveRef.current = false;
         }, 0);
       });
 
-    return undefined;
+    return () => {
+      cancelled = true;
+      if (skipSaveTimer) {
+        clearTimeout(skipSaveTimer);
+      }
+    };
   }, [chatId, navigate, routeWorkspaceId]);
 
   useEffect(() => {
@@ -415,6 +437,7 @@ function ChatPage() {
         }
       } catch (err) {
         console.error('Failed to delete chat:', err);
+        window.alert(err?.message || 'Не вдалося видалити чат');
       }
       return;
     }

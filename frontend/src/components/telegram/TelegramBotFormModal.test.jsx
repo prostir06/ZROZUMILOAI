@@ -73,4 +73,25 @@ describe('TelegramBotFormModal', () => {
       );
     });
   });
+
+  it('handles synchronous onSubmit returning undefined without throwing TypeError', () => {
+    const onSubmit = vi.fn(() => undefined);
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const { container } = render(
+      <TelegramBotFormModal
+        formMode="create"
+        form={SAMPLE_FORM}
+        workspaces={SAMPLE_WORKSPACES}
+        saving={false}
+        onClose={vi.fn()}
+        onChange={vi.fn()}
+        onSubmit={onSubmit}
+      />,
+    );
+
+    expect(() => fireEvent.submit(container.querySelector('form'))).not.toThrow();
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(consoleSpy).not.toHaveBeenCalled();
+  });
 });

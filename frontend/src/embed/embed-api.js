@@ -159,8 +159,13 @@ export async function sendChatMessageStream({
 
 /** Надіслати feedback з embed через Widget-Token. */
 export async function sendFeedback({ config, logId, payload }) {
-  return apiRequest(config, `/widget/logs/${logId}/feedback/`, {
+  const response = await apiRequest(config, `/widget/logs/${logId}/feedback/`, {
     method: 'POST',
     body: JSON.stringify(payload),
   });
+  if (!response.ok) {
+    const error = await safeJson(response, {});
+    throw new Error(error.error || error.detail || 'Не вдалося надіслати відгук');
+  }
+  return response;
 }

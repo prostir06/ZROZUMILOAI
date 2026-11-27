@@ -139,4 +139,57 @@ describe('ApiClient non-JSON error resilience', () => {
       });
     });
   });
+
+  it('suppresses AbortError in pullModelStream without logging or reporting error', async () => {
+    const abortError = new DOMException('Aborted', 'AbortError');
+    globalThis.fetch = vi.fn().mockRejectedValue(abortError);
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const onProgress = vi.fn();
+
+    const controller = client.pullModelStream('llama3', onProgress);
+    controller.abort();
+
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(consoleSpy).not.toHaveBeenCalled();
+    expect(onProgress).not.toHaveBeenCalled();
+  });
+
+  it('uses this.request and revokes object URL even if link.click throws in exportWorkspaceChatLogs and downloadBackup', async () => {
+    const requestSpy = vi.spyOn(client, 'request').mockResolvedValue({
+      ok: true,
+      blob: vi.fn().mockResolvedValue(new Blob(['data'])),
+      headers: { get: () => 'attachment; filename="logs.csv"' },
+    });
+    const revokeObjectURL = vi.fn();
+    const createObjectURL = vi.fn().mockReturnValue('blob:mock-url');
+    const removeSpy = vi.fn();
+    const mockLink = {
+      href: '',
+      download: '',
+      click: vi.fn(() => {
+        throw new Error('Click blocked');
+      }),
+      remove: removeSpy,
+    };
+
+    const originalWindow = globalThis.window;
+    const originalDocument = globalThis.document;
+    globalThis.window = { URL: { createObjectURL, revokeObjectURL } };
+    globalThis.document = { createElement: vi.fn().mockReturnValue(mockLink) };
+
+    try {
+      await expect(client.exportWorkspaceChatLogs('csv', { range: '7d' })).rejects.toThrow('Click blocked');
+      expect(requestSpy).toHaveBeenCalledWith('/chats/logs/export/?export_format=csv&range=7d');
+      expect(revokeObjectURL).toHaveBeenCalledWith('blob:mock-url');
+      expect(removeSpy).toHaveBeenCalledTimes(1);
+
+      await expect(client.downloadBackup('backup.tar.gz')).rejects.toThrow('Click blocked');
+      expect(requestSpy).toHaveBeenCalledWith('/backups/backup.tar.gz/download/');
+      expect(revokeObjectURL).toHaveBeenCalledTimes(2);
+      expect(removeSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      globalThis.window = originalWindow;
+      globalThis.document = originalDocument;
+    }
+  });
 });

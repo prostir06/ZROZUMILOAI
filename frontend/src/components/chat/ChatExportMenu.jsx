@@ -26,6 +26,8 @@ export default function ChatExportMenu({
   const [srStatus, setSrStatus] = useState('');
   const containerRef = useRef(null);
   const copyTimerRef = useRef(null);
+  const printRafRef = useRef(null);
+  const printTimerRef = useRef(null);
 
   const isDisabled = disabled || !hasExportableMessages(messages);
 
@@ -38,6 +40,12 @@ export default function ChatExportMenu({
   useEffect(() => () => {
     if (copyTimerRef.current) {
       clearTimeout(copyTimerRef.current);
+    }
+    if (printRafRef.current && typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') {
+      window.cancelAnimationFrame(printRafRef.current);
+    }
+    if (printTimerRef.current) {
+      clearTimeout(printTimerRef.current);
     }
   }, []);
 
@@ -74,12 +82,18 @@ export default function ChatExportMenu({
   });
 
   const handleDownload = (formatFn, extension, mimeType) => {
-    const payload = buildPayload();
-    const content = formatFn(payload);
-    const filename = buildExportFilename(title, extension, payload.exportedAt);
-    downloadTextFile(content, filename, mimeType);
-    setCopyError('');
-    setOpen(false);
+    try {
+      const payload = buildPayload();
+      const content = formatFn(payload);
+      const filename = buildExportFilename(title, extension, payload.exportedAt);
+      downloadTextFile(content, filename, mimeType);
+      setCopyError('');
+      setOpen(false);
+    } catch (err) {
+      console.error('Failed to download conversation:', err);
+      setCopyError('Не вдалося завантажити файл');
+      setOpen(false);
+    }
   };
 
   const handleCopyMarkdown = async () => {
@@ -108,14 +122,33 @@ export default function ChatExportMenu({
   const handlePrint = () => {
     setCopyError('');
     setOpen(false);
-    const schedule = typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function'
-      ? (cb) => window.requestAnimationFrame(() => setTimeout(cb, 0))
-      : (cb) => setTimeout(cb, 0);
-    schedule(() => {
+    if (printRafRef.current && typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') {
+      window.cancelAnimationFrame(printRafRef.current);
+      printRafRef.current = null;
+    }
+    if (printTimerRef.current) {
+      clearTimeout(printTimerRef.current);
+      printTimerRef.current = null;
+    }
+    const runPrint = () => {
+      printTimerRef.current = null;
       if (typeof window !== 'undefined' && typeof window.print === 'function') {
-        window.print();
+        try {
+          window.print();
+        } catch (err) {
+          console.error('Failed to print conversation:', err);
+          setCopyError('Не вдалося відкрити друк');
+        }
       }
-    });
+    };
+    if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+      printRafRef.current = window.requestAnimationFrame(() => {
+        printRafRef.current = null;
+        printTimerRef.current = setTimeout(runPrint, 0);
+      });
+    } else {
+      printTimerRef.current = setTimeout(runPrint, 0);
+    }
   };
 
   return (

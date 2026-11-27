@@ -1,8 +1,14 @@
-import { describe, it, expect } from 'vitest';
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { renderToString } from 'react-dom/server';
 import ChatMessage from './ChatMessage';
 
 describe('ChatMessage', () => {
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
   it('renders user message with avatar U, role label and content', () => {
     const message = {
       role: 'user',
@@ -88,5 +94,30 @@ describe('ChatMessage', () => {
     expect(renderToString(<ChatMessage message={null} />)).toBe('');
     expect(renderToString(<ChatMessage message={undefined} />)).toBe('');
     expect(renderToString(<ChatMessage />)).toBe('');
+  });
+
+  it('catches rejected async onFeedback and onRequestHandoff callbacks without unhandled rejection', async () => {
+    const feedbackErr = new Error('Async feedback failed');
+    const handoffErr = new Error('Async handoff failed');
+    const onFeedback = vi.fn().mockRejectedValue(feedbackErr);
+    const onRequestHandoff = vi.fn().mockRejectedValue(handoffErr);
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    render(
+      <ChatMessage
+        message={{ role: 'assistant', content: 'Відповідь', logId: 'log-789' }}
+        onFeedback={onFeedback}
+        onRequestHandoff={onRequestHandoff}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Корисна відповідь' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Некорисна відповідь' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Запросити допомогу людини' }));
+
+    await waitFor(() => {
+      expect(consoleSpy).toHaveBeenCalledWith('Error in onFeedback handler:', feedbackErr);
+      expect(consoleSpy).toHaveBeenCalledWith('Error in onRequestHandoff handler:', handoffErr);
+    });
   });
 });

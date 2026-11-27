@@ -284,6 +284,30 @@ describe('embed-api', () => {
       }),
     );
   });
+
+  it('sendFeedback throws error on HTTP 4xx/5xx responses', async () => {
+    const config = { apiUrl: 'https://api.example.com', widgetToken: 'tok' };
+
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: false,
+      status: 400,
+      json: async () => ({ error: 'Некоректний відгук' }),
+    }));
+    await expect(
+      sendFeedback({ config, logId: 12, payload: { feedback: 'up' } }),
+    ).rejects.toThrow('Некоректний відгук');
+
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: false,
+      status: 502,
+      json: async () => {
+        throw new SyntaxError('Bad gateway');
+      },
+    }));
+    await expect(
+      sendFeedback({ config, logId: 12, payload: { feedback: 'down' } }),
+    ).rejects.toThrow('Не вдалося надіслати відгук');
+  });
 });
 
 describe('embed-dom', () => {

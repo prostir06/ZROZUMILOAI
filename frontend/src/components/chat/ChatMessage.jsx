@@ -27,7 +27,9 @@ export default function ChatMessage({
 }) {
   const handleFeedbackUp = useCallback(() => {
     try {
-      onFeedback?.(message, 'up');
+      Promise.resolve(onFeedback?.(message, 'up')).catch((err) => {
+        console.error('Error in onFeedback handler:', err);
+      });
     } catch (err) {
       console.error('Error in onFeedback handler:', err);
     }
@@ -35,7 +37,9 @@ export default function ChatMessage({
 
   const handleFeedbackDown = useCallback(() => {
     try {
-      onFeedback?.(message, 'down');
+      Promise.resolve(onFeedback?.(message, 'down')).catch((err) => {
+        console.error('Error in onFeedback handler:', err);
+      });
     } catch (err) {
       console.error('Error in onFeedback handler:', err);
     }
@@ -43,7 +47,9 @@ export default function ChatMessage({
 
   const handleHandoff = useCallback(() => {
     try {
-      onRequestHandoff?.(message);
+      Promise.resolve(onRequestHandoff?.(message)).catch((err) => {
+        console.error('Error in onRequestHandoff handler:', err);
+      });
     } catch (err) {
       console.error('Error in onRequestHandoff handler:', err);
     }

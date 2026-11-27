@@ -20,8 +20,11 @@ export async function consumeSSE(response, onChunk, options = {}) {
   const signal = options.signal;
 
   const abort = () => {
+    // reader.cancel() returns a Promise that may reject on already-errored streams.
     try {
-      reader.cancel();
+      Promise.resolve(reader.cancel()).catch((cancelErr) => {
+        console.debug('Reader cancel error:', cancelErr);
+      });
     } catch (cancelErr) {
       console.debug('Reader cancel error:', cancelErr);
     }

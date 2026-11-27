@@ -162,4 +162,35 @@ describe('ApiBase error resilience', () => {
       'Не вдалося отримати деталі стану системи',
     );
   });
+
+  it('handles throwing localStorage gracefully across token helpers and login', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const storageError = new Error('Storage disabled');
+    globalThis.localStorage = {
+      getItem: vi.fn().mockImplementation(() => {
+        throw storageError;
+      }),
+      setItem: vi.fn().mockImplementation(() => {
+        throw storageError;
+      }),
+      removeItem: vi.fn().mockImplementation(() => {
+        throw storageError;
+      }),
+    };
+
+    const api = new BaseApiClient();
+    expect(api.getToken()).toBeNull();
+    expect(api.getRefreshToken()).toBeNull();
+    expect(() => api.setTokens('a', 'r')).not.toThrow();
+    expect(() => api.clearTokens()).not.toThrow();
+
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ access: 'acc', refresh: 'ref', user: { id: 1, username: 'admin' } }),
+    });
+    const loginData = await api.login('admin', 'secret');
+    expect(loginData.user.username).toBe('admin');
+    expect(warnSpy).toHaveBeenCalled();
+  });
 });

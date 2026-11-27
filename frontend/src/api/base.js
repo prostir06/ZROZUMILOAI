@@ -10,22 +10,44 @@ export class BaseApiClient {
   }
 
   getToken() {
-    return localStorage.getItem('access_token');
+    try {
+      return localStorage.getItem('access_token');
+    } catch (err) {
+      console.warn('Failed to read access token from localStorage:', err);
+      return null;
+    }
+  }
+
+  getRefreshToken() {
+    try {
+      return localStorage.getItem('refresh_token');
+    } catch (err) {
+      console.warn('Failed to read refresh token from localStorage:', err);
+      return null;
+    }
   }
 
   setTokens(access, refresh) {
-    localStorage.setItem('access_token', access);
-    localStorage.setItem('refresh_token', refresh);
+    try {
+      localStorage.setItem('access_token', access);
+      localStorage.setItem('refresh_token', refresh);
+    } catch (err) {
+      console.warn('Failed to store auth tokens in localStorage:', err);
+    }
   }
 
   clearTokens() {
-    localStorage.removeItem('access_token');
-    localStorage.removeItem('refresh_token');
-    localStorage.removeItem('user');
+    try {
+      localStorage.removeItem('access_token');
+      localStorage.removeItem('refresh_token');
+      localStorage.removeItem('user');
+    } catch (err) {
+      console.warn('Failed to clear auth tokens from localStorage:', err);
+    }
   }
 
   async logout() {
-    const refresh = localStorage.getItem('refresh_token');
+    const refresh = this.getRefreshToken();
     try {
       if (refresh && this.getToken()) {
         await this.request('/auth/logout/', {
@@ -93,7 +115,7 @@ export class BaseApiClient {
   }
 
   async _performRefresh() {
-    const refresh = localStorage.getItem('refresh_token');
+    const refresh = this.getRefreshToken();
     if (!refresh) return false;
 
     try {
@@ -108,9 +130,13 @@ export class BaseApiClient {
       const data = await safeJson(response, null);
       if (!data?.access) return false;
 
-      localStorage.setItem('access_token', data.access);
-      if (data.refresh) {
-        localStorage.setItem('refresh_token', data.refresh);
+      try {
+        localStorage.setItem('access_token', data.access);
+        if (data.refresh) {
+          localStorage.setItem('refresh_token', data.refresh);
+        }
+      } catch (storageErr) {
+        console.warn('Failed to persist refreshed tokens in localStorage:', storageErr);
       }
       return true;
     } catch (err) {
@@ -149,7 +175,11 @@ export class BaseApiClient {
     }
     this.setTokens(data.access, data.refresh);
     if (data.user) {
-      localStorage.setItem('user', JSON.stringify(data.user));
+      try {
+        localStorage.setItem('user', JSON.stringify(data.user));
+      } catch (storageErr) {
+        console.warn('Failed to cache user in localStorage:', storageErr);
+      }
     }
     return data;
   }

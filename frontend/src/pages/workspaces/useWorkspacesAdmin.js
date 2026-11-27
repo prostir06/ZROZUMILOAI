@@ -47,6 +47,7 @@ export function useWorkspacesAdmin({
   const [error, setError] = useState('');
   const [, setFormState] = useState(initialForm || emptyForm);
 
+  // Mirror state in refs so async handleSave reads the latest values without stale closures.
   const formRef = useRef(initialForm || emptyForm);
   const formModeRef = useRef(initialFormMode);
   const editingIdRef = useRef(initialEditingId);

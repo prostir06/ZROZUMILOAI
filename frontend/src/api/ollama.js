@@ -77,12 +77,13 @@ export const ollamaApiMethods = {
         onProgress({ error: error.error || 'Не вдалося завантажити модель' });
         return;
       }
-      await this._consumeSSE(response, onProgress);
+      await this._consumeSSE(response, onProgress, controller.signal);
     }).catch((err) => {
-      console.error('Model pull stream error:', err);
-      if (err.message !== 'Unauthorized') {
-        onProgress({ error: err.message || 'Не вдалося завантажити модель' });
+      if (err?.name === 'AbortError' || err?.message === 'Unauthorized') {
+        return;
       }
+      console.error('Model pull stream error:', err);
+      onProgress({ error: err?.message || 'Не вдалося завантажити модель' });
     });
 
     return controller;

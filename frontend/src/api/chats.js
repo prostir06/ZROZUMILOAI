@@ -175,12 +175,10 @@ export const chatApiMethods = {
   },
 
   async exportWorkspaceChatLogs(format, filters = {}) {
-    const token = this.getToken();
-    const url = this.getWorkspaceChatLogsExportUrl(format, filters);
-    const response = await fetch(
-      url,
-      { headers: { Authorization: `Bearer ${token}` } },
-    );
+    const params = new URLSearchParams();
+    params.set('export_format', format);
+    appendChatLogFilterParams(params, filters);
+    const response = await this.request(`/chats/logs/export/?${params.toString()}`);
 
     if (!response.ok) {
       const error = await safeJson(response, {});
@@ -195,7 +193,11 @@ export const chatApiMethods = {
     const link = document.createElement('a');
     link.href = urlObj;
     link.download = filename;
-    link.click();
-    window.URL.revokeObjectURL(urlObj);
+    try {
+      link.click();
+    } finally {
+      link.remove?.();
+      window.URL.revokeObjectURL(urlObj);
+    }
   },
 };

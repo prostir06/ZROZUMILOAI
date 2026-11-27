@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api/client';
 import {
   isModelInstalled,
@@ -26,6 +26,7 @@ function ModelsPage() {
   const [pulling, setPulling] = useState(false);
   const [pullProgress, setPullProgress] = useState('');
   const [error, setError] = useState('');
+  const pullControllerRef = useRef(null);
 
   const loadModels = useCallback(async () => {
     setLoading(true);
@@ -46,18 +47,25 @@ function ModelsPage() {
     loadModels();
   }, [loadModels]);
 
+  useEffect(() => () => {
+    pullControllerRef.current?.abort();
+    pullControllerRef.current = null;
+  }, []);
+
   const handlePull = (name) => {
     const modelName = name || pullName.trim();
     if (!modelName || pulling) return;
 
+    pullControllerRef.current?.abort();
     setPulling(true);
     setPullProgress('Початок завантаження...');
     setError('');
 
-    api.pullModelStream(modelName, (data) => {
+    pullControllerRef.current = api.pullModelStream(modelName, (data) => {
       if (data.error) {
         setError(data.error);
         setPulling(false);
+        pullControllerRef.current = null;
         return;
       }
       if (data.status) {
@@ -71,6 +79,7 @@ function ModelsPage() {
         setPulling(false);
         setPullProgress('');
         setPullName('');
+        pullControllerRef.current = null;
         loadModels();
       }
     });

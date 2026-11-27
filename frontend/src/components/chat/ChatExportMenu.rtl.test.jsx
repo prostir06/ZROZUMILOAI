@@ -163,4 +163,49 @@ describe('ChatExportMenu', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Друк / Зберегти як PDF' }));
     expect(screen.queryByText('Не вдалося скопіювати')).not.toBeInTheDocument();
   });
+
+  it('shows alert error when downloadTextFile throws', () => {
+    vi.spyOn(chatExport, 'downloadTextFile').mockImplementation(() => {
+      throw new Error('Blob download failed');
+    });
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    render(<ChatExportMenu title="Тема 1" messages={SAMPLE_MESSAGES} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Експорт/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Завантажити Markdown (.md)' }));
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Не вдалося завантажити файл');
+    expect(consoleSpy).toHaveBeenCalled();
+  });
+
+  it('shows alert error when window.print throws and cancels pending print on unmount', async () => {
+    vi.useFakeTimers();
+    const printSpy = vi.spyOn(window, 'print').mockImplementation(() => {
+      throw new Error('Print blocked');
+    });
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const { unmount } = render(<ChatExportMenu title="Тема 1" messages={SAMPLE_MESSAGES} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Експорт/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Друк / Зберегти як PDF' }));
+
+    await act(async () => {
+      vi.runAllTimers();
+    });
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Не вдалося відкрити друк');
+    expect(consoleSpy).toHaveBeenCalled();
+
+    printSpy.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: /Експорт/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Друк / Зберегти як PDF' }));
+    unmount();
+
+    await act(async () => {
+      vi.runAllTimers();
+    });
+    expect(printSpy).not.toHaveBeenCalled();
+  });
 });

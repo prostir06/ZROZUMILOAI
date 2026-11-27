@@ -32,10 +32,8 @@ export const backupApiMethods = {
   },
 
   async downloadBackup(filename) {
-    const token = this.getToken();
-    const response = await fetch(
-      `${this.baseUrl}/backups/${encodeURIComponent(filename)}/download/`,
-      { headers: { Authorization: `Bearer ${token}` } },
+    const response = await this.request(
+      `/backups/${encodeURIComponent(filename)}/download/`,
     );
 
     if (!response.ok) {
@@ -47,7 +45,11 @@ export const backupApiMethods = {
     const link = document.createElement('a');
     link.href = url;
     link.download = filename;
-    link.click();
-    window.URL.revokeObjectURL(url);
+    try {
+      link.click();
+    } finally {
+      link.remove?.();
+      window.URL.revokeObjectURL(url);
+    }
   },
 };

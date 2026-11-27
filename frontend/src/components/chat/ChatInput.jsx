@@ -50,7 +50,9 @@ export default function ChatInput({
       return;
     }
     try {
-      onSubmit?.(e);
+      Promise.resolve(onSubmit?.(e)).catch((err) => {
+        console.error('Error submitting chat input:', err);
+      });
     } catch (err) {
       console.error('Error submitting chat input:', err);
     }
@@ -59,7 +61,9 @@ export default function ChatInput({
   const handleStop = useCallback((e) => {
     e?.preventDefault?.();
     try {
-      onStop?.(e);
+      Promise.resolve(onStop?.(e)).catch((err) => {
+        console.error('Error in onStop handler:', err);
+      });
     } catch (err) {
       console.error('Error in onStop handler:', err);
     }

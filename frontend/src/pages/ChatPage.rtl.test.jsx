@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../api/client';
 import * as AuthContextModule from '../context/AuthContext';
@@ -365,5 +365,100 @@ describe('ChatPage RTL interactions', () => {
         model: 'gemma3:latest',
       }));
     });
+  });
+
+  it('alerts user when deleting saved chat fails in handleClear', async () => {
+    vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({ isAdmin: true });
+    vi.spyOn(WorkspaceContextModule, 'useWorkspaces').mockReturnValue({
+      workspaces: [SAMPLE_WORKSPACE],
+    });
+    vi.spyOn(api, 'getChat').mockResolvedValue({
+      id: 71,
+      title: 'Чат для видалення',
+      model: 'llama3.2:latest',
+      workspace: 10,
+      messages: [{ role: 'user', content: 'Привіт' }],
+    });
+    vi.spyOn(api, 'deleteChat').mockRejectedValue(new Error('Сервер недоступний'));
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    renderChatAt('/chat/71');
+
+    expect(await screen.findByRole('heading', { name: 'Чат для видалення' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Видалити' }));
+
+    await waitFor(() => {
+      expect(alertSpy).toHaveBeenCalledWith('Сервер недоступний');
+    });
+    expect(consoleSpy).toHaveBeenCalled();
+  });
+
+  it('handles null response from api.getModels without crashing', async () => {
+    vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({ isAdmin: true });
+    vi.spyOn(WorkspaceContextModule, 'useWorkspaces').mockReturnValue({
+      workspaces: [SAMPLE_WORKSPACE],
+    });
+    vi.spyOn(api, 'getModels').mockResolvedValue(null);
+
+    renderChatAt('/');
+
+    expect(await screen.findByLabelText('Текст повідомлення')).toBeInTheDocument();
+  });
+
+  it('ignores stale getChat rejection after switching chatId', async () => {
+    vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({ isAdmin: true });
+    vi.spyOn(WorkspaceContextModule, 'useWorkspaces').mockReturnValue({
+      workspaces: [SAMPLE_WORKSPACE],
+    });
+    let rejectFirstChat;
+    const getChatSpy = vi.spyOn(api, 'getChat').mockImplementation((id) => {
+      if (String(id) === '101') {
+        return new Promise((_, reject) => {
+          rejectFirstChat = reject;
+        });
+      }
+      return Promise.resolve({
+        id: 102,
+        title: 'Актуальний чат',
+        model: 'llama3.2:latest',
+        workspace: 10,
+        messages: [{ role: 'user', content: 'Нове повідомлення' }],
+      });
+    });
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    function SwitchChatButton() {
+      const nav = useNavigate();
+      return (
+        <button type="button" onClick={() => nav('/chat/102')}>
+          Switch to 102
+        </button>
+      );
+    }
+
+    render(
+      <MemoryRouter initialEntries={['/chat/101']}>
+        <SwitchChatButton />
+        <Routes>
+          <Route path="/" element={<div>Home Route</div>} />
+          <Route path="/chat/:chatId" element={<ChatPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(getChatSpy).toHaveBeenCalledWith('101'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Switch to 102' }));
+
+    expect(await screen.findByRole('heading', { name: 'Актуальний чат' })).toBeInTheDocument();
+
+    rejectFirstChat(new Error('Stale 404'));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(screen.getByRole('heading', { name: 'Актуальний чат' })).toBeInTheDocument();
+    expect(screen.queryByText('Home Route')).not.toBeInTheDocument();
+    expect(consoleSpy).not.toHaveBeenCalled();
   });
 });

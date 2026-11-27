@@ -20,19 +20,28 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     const token = api.getToken();
     if (token) {
-      const stored = localStorage.getItem('user');
-      if (stored) {
-        try {
+      try {
+        const stored = localStorage.getItem('user');
+        if (stored) {
           setUser(JSON.parse(stored));
-        } catch (err) {
-          console.error('Failed to parse cached user from localStorage:', err);
+        }
+      } catch (err) {
+        console.error('Failed to parse cached user from localStorage:', err);
+        try {
           localStorage.removeItem('user');
+        } catch (removeErr) {
+          console.warn('Failed to clear cached user from localStorage:', removeErr);
         }
       }
       api.getCurrentUser()
         .then((data) => {
           setUser(data);
-          localStorage.setItem('user', JSON.stringify(data));
+          // Isolate storage write so quota/privacy-mode errors never log out a valid session.
+          try {
+            localStorage.setItem('user', JSON.stringify(data));
+          } catch (storageErr) {
+            console.warn('Failed to cache user in localStorage:', storageErr);
+          }
         })
         .catch((err) => {
           console.error('Failed to verify current user session:', err);

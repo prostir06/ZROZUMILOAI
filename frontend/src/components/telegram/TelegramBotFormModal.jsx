@@ -35,9 +35,13 @@ export default function TelegramBotFormModal({
         </div>
         <form
           onSubmit={(e) => {
-            onSubmit(e).catch((err) => {
+            try {
+              Promise.resolve(onSubmit?.(e)).catch((err) => {
+                console.error('Failed to submit telegram bot form:', err);
+              });
+            } catch (err) {
               console.error('Failed to submit telegram bot form:', err);
-            });
+            }
           }}
           className="form"
         >

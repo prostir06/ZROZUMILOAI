@@ -1,8 +1,14 @@
-import { describe, it, expect } from 'vitest';
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { renderToString } from 'react-dom/server';
 import ChatInput from './ChatInput';
 
 describe('ChatInput', () => {
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
   it('renders textarea and submit button with arrow', () => {
     const html = renderToString(
       <ChatInput
@@ -65,5 +71,43 @@ describe('ChatInput', () => {
       />
     );
     expect(html).toContain('disabled');
+  });
+
+  it('catches rejected async onSubmit and onStop callbacks without unhandled rejection', async () => {
+    const submitErr = new Error('Async submit failed');
+    const stopErr = new Error('Async stop failed');
+    const onSubmit = vi.fn().mockRejectedValue(submitErr);
+    const onStop = vi.fn().mockRejectedValue(stopErr);
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const { rerender } = render(
+      <ChatInput
+        input="Привіт"
+        setInput={() => {}}
+        onSubmit={onSubmit}
+        onStop={onStop}
+        streaming={false}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Надіслати' }));
+    await waitFor(() => {
+      expect(consoleSpy).toHaveBeenCalledWith('Error submitting chat input:', submitErr);
+    });
+
+    rerender(
+      <ChatInput
+        input="Привіт"
+        setInput={() => {}}
+        onSubmit={onSubmit}
+        onStop={onStop}
+        streaming
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Зупинити генерацію відповіді' }));
+    await waitFor(() => {
+      expect(consoleSpy).toHaveBeenCalledWith('Error in onStop handler:', stopErr);
+    });
   });
 });
