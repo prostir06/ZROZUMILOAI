@@ -266,3 +266,139 @@ class WorkspaceChatLogApiTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data['total'], 0)
 
+    def test_handoff_count_admin_curator_and_student(self):
+        """GET /logs/handoff-count/: адмін бачить усі, куратор — свої workspace, студент — 403."""
+        curator = User.objects.create_user(username='curator', password='pass')
+        self.workspace.curators.add(curator)
+        other_ws = Workspace.objects.create(name='other', model_names=['llama3'])
+
+        # Unresolved handoff in curated workspace (counts for admin & curator)
+        WorkspaceChatLog.objects.create(
+            sent_by='student',
+            workspace=self.workspace,
+            prompt='Потрібна людина 1',
+            response='Ок',
+            needs_handoff=True,
+            is_resolved=False,
+        )
+        # Resolved handoff in curated workspace (excluded for both)
+        WorkspaceChatLog.objects.create(
+            sent_by='student',
+            workspace=self.workspace,
+            prompt='Вже вирішено',
+            response='Ок',
+            needs_handoff=True,
+            is_resolved=True,
+            resolved_at=timezone.now(),
+        )
+        # Unresolved handoff in other workspace (counts for admin only)
+        WorkspaceChatLog.objects.create(
+            sent_by='student',
+            workspace=other_ws,
+            prompt='Потрібна людина 2',
+            response='Ок',
+            needs_handoff=True,
+            is_resolved=False,
+        )
+        # self.log has needs_handoff=False (excluded for both)
+
+        url = reverse('workspace_chat_logs_handoff_count')
+
+        self.client.force_authenticate(user=self.admin)
+        admin_resp = self.client.get(url)
+        self.assertEqual(admin_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(admin_resp.data, {'count': 2})
+
+        self.client.force_authenticate(user=curator)
+        curator_resp = self.client.get(url)
+        self.assertEqual(curator_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(curator_resp.data, {'count': 1})
+
+        self.client.force_authenticate(user=self.user)
+        student_resp = self.client.get(url)
+        self.assertEqual(student_resp.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_admin_and_curator_patch_is_resolved(self):
+        """Admin і куратор можуть позначати handoff вирішеним і повертати назад."""
+        curator = User.objects.create_user(username='curator_resolve', password='pass')
+        self.workspace.curators.add(curator)
+        self.log.needs_handoff = True
+        self.log.save(update_fields=['needs_handoff'])
+
+        # Admin resolves
+        self.client.force_authenticate(user=self.admin)
+        resolve_resp = self.client.patch(
+            self.detail_url,
+            {'is_resolved': True},
+            format='json',
+        )
+        self.assertEqual(resolve_resp.status_code, status.HTTP_200_OK)
+        self.log.refresh_from_db()
+        self.assertTrue(self.log.is_resolved)
+        self.assertIsNotNone(self.log.resolved_at)
+        self.assertTrue(resolve_resp.data['is_resolved'])
+        self.assertIsNotNone(resolve_resp.data['resolved_at'])
+
+        # Curator reopens
+        self.client.force_authenticate(user=curator)
+        reopen_resp = self.client.patch(
+            self.detail_url,
+            {'is_resolved': False},
+            format='json',
+        )
+        self.assertEqual(reopen_resp.status_code, status.HTTP_200_OK)
+        self.log.refresh_from_db()
+        self.assertFalse(self.log.is_resolved)
+        self.assertIsNone(self.log.resolved_at)
+        self.assertFalse(reopen_resp.data['is_resolved'])
+        self.assertIsNone(reopen_resp.data['resolved_at'])
+
+        # Curator resolves
+        curator_resolve = self.client.patch(
+            self.detail_url,
+            {'is_resolved': True},
+            format='json',
+        )
+        self.assertEqual(curator_resolve.status_code, status.HTTP_200_OK)
+        self.log.refresh_from_db()
+        self.assertTrue(self.log.is_resolved)
+        self.assertIsNotNone(self.log.resolved_at)
+
+    def test_patch_invalid_is_resolved_returns_400(self):
+        """Невалідне значення is_resolved у PATCH → 400."""
+        self.client.force_authenticate(user=self.admin)
+        response = self.client.patch(
+            self.detail_url,
+            {'is_resolved': 'maybe'},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_feedback_endpoint_ignores_is_resolved(self):
+        """POST /logs/<id>/feedback/ ігнорує is_resolved."""
+        student_log = WorkspaceChatLog.objects.create(
+            user=self.user,
+            sent_by='user',
+            workspace=self.workspace,
+            prompt='Питання',
+            response='Відповідь',
+            needs_handoff=True,
+            is_resolved=False,
+        )
+        feedback_url = reverse(
+            'workspace_chat_log_feedback',
+            kwargs={'log_id': student_log.pk},
+        )
+        self.client.force_authenticate(user=self.user)
+        response = self.client.post(
+            feedback_url,
+            {'feedback': 'up', 'is_resolved': True},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        student_log.refresh_from_db()
+        self.assertEqual(student_log.feedback, 'up')
+        self.assertFalse(student_log.is_resolved)
+        self.assertIsNone(student_log.resolved_at)
+
+

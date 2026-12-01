@@ -113,8 +113,28 @@ class WorkspaceChatLogListView(APIView):
             )
 
 
+class WorkspaceChatLogHandoffCountView(APIView):
+    """Кількість нерозглянутих handoff-звернень для адміна або куратора."""
+
+    permission_classes = (IsAdminOrCurator,)
+
+    def get(self, request):
+        try:
+            count = filtered_chat_logs(
+                {'needs_handoff': True, 'is_resolved': False},
+                user=request.user,
+            ).count()
+            return Response({'count': count})
+        except Exception as exc:  # noqa: BLE001
+            logger.exception('Помилка підрахунку handoff-звернень: %s', exc)
+            return Response(
+                {'error': 'Не вдалося отримати кількість handoff-звернень'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+
 class WorkspaceChatLogDetailView(APIView):
-    """Оновити feedback/handoff (admin/куратор) або видалити запис Chats Info (admin)."""
+    """Оновити feedback/handoff/is_resolved (admin/куратор) або видалити запис (admin)."""
 
     def get_permissions(self):
         if self.request.method == 'DELETE':
@@ -138,11 +158,11 @@ class WorkspaceChatLogDetailView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
-        error = apply_feedback_fields(log, request.data)
+        error = apply_feedback_fields(log, request.data, allow_resolved=True)
         if error is not None:
             return error
 
-        error = save_log_feedback(log)
+        error = save_log_feedback(log, include_resolved=True)
         if error is not None:
             return error
 

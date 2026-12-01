@@ -7,6 +7,7 @@
 import logging
 
 from django.db import DatabaseError
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.response import Response
 
@@ -16,12 +17,36 @@ logger = logging.getLogger(__name__)
 ALLOWED_FEEDBACK = frozenset(('', 'up', 'down'))
 
 
-def apply_feedback_fields(log, data):
+def _parse_bool_field(raw, field_name):
     """
-    Застосувати feedback / needs_handoff з request.data до моделі (без save).
+    Розібрати булеве поле з request.data (bool, 0/1, рядки true/false).
+
+    :return: кортеж (bool_value, error_response)
+    """
+    # bool('false') == True у Python — приймаємо явні булеві / 0/1 / рядки.
+    if isinstance(raw, bool):
+        return raw, None
+    if isinstance(raw, (int, float)):
+        return bool(raw), None
+    if isinstance(raw, str):
+        normalized = raw.strip().lower()
+        if normalized in ('1', 'true', 'yes', 'on'):
+            return True, None
+        if normalized in ('0', 'false', 'no', 'off', ''):
+            return False, None
+    return None, Response(
+        {'error': f'{field_name} має бути true/false'},
+        status=status.HTTP_400_BAD_REQUEST,
+    )
+
+
+def apply_feedback_fields(log, data, *, allow_resolved=False):
+    """
+    Застосувати feedback / needs_handoff (і опціонально is_resolved) до моделі (без save).
 
     :param log: екземпляр WorkspaceChatLog
     :param data: dict-подібне тіло запиту
+    :param allow_resolved: чи дозволено змінювати is_resolved (лише адмін/куратор)
     :return: Response з 400 при невалідних даних, інакше None
     """
     if data is None:
@@ -41,28 +66,17 @@ def apply_feedback_fields(log, data):
             log.feedback = feedback
 
         if 'needs_handoff' in data:
-            # bool('false') == True у Python — приймаємо явні булеві / 0/1 / рядки.
-            raw = data.get('needs_handoff')
-            if isinstance(raw, bool):
-                log.needs_handoff = raw
-            elif isinstance(raw, (int, float)):
-                log.needs_handoff = bool(raw)
-            elif isinstance(raw, str):
-                normalized = raw.strip().lower()
-                if normalized in ('1', 'true', 'yes', 'on'):
-                    log.needs_handoff = True
-                elif normalized in ('0', 'false', 'no', 'off', ''):
-                    log.needs_handoff = False
-                else:
-                    return Response(
-                        {'error': 'needs_handoff має бути true/false'},
-                        status=status.HTTP_400_BAD_REQUEST,
-                    )
-            else:
-                return Response(
-                    {'error': 'needs_handoff має бути true/false'},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
+            parsed, error = _parse_bool_field(data.get('needs_handoff'), 'needs_handoff')
+            if error is not None:
+                return error
+            log.needs_handoff = parsed
+
+        if allow_resolved and 'is_resolved' in data:
+            parsed, error = _parse_bool_field(data.get('is_resolved'), 'is_resolved')
+            if error is not None:
+                return error
+            log.is_resolved = parsed
+            log.resolved_at = timezone.now() if parsed else None
     except (TypeError, AttributeError, ValueError) as exc:
         logger.warning('Invalid feedback payload: %s', exc)
         return Response(
@@ -73,14 +87,18 @@ def apply_feedback_fields(log, data):
     return None
 
 
-def save_log_feedback(log):
+def save_log_feedback(log, *, include_resolved=False):
     """
     Зберегти feedback-поля в БД.
 
+    :param include_resolved: чи включати is_resolved / resolved_at в update_fields
     :return: Response 500 при помилці БД, інакше None
     """
+    update_fields = ['feedback', 'needs_handoff']
+    if include_resolved:
+        update_fields.extend(['is_resolved', 'resolved_at'])
     try:
-        log.save(update_fields=['feedback', 'needs_handoff'])
+        log.save(update_fields=update_fields)
     except DatabaseError as exc:
         logger.exception(
             'Не вдалося зберегти feedback для log %s: %s',
