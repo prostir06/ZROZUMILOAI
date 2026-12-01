@@ -23,26 +23,31 @@ function AdminLayout() {
       <aside className="admin-shell__nav" aria-label={title} data-tour="admin-nav">
         <h2 className="admin-shell__title">{title}</h2>
         <ul className="admin-shell__links">
-          {visibleLinks.map((link) => (
-            <li key={link.to}>
-              <NavLink
-                to={link.to}
-                className={({ isActive }) =>
-                  `admin-shell__link${isActive ? ' admin-shell__link--active' : ''}`
-                }
-              >
-                <span>{link.label}</span>
-                {link.to === '/admin/chats' && unresolvedCount > 0 && (
-                  <span
-                    className="nav-badge nav-badge--danger"
-                    aria-label={`Нерозглянутих handoff: ${unresolvedCount}`}
-                  >
-                    {formatHandoffBadgeCount(unresolvedCount)}
-                  </span>
-                )}
-              </NavLink>
-            </li>
-          ))}
+          {visibleLinks.map((link) => {
+            const showBadge = link.to === '/admin/chats' && unresolvedCount > 0;
+            return (
+              <li key={link.to}>
+                <NavLink
+                  to={link.to}
+                  className={({ isActive }) =>
+                    `admin-shell__link${isActive ? ' admin-shell__link--active' : ''}`
+                  }
+                  aria-label={
+                    showBadge
+                      ? `${link.label} (нерозглянутих handoff: ${unresolvedCount})`
+                      : undefined
+                  }
+                >
+                  <span className="admin-shell__link-label">{link.label}</span>
+                  {showBadge && (
+                    <span className="nav-badge nav-badge--danger" aria-hidden="true">
+                      {formatHandoffBadgeCount(unresolvedCount)}
+                    </span>
+                  )}
+                </NavLink>
+              </li>
+            );
+          })}
         </ul>
       </aside>
       <div className="admin-shell__content">

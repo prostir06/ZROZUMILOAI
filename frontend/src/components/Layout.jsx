@@ -307,16 +307,19 @@ function Layout() {
                 className={`sidebar__admin-btn${isAdminSection ? ' sidebar__admin-btn--active' : ''}`}
                 data-tour="sidebar-admin-btn"
                 onClick={closeMenu}
-                aria-label={isAdmin ? 'Адміністрування' : 'Кабінет куратора'}
+                aria-label={
+                  unresolvedCount > 0
+                    ? `${isAdmin ? 'Адміністрування' : 'Кабінет куратора'} (нерозглянутих handoff: ${unresolvedCount})`
+                    : (isAdmin ? 'Адміністрування' : 'Кабінет куратора')
+                }
                 title={isAdmin ? 'Адміністрування' : 'Кабінет куратора'}
               >
                 <SettingsIcon />
-                <span>{isAdmin ? 'Адміністрування' : 'Кабінет куратора'}</span>
+                <span className="sidebar__admin-label">
+                  {isAdmin ? 'Адміністрування' : 'Кабінет куратора'}
+                </span>
                 {unresolvedCount > 0 && (
-                  <span
-                    className="nav-badge nav-badge--danger"
-                    aria-label={`Нерозглянутих handoff: ${unresolvedCount}`}
-                  >
+                  <span className="nav-badge nav-badge--danger" aria-hidden="true">
                     {formatHandoffBadgeCount(unresolvedCount)}
                   </span>
                 )}

@@ -216,9 +216,12 @@ describe('Curator navigation and route guards', () => {
       </MemoryRouter>,
     );
 
-    const curatorBadge = screen.getByLabelText('Нерозглянутих handoff: 5');
+    const curatorLink = screen.getByRole('link', {
+      name: 'Кабінет куратора (нерозглянутих handoff: 5)',
+    });
+    const curatorBadge = curatorLink.querySelector('.nav-badge--danger');
     expect(curatorBadge).toHaveTextContent('5');
-    expect(curatorBadge).toHaveClass('nav-badge', 'nav-badge--danger');
+    expect(curatorBadge).toHaveAttribute('aria-hidden', 'true');
 
     cleanup();
 
@@ -241,8 +244,10 @@ describe('Curator navigation and route guards', () => {
       </MemoryRouter>,
     );
 
-    const adminBadge = screen.getByLabelText('Нерозглянутих handoff: 120');
-    expect(adminBadge).toHaveTextContent('99+');
+    const adminLink = screen.getByRole('link', {
+      name: 'Адміністрування (нерозглянутих handoff: 120)',
+    });
+    expect(adminLink.querySelector('.nav-badge--danger')).toHaveTextContent('99+');
 
     cleanup();
 
@@ -261,10 +266,12 @@ describe('Curator navigation and route guards', () => {
       </MemoryRouter>,
     );
 
-    const chatsLink = screen.getByRole('link', { name: /Chats Info/i });
-    const chatsBadge = screen.getByLabelText('Нерозглянутих handoff: 3');
-    expect(chatsLink).toContainElement(chatsBadge);
+    const chatsLink = screen.getByRole('link', {
+      name: 'Chats Info (нерозглянутих handoff: 3)',
+    });
+    const chatsBadge = chatsLink.querySelector('.nav-badge--danger');
     expect(chatsBadge).toHaveTextContent('3');
+    expect(chatsBadge).toHaveAttribute('aria-hidden', 'true');
 
     cleanup();
 
@@ -281,6 +288,6 @@ describe('Curator navigation and route guards', () => {
       </MemoryRouter>,
     );
 
-    expect(screen.queryByLabelText(/Нерозглянутих handoff/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Chats Info' }).querySelector('.nav-badge')).toBeNull();
   });
 });

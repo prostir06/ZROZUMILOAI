@@ -22,6 +22,7 @@ export default function WorkspaceChatsTable({
   onDelete,
   onToggleResolved,
   resolvingId,
+  resolvingIds,
   onPrevPage,
   onNextPage,
 }) {
@@ -34,7 +35,31 @@ export default function WorkspaceChatsTable({
   }
 
   if (logs.length === 0) {
-    return <p className="empty-state">Записів чатів ще немає.</p>;
+    return (
+      <>
+        <p className="empty-state">Записів чатів ще немає.</p>
+        {(canPrev || canNext) && (
+          <div className="form__actions" style={{ marginTop: '1rem' }}>
+            <button
+              type="button"
+              className="btn btn--ghost btn--sm"
+              disabled={!canPrev}
+              onClick={onPrevPage}
+            >
+              Назад
+            </button>
+            <button
+              type="button"
+              className="btn btn--ghost btn--sm"
+              disabled={!canNext}
+              onClick={onNextPage}
+            >
+              Далі
+            </button>
+          </div>
+        )}
+      </>
+    );
   }
 
   return (
@@ -84,7 +109,7 @@ export default function WorkspaceChatsTable({
                         <button
                           type="button"
                           className="btn btn--ghost btn--sm"
-                          disabled={resolvingId === log.id}
+                          disabled={Boolean(resolvingIds?.has(log.id) || resolvingId === log.id)}
                           onClick={() => onToggleResolved(log)}
                         >
                           {log.is_resolved ? 'Повернути' : 'Вирішити'}

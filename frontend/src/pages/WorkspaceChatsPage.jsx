@@ -33,7 +33,7 @@ export function useWorkspaceChats({ initialWorkspaces = [] } = {}) {
   const [channelFilter, setChannelFilter] = useState('all');
   const [workspaces, setWorkspaces] = useState(initialWorkspaces);
   const [loading, setLoading] = useState(true);
-  const [resolvingId, setResolvingId] = useState(null);
+  const [resolvingIds, setResolvingIds] = useState(() => new Set());
   const [error, setError] = useState('');
   const [exportOpen, setExportOpen] = useState(false);
   const [analysisOpen, setAnalysisOpen] = useState(false);
@@ -138,16 +138,24 @@ export function useWorkspaceChats({ initialWorkspaces = [] } = {}) {
   };
 
   const handleToggleResolved = async (log) => {
-    if (!log?.id || resolvingId === log.id) return;
+    if (!log?.id || resolvingIds.has(log.id)) return;
     const nextResolved = !log.is_resolved;
-    setResolvingId(log.id);
+    setResolvingIds((prev) => {
+      const next = new Set(prev);
+      next.add(log.id);
+      return next;
+    });
     setError('');
     try {
       const updated = await api.updateWorkspaceChatLog(log.id, { is_resolved: nextResolved });
       const resolvedValue = updated?.is_resolved ?? nextResolved;
       if (handoffFilter === 'unresolved' && resolvedValue) {
+        const remainingCount = logs.filter((item) => item.id !== log.id).length;
         setLogs((prev) => prev.filter((item) => item.id !== log.id));
         setTotal((prev) => Math.max(0, prev - 1));
+        if (remainingCount === 0 && offset > 0) {
+          setOffset((prev) => Math.max(0, prev - PAGE_SIZE));
+        }
       } else {
         setLogs((prev) => prev.map((item) => (
           item.id === log.id
@@ -160,7 +168,11 @@ export function useWorkspaceChats({ initialWorkspaces = [] } = {}) {
       console.error('Failed to update handoff resolution:', err);
       setError(err.message || 'Не вдалося оновити статус handoff');
     } finally {
-      setResolvingId(null);
+      setResolvingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(log.id);
+        return next;
+      });
     }
   };
 
@@ -301,7 +313,7 @@ export function useWorkspaceChats({ initialWorkspaces = [] } = {}) {
     workspaces,
     setWorkspaces,
     loading,
-    resolvingId,
+    resolvingIds,
     error,
     exportOpen,
     setExportOpen,
@@ -343,7 +355,7 @@ function WorkspaceChatsPage({ initialWorkspaces } = {}) {
     onRangeFilterChange,
     workspaces,
     loading,
-    resolvingId,
+    resolvingIds,
     error,
     exportOpen,
     setExportOpen,
@@ -456,7 +468,7 @@ function WorkspaceChatsPage({ initialWorkspaces } = {}) {
           canNext={canNext}
           onDelete={isAdmin ? handleDelete : undefined}
           onToggleResolved={handleToggleResolved}
-          resolvingId={resolvingId}
+          resolvingIds={resolvingIds}
           onPrevPage={() => setOffset((prev) => Math.max(0, prev - PAGE_SIZE))}
           onNextPage={() => setOffset((prev) => prev + PAGE_SIZE)}
         />

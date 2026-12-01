@@ -527,6 +527,14 @@
   flex-shrink: 0;
 }
 
+.sidebar__admin-label,
+.admin-shell__link-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .admin-shell {
   display: flex;
   gap: 1.5rem;
@@ -593,7 +601,7 @@
 }
 
 .nav-badge--danger {
-  background: var(--color-danger);
+  background: #dc2626;
   color: #ffffff;
 }
 

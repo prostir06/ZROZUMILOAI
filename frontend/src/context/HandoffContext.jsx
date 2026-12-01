@@ -21,26 +21,36 @@ export function HandoffProvider({ children }) {
   const canPoll = Boolean(isAuthenticated && canManageWorkspaces);
   const [unresolvedCount, setUnresolvedCount] = useState(0);
   const mountedRef = useRef(true);
+  const canPollRef = useRef(canPoll);
+  // Нумерація запитів не дає застарілому промісу перезаписати новий стан або стан після logout.
+  const requestSeqRef = useRef(0);
+
+  canPollRef.current = canPoll;
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      requestSeqRef.current += 1;
     };
   }, []);
 
   const refreshHandoffCount = useCallback(async () => {
-    if (!canPoll) {
+    if (!canPollRef.current) {
+      requestSeqRef.current += 1;
       if (mountedRef.current) {
         setUnresolvedCount(0);
       }
       return 0;
     }
 
+    const seq = requestSeqRef.current + 1;
+    requestSeqRef.current = seq;
+
     try {
       const data = await api.getUnresolvedHandoffCount();
       const nextCount = Number(data?.count) || 0;
-      if (mountedRef.current) {
+      if (mountedRef.current && canPollRef.current && seq === requestSeqRef.current) {
         setUnresolvedCount(nextCount);
       }
       return nextCount;
@@ -48,10 +58,11 @@ export function HandoffProvider({ children }) {
       console.warn('Failed to load unresolved handoff count:', err);
       return null;
     }
-  }, [canPoll]);
+  }, []);
 
   useEffect(() => {
     if (!canPoll) {
+      requestSeqRef.current += 1;
       setUnresolvedCount(0);
       return undefined;
     }
@@ -76,6 +87,7 @@ export function HandoffProvider({ children }) {
     }
 
     return () => {
+      requestSeqRef.current += 1;
       clearInterval(intervalId);
       if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', handleVisibilityChange);
