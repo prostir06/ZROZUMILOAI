@@ -161,6 +161,25 @@
   border-color: rgba(245, 158, 11, 0.25);
 }
 
+.handoff-cell {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.handoff-status--pending {
+  background: color-mix(in srgb, var(--color-danger) 12%, transparent);
+  color: var(--color-danger);
+  border-color: color-mix(in srgb, var(--color-danger) 28%, transparent);
+}
+
+.handoff-status--resolved {
+  background: color-mix(in srgb, var(--color-success) 12%, transparent);
+  color: var(--color-success);
+  border-color: color-mix(in srgb, var(--color-success) 28%, transparent);
+}
+
 .bot-status-stack {
   display: flex;
   flex-direction: column;

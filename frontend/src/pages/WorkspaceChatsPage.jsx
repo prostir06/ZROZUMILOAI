@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api/client';
 import ChatTableAnalysis from '../components/analytics/ChatTableAnalysis';
 import { useOptionalAuth } from '../context/AuthContext';
+import { useOptionalHandoff } from '../context/HandoffContext';
 import WorkspaceChatsFilters from '../components/chats/WorkspaceChatsFilters';
 import WorkspaceChatsTable, {
   CHANNEL_META,
@@ -21,6 +22,7 @@ export const PAGE_SIZE = 50;
 export { CHANNEL_META, ChannelBadge };
 
 export function useWorkspaceChats({ initialWorkspaces = [] } = {}) {
+  const { refreshHandoffCount } = useOptionalHandoff();
   const [logs, setLogs] = useState([]);
   const [total, setTotal] = useState(0);
   const [offset, setOffset] = useState(0);
@@ -31,6 +33,7 @@ export function useWorkspaceChats({ initialWorkspaces = [] } = {}) {
   const [channelFilter, setChannelFilter] = useState('all');
   const [workspaces, setWorkspaces] = useState(initialWorkspaces);
   const [loading, setLoading] = useState(true);
+  const [resolvingId, setResolvingId] = useState(null);
   const [error, setError] = useState('');
   const [exportOpen, setExportOpen] = useState(false);
   const [analysisOpen, setAnalysisOpen] = useState(false);
@@ -81,8 +84,14 @@ export function useWorkspaceChats({ initialWorkspaces = [] } = {}) {
           workspace_id: activeWorkspace || undefined,
           range: activeRange !== 'all' ? activeRange : undefined,
         };
-        if (activeHandoff === 'yes') params.needsHandoff = true;
-        if (activeHandoff === 'no') params.needsHandoff = false;
+        if (activeHandoff === 'unresolved') {
+          params.needsHandoff = true;
+          params.isResolved = false;
+        } else if (activeHandoff === 'yes') {
+          params.needsHandoff = true;
+        } else if (activeHandoff === 'no') {
+          params.needsHandoff = false;
+        }
         if (activeFeedback !== 'all') params.feedback = activeFeedback;
         if (activeChannel !== 'all') params.channel = activeChannel;
 
@@ -121,9 +130,37 @@ export function useWorkspaceChats({ initialWorkspaces = [] } = {}) {
       await api.deleteWorkspaceChatLog(logId);
       setLogs((prev) => prev.filter((item) => item.id !== logId));
       setTotal((prev) => Math.max(0, prev - 1));
+      refreshHandoffCount();
     } catch (err) {
       console.error('Failed to delete workspace chat log:', err);
       setError(err.message || 'Помилка видалення');
+    }
+  };
+
+  const handleToggleResolved = async (log) => {
+    if (!log?.id || resolvingId === log.id) return;
+    const nextResolved = !log.is_resolved;
+    setResolvingId(log.id);
+    setError('');
+    try {
+      const updated = await api.updateWorkspaceChatLog(log.id, { is_resolved: nextResolved });
+      const resolvedValue = updated?.is_resolved ?? nextResolved;
+      if (handoffFilter === 'unresolved' && resolvedValue) {
+        setLogs((prev) => prev.filter((item) => item.id !== log.id));
+        setTotal((prev) => Math.max(0, prev - 1));
+      } else {
+        setLogs((prev) => prev.map((item) => (
+          item.id === log.id
+            ? { ...item, ...updated, is_resolved: resolvedValue }
+            : item
+        )));
+      }
+      refreshHandoffCount();
+    } catch (err) {
+      console.error('Failed to update handoff resolution:', err);
+      setError(err.message || 'Не вдалося оновити статус handoff');
+    } finally {
+      setResolvingId(null);
     }
   };
 
@@ -136,6 +173,7 @@ export function useWorkspaceChats({ initialWorkspaces = [] } = {}) {
       setLogs([]);
       setTotal(0);
       setOffset(0);
+      refreshHandoffCount();
     } catch (err) {
       console.error('Failed to clear workspace chat logs:', err);
       setError(err.message || 'Помилка очищення');
@@ -147,8 +185,14 @@ export function useWorkspaceChats({ initialWorkspaces = [] } = {}) {
     setAnalysisError('');
     try {
       const payload = {};
-      if (handoffFilter === 'yes') payload.needs_handoff = true;
-      if (handoffFilter === 'no') payload.needs_handoff = false;
+      if (handoffFilter === 'unresolved') {
+        payload.needs_handoff = true;
+        payload.is_resolved = false;
+      } else if (handoffFilter === 'yes') {
+        payload.needs_handoff = true;
+      } else if (handoffFilter === 'no') {
+        payload.needs_handoff = false;
+      }
       if (feedbackFilter !== 'all') payload.feedback = feedbackFilter;
       if (workspaceFilter) payload.workspace_id = workspaceFilter;
       if (rangeFilter !== 'all') payload.range = rangeFilter;
@@ -177,7 +221,13 @@ export function useWorkspaceChats({ initialWorkspaces = [] } = {}) {
   const exportFilters = {
     workspace_id: workspaceFilter || undefined,
     range: rangeFilter !== 'all' ? rangeFilter : undefined,
-    needs_handoff: handoffFilter === 'yes' ? true : handoffFilter === 'no' ? false : undefined,
+    needs_handoff:
+      handoffFilter === 'yes' || handoffFilter === 'unresolved'
+        ? true
+        : handoffFilter === 'no'
+          ? false
+          : undefined,
+    is_resolved: handoffFilter === 'unresolved' ? false : undefined,
     feedback: feedbackFilter !== 'all' ? feedbackFilter : undefined,
     channel: channelFilter !== 'all' ? channelFilter : undefined,
   };
@@ -251,6 +301,7 @@ export function useWorkspaceChats({ initialWorkspaces = [] } = {}) {
     workspaces,
     setWorkspaces,
     loading,
+    resolvingId,
     error,
     exportOpen,
     setExportOpen,
@@ -264,6 +315,7 @@ export function useWorkspaceChats({ initialWorkspaces = [] } = {}) {
     exportFilters,
     loadLogs,
     handleDelete,
+    handleToggleResolved,
     handleClear,
     loadAnalysis,
     handleExport,
@@ -291,6 +343,7 @@ function WorkspaceChatsPage({ initialWorkspaces } = {}) {
     onRangeFilterChange,
     workspaces,
     loading,
+    resolvingId,
     error,
     exportOpen,
     setExportOpen,
@@ -302,6 +355,7 @@ function WorkspaceChatsPage({ initialWorkspaces } = {}) {
     exportRef,
     exportItems,
     handleDelete,
+    handleToggleResolved,
     handleClear,
     loadAnalysis,
     handleExport,
@@ -401,6 +455,8 @@ function WorkspaceChatsPage({ initialWorkspaces } = {}) {
           canPrev={canPrev}
           canNext={canNext}
           onDelete={isAdmin ? handleDelete : undefined}
+          onToggleResolved={handleToggleResolved}
+          resolvingId={resolvingId}
           onPrevPage={() => setOffset((prev) => Math.max(0, prev - PAGE_SIZE))}
           onNextPage={() => setOffset((prev) => prev + PAGE_SIZE)}
         />

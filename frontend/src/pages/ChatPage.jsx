@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useChats } from '../context/ChatContext';
+import { useOptionalHandoff } from '../context/HandoffContext';
 import { useWorkspaces } from '../context/WorkspaceContext';
 import { useChatScroll } from '../hooks/useChatScroll';
 import { useChatStream } from '../hooks/useChatStream';
@@ -20,6 +21,7 @@ function ChatPage() {
   const navigate = useNavigate();
   const { isAdmin } = useAuth();
   const { chats = [], refreshChats } = useChats();
+  const { refreshHandoffCount } = useOptionalHandoff();
   const { workspaces } = useWorkspaces();
 
   const [models, setModels] = useState([]);
@@ -418,11 +420,12 @@ function ChatPage() {
       setMessages((prev) => prev.map((item) => (
         item.logId === msg.logId ? { ...item, needsHandoff: true } : item
       )));
+      refreshHandoffCount();
     } catch (err) {
       console.error('Failed to request handoff:', err);
       window.alert(err.message || 'Не вдалося надіслати запит до підтримки');
     }
-  }, []);
+  }, [refreshHandoffCount]);
 
   const handleClear = useCallback(async () => {
     if (chatId) {

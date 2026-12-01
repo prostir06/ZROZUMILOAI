@@ -1,5 +1,6 @@
 import { NavLink, Outlet } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { formatHandoffBadgeCount, useOptionalHandoff } from '../context/HandoffContext';
 
 const ADMIN_LINKS = [
   { to: '/admin/dashboard', label: 'Огляд', adminOnly: true },
@@ -13,6 +14,7 @@ const ADMIN_LINKS = [
 
 function AdminLayout() {
   const { isAdmin } = useAuth();
+  const { unresolvedCount } = useOptionalHandoff();
   const visibleLinks = ADMIN_LINKS.filter((link) => isAdmin || !link.adminOnly);
   const title = isAdmin ? 'Адміністрування' : 'Кабінет куратора';
 
@@ -29,7 +31,15 @@ function AdminLayout() {
                   `admin-shell__link${isActive ? ' admin-shell__link--active' : ''}`
                 }
               >
-                {link.label}
+                <span>{link.label}</span>
+                {link.to === '/admin/chats' && unresolvedCount > 0 && (
+                  <span
+                    className="nav-badge nav-badge--danger"
+                    aria-label={`Нерозглянутих handoff: ${unresolvedCount}`}
+                  >
+                    {formatHandoffBadgeCount(unresolvedCount)}
+                  </span>
+                )}
               </NavLink>
             </li>
           ))}

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useChats } from '../context/ChatContext';
+import { formatHandoffBadgeCount, useOptionalHandoff } from '../context/HandoffContext';
 import { useWorkspaces } from '../context/WorkspaceContext';
 import { useTour } from '../context/TourContext';
 import { filterSidebarChats } from '../utils/sidebarChats';
@@ -25,6 +26,7 @@ function workspaceIsActive(location, workspaceId, chats) {
 
 function Layout() {
   const { user, isAdmin, canManageWorkspaces } = useAuth();
+  const { unresolvedCount } = useOptionalHandoff();
   const { startTour } = useTour();
   const {
     chats,
@@ -310,6 +312,14 @@ function Layout() {
               >
                 <SettingsIcon />
                 <span>{isAdmin ? 'Адміністрування' : 'Кабінет куратора'}</span>
+                {unresolvedCount > 0 && (
+                  <span
+                    className="nav-badge nav-badge--danger"
+                    aria-label={`Нерозглянутих handoff: ${unresolvedCount}`}
+                  >
+                    {formatHandoffBadgeCount(unresolvedCount)}
+                  </span>
+                )}
               </NavLink>
             </div>
           )}

@@ -3,6 +3,8 @@ import { safeJson } from '../utils/safeJson.js';
 function appendChatLogFilterParams(params, {
   needsHandoff,
   needs_handoff,
+  isResolved,
+  is_resolved,
   feedback,
   workspace_id,
   workspaceId,
@@ -12,6 +14,9 @@ function appendChatLogFilterParams(params, {
   const handoff = needsHandoff !== undefined ? needsHandoff : needs_handoff;
   if (handoff === true) params.set('needs_handoff', 'true');
   if (handoff === false) params.set('needs_handoff', 'false');
+  const resolved = isResolved !== undefined ? isResolved : is_resolved;
+  if (resolved === true) params.set('is_resolved', 'true');
+  if (resolved === false) params.set('is_resolved', 'false');
   if (feedback !== undefined && feedback !== null) {
     params.set('feedback', feedback);
   }
@@ -108,6 +113,9 @@ export const chatApiMethods = {
 
   async getWorkspaceChatLogs({
     needsHandoff,
+    needs_handoff,
+    isResolved,
+    is_resolved,
     feedback,
     limit = 50,
     offset = 0,
@@ -121,6 +129,9 @@ export const chatApiMethods = {
     params.set('offset', String(offset));
     appendChatLogFilterParams(params, {
       needsHandoff,
+      needs_handoff,
+      isResolved,
+      is_resolved,
       feedback,
       workspace_id,
       workspaceId,
@@ -143,6 +154,28 @@ export const chatApiMethods = {
       limit: data.limit ?? limit,
       offset: data.offset ?? offset,
     };
+  },
+
+  async getUnresolvedHandoffCount() {
+    const response = await this.request('/chats/logs/handoff-count/');
+    if (!response.ok) {
+      const error = await safeJson(response, {});
+      throw new Error(error.error || error.detail || 'Не вдалося отримати кількість handoff-звернень');
+    }
+    const data = await safeJson(response, {});
+    return { count: Number(data?.count) || 0 };
+  },
+
+  async updateWorkspaceChatLog(logId, payload = {}) {
+    const response = await this.request(`/chats/logs/${logId}/`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+    if (!response.ok) {
+      const error = await safeJson(response, {});
+      throw new Error(error.error || error.detail || 'Не вдалося оновити лог чату');
+    }
+    return safeJson(response, {});
   },
 
   async deleteWorkspaceChatLog(logId) {

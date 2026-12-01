@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../api/client';
 import * as authContext from '../context/AuthContext';
+import * as handoffContext from '../context/HandoffContext';
 import WorkspaceChatsPage from './WorkspaceChatsPage';
 
 const SAMPLE_WORKSPACES = [
@@ -32,6 +33,7 @@ const SAMPLE_LOGS = [
     response: 'Завершіть усі модулі курсу.',
     feedback: '',
     needs_handoff: true,
+    is_resolved: false,
     sent_at: '2026-11-20T10:05:00Z',
   },
   {
@@ -147,5 +149,101 @@ describe('WorkspaceChatsPage RTL integration', () => {
 
     expect(screen.queryByRole('button', { name: 'Очистити чати' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Видалити/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Вирішити' })).toBeInTheDocument();
+  });
+
+  it('re-fetches logs with needsHandoff=true and isResolved=false when #filter_handoff selects unresolved', async () => {
+    render(<WorkspaceChatsPage />);
+
+    await waitFor(() => {
+      expect(api.getWorkspaceChatLogs).toHaveBeenCalledTimes(1);
+    });
+
+    const handoffSelect = screen.getByLabelText('Handoff');
+    expect(handoffSelect.id).toBe('filter_handoff');
+    expect(screen.getByRole('option', { name: 'Нерозглянуті handoff' })).toHaveValue('unresolved');
+
+    fireEvent.change(handoffSelect, { target: { value: 'unresolved' } });
+
+    await waitFor(() => {
+      expect(api.getWorkspaceChatLogs).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          needsHandoff: true,
+          isResolved: false,
+          offset: 0,
+        }),
+      );
+    });
+  });
+
+  it('resolves a handoff row, updates status to Вирішено ✓ / Повернути, and refreshes handoff count', async () => {
+    const refreshHandoffCount = vi.fn().mockResolvedValue(0);
+    vi.spyOn(handoffContext, 'useOptionalHandoff').mockReturnValue({
+      unresolvedCount: 1,
+      refreshHandoffCount,
+    });
+    vi.spyOn(api, 'updateWorkspaceChatLog').mockResolvedValue({
+      ...SAMPLE_LOGS[1],
+      is_resolved: true,
+      resolved_at: '2026-12-01T10:00:00Z',
+    });
+
+    render(<WorkspaceChatsPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Очікує')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Вирішити' }));
+
+    await waitFor(() => {
+      expect(api.updateWorkspaceChatLog).toHaveBeenCalledWith(102, { is_resolved: true });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText('Вирішено ✓')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Повернути' })).toBeInTheDocument();
+    });
+    expect(refreshHandoffCount).toHaveBeenCalledTimes(1);
+  });
+
+  it('removes newly resolved row and decrements total when unresolved filter is active', async () => {
+    const refreshHandoffCount = vi.fn().mockResolvedValue(0);
+    vi.spyOn(handoffContext, 'useOptionalHandoff').mockReturnValue({
+      unresolvedCount: 1,
+      refreshHandoffCount,
+    });
+    vi.spyOn(api, 'getWorkspaceChatLogs')
+      .mockResolvedValueOnce({ count: SAMPLE_LOGS.length, results: SAMPLE_LOGS })
+      .mockResolvedValueOnce({ count: 1, results: [SAMPLE_LOGS[1]] });
+    vi.spyOn(api, 'updateWorkspaceChatLog').mockResolvedValue({
+      ...SAMPLE_LOGS[1],
+      is_resolved: true,
+      resolved_at: '2026-12-01T10:00:00Z',
+    });
+
+    render(<WorkspaceChatsPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Як отримати сертифікат?')).toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByLabelText('Handoff'), { target: { value: 'unresolved' } });
+
+    await waitFor(() => {
+      expect(screen.getByText('Показано 1 з 1')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Вирішити' }));
+
+    await waitFor(() => {
+      expect(api.updateWorkspaceChatLog).toHaveBeenCalledWith(102, { is_resolved: true });
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByText('Як отримати сертифікат?')).not.toBeInTheDocument();
+      expect(screen.getByText('Показано 0 з 0')).toBeInTheDocument();
+    });
+    expect(refreshHandoffCount).toHaveBeenCalledTimes(1);
   });
 });

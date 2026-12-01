@@ -5,6 +5,7 @@ import App from './App';
 import TourOverlay from './components/tour/TourOverlay';
 import { AuthProvider } from './context/AuthContext';
 import { ChatProvider } from './context/ChatContext';
+import { HandoffProvider } from './context/HandoffContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { TourProvider } from './context/TourContext';
 import { WorkspaceProvider } from './context/WorkspaceContext';
@@ -22,14 +23,16 @@ ReactDOM.createRoot(document.getElementById('root')).render(
     <BrowserRouter>
       <ThemeProvider>
         <AuthProvider>
-          <WorkspaceProvider>
-            <ChatProvider>
-              <TourProvider>
-                <App />
-                <TourOverlay />
-              </TourProvider>
-            </ChatProvider>
-          </WorkspaceProvider>
+          <HandoffProvider>
+            <WorkspaceProvider>
+              <ChatProvider>
+                <TourProvider>
+                  <App />
+                  <TourOverlay />
+                </TourProvider>
+              </ChatProvider>
+            </WorkspaceProvider>
+          </HandoffProvider>
         </AuthProvider>
       </ThemeProvider>
     </BrowserRouter>

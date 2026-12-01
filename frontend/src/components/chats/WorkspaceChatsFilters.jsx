@@ -68,6 +68,7 @@ export default function WorkspaceChatsFilters({
           onChange={(e) => onHandoffFilterChange(e.target.value)}
         >
           <option value="all">Усі</option>
+          <option value="unresolved">Нерозглянуті handoff</option>
           <option value="yes">Потрібен handoff</option>
           <option value="no">Без handoff</option>
         </select>

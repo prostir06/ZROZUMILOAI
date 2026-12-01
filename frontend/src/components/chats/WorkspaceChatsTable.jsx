@@ -20,6 +20,8 @@ export default function WorkspaceChatsTable({
   canPrev,
   canNext,
   onDelete,
+  onToggleResolved,
+  resolvingId,
   onPrevPage,
   onNextPage,
 }) {
@@ -70,7 +72,29 @@ export default function WorkspaceChatsTable({
                   {truncateText(log.response, RESPONSE_PREVIEW_LENGTH)}
                 </td>
                 <td>{log.feedback || '—'}</td>
-                <td>{log.needs_handoff ? 'так' : '—'}</td>
+                <td>
+                  {log.needs_handoff ? (
+                    <div className="handoff-cell">
+                      <span
+                        className={`badge ${log.is_resolved ? 'handoff-status--resolved' : 'handoff-status--pending'}`}
+                      >
+                        {log.is_resolved ? 'Вирішено ✓' : 'Очікує'}
+                      </span>
+                      {Boolean(onToggleResolved) && (
+                        <button
+                          type="button"
+                          className="btn btn--ghost btn--sm"
+                          disabled={resolvingId === log.id}
+                          onClick={() => onToggleResolved(log)}
+                        >
+                          {log.is_resolved ? 'Повернути' : 'Вирішити'}
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    '—'
+                  )}
+                </td>
                 <td>{log.sent_at}</td>
                 {Boolean(onDelete) && (
                   <td className="table__actions">

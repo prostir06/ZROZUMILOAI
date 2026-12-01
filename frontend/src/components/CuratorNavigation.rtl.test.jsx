@@ -9,6 +9,15 @@ import App from '../App';
 
 const mockUseAuth = vi.fn();
 const mockUseOptionalAuth = vi.fn();
+const mockUseOptionalHandoff = vi.fn(() => ({
+  unresolvedCount: 0,
+  refreshHandoffCount: vi.fn(),
+}));
+
+vi.mock('../context/HandoffContext', () => ({
+  useOptionalHandoff: () => mockUseOptionalHandoff(),
+  formatHandoffBadgeCount: (count) => (count > 99 ? '99+' : String(count)),
+}));
 
 vi.mock('../context/AuthContext', async () => {
   const actual = await vi.importActual('../context/AuthContext');
@@ -50,6 +59,10 @@ describe('Curator navigation and route guards', () => {
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
+    mockUseOptionalHandoff.mockReturnValue({
+      unresolvedCount: 0,
+      refreshHandoffCount: vi.fn(),
+    });
   });
 
   it('shows only Workspaces and Chats Info under "Кабінет куратора" in AdminLayout', () => {
@@ -181,5 +194,93 @@ describe('Curator navigation and route guards', () => {
       </MemoryRouter>,
     );
     expect(await screen.findByText('Chats Info Content')).toBeInTheDocument();
+  });
+
+  it('shows unresolved handoff badge on sidebar button and Chats Info link when count > 0 and hides when 0', () => {
+    const curatorAuth = {
+      user: { username: 'teacher1', is_staff: false, is_curator: true },
+      isAdmin: false,
+      isCurator: true,
+      canManageWorkspaces: true,
+    };
+    mockUseAuth.mockReturnValue(curatorAuth);
+    mockUseOptionalAuth.mockReturnValue(curatorAuth);
+    mockUseOptionalHandoff.mockReturnValue({
+      unresolvedCount: 5,
+      refreshHandoffCount: vi.fn(),
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/workspace/1']}>
+        <Layout />
+      </MemoryRouter>,
+    );
+
+    const curatorBadge = screen.getByLabelText('Нерозглянутих handoff: 5');
+    expect(curatorBadge).toHaveTextContent('5');
+    expect(curatorBadge).toHaveClass('nav-badge', 'nav-badge--danger');
+
+    cleanup();
+
+    const adminAuth = {
+      user: { username: 'admin1', is_staff: true, is_curator: false },
+      isAdmin: true,
+      isCurator: false,
+      canManageWorkspaces: true,
+    };
+    mockUseAuth.mockReturnValue(adminAuth);
+    mockUseOptionalAuth.mockReturnValue(adminAuth);
+    mockUseOptionalHandoff.mockReturnValue({
+      unresolvedCount: 120,
+      refreshHandoffCount: vi.fn(),
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/workspace/1']}>
+        <Layout />
+      </MemoryRouter>,
+    );
+
+    const adminBadge = screen.getByLabelText('Нерозглянутих handoff: 120');
+    expect(adminBadge).toHaveTextContent('99+');
+
+    cleanup();
+
+    mockUseAuth.mockReturnValue(curatorAuth);
+    mockUseOptionalAuth.mockReturnValue(curatorAuth);
+    mockUseOptionalHandoff.mockReturnValue({
+      unresolvedCount: 3,
+      refreshHandoffCount: vi.fn(),
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/admin/workspaces']}>
+        <Routes>
+          <Route path="/admin/*" element={<AdminLayout />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    const chatsLink = screen.getByRole('link', { name: /Chats Info/i });
+    const chatsBadge = screen.getByLabelText('Нерозглянутих handoff: 3');
+    expect(chatsLink).toContainElement(chatsBadge);
+    expect(chatsBadge).toHaveTextContent('3');
+
+    cleanup();
+
+    mockUseOptionalHandoff.mockReturnValue({
+      unresolvedCount: 0,
+      refreshHandoffCount: vi.fn(),
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/admin/workspaces']}>
+        <Routes>
+          <Route path="/admin/*" element={<AdminLayout />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByLabelText(/Нерозглянутих handoff/i)).not.toBeInTheDocument();
   });
 });
