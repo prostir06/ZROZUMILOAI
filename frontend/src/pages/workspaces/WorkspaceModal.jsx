@@ -255,6 +255,7 @@ export default function WorkspaceModal({
 
       {formMode === 'edit' && (
         <DocumentsRagSection
+          workspaceId={editingId}
           documents={documents}
           ragStats={ragStats}
           uploadingDocument={uploadingDocument}

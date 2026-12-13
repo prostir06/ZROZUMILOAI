@@ -1,3 +1,5 @@
+import RagPlayground from './RagPlayground';
+
 /**
  * Секція документів RAG у формі редагування workspace.
  */
@@ -9,6 +11,7 @@ function documentStatusLabel(status) {
 }
 
 export default function DocumentsRagSection({
+  workspaceId,
   documents,
   ragStats,
   uploadingDocument,
@@ -116,6 +119,8 @@ export default function DocumentsRagSection({
       ) : (
         <p className="empty-state">Ще немає документів для RAG.</p>
       )}
+
+      {workspaceId && <RagPlayground workspaceId={workspaceId} />}
     </div>
   );
 }

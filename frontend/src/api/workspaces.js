@@ -151,6 +151,21 @@ export const workspaceApiMethods = {
     return response.json();
   },
 
+  async testWorkspaceRagSearch(workspaceId, { query, topK = 5 } = {}) {
+    const response = await this.request(`/workspaces/${workspaceId}/rag-search/`, {
+      method: 'POST',
+      body: JSON.stringify({
+        query,
+        top_k: topK,
+      }),
+    });
+    if (!response.ok) {
+      const error = await safeJson(response, {});
+      throw new Error(error.error || error.detail || 'Не вдалося виконати тестовий пошук RAG');
+    }
+    return response.json();
+  },
+
   async getWorkspaceAnalytics(workspaceId, { range = '30d' } = {}) {
     const response = await this.request(
       `/workspaces/${workspaceId}/analytics/?range=${encodeURIComponent(range)}`,
