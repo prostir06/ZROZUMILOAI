@@ -301,25 +301,25 @@ function ChatPage() {
     }
   }, [navigate, workspaces]);
 
-  const sendMessage = async (rawText, { clearInput = false } = {}) => {
-    const trimmed = rawText?.trim();
-    if (!trimmed || !selectedModel || loading || streaming) return;
-
-    if (workspaceLocked && !selectedWorkspaceId) {
-      return;
+  const lastUserIndex = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      if (messages[i]?.role === 'user') {
+        return i;
+      }
     }
+    return -1;
+  }, [messages]);
 
-    const userMessage = { role: 'user', content: trimmed };
-    const newMessages = [...messages, userMessage];
-    const chatTitle = title === 'Новий чат' ? buildChatTitle(userMessage.content) : title;
+  const lastAssistantIndex = (
+    messages.length > 0
+    && messages[messages.length - 1]?.role === 'assistant'
+    && lastUserIndex >= 0
+    && lastUserIndex < messages.length - 1
+  ) ? messages.length - 1 : -1;
+
+  const runAssistantStream = useCallback(async (historyMessages, { chatTitle }) => {
     const workspaceId = selectedWorkspaceId ? Number(selectedWorkspaceId) : null;
-
-    setMessages([...newMessages, { role: 'assistant', content: '' }]);
-    if (clearInput) {
-      setInput('');
-    }
-    setTitle(chatTitle);
-
+    const payloadMessages = historyMessages.map(({ role, content }) => ({ role, content }));
     let activeChatId = chatId;
 
     await startStream({
@@ -329,7 +329,7 @@ function ChatPage() {
             title: chatTitle,
             model: selectedModel,
             workspace: workspaceId,
-            messages: newMessages,
+            messages: payloadMessages,
           });
           activeChatId = String(created.id);
           localChatIdRef.current = activeChatId;
@@ -340,7 +340,7 @@ function ChatPage() {
 
         await api.chatStream(
           selectedModel,
-          newMessages,
+          payloadMessages,
           handleChunk,
           workspaceId,
           { signal },
@@ -384,7 +384,87 @@ function ChatPage() {
         }
       },
     });
+  }, [
+    chatId,
+    isAtBottomRef,
+    navigate,
+    refreshChats,
+    scrollToBottom,
+    selectedModel,
+    selectedWorkspaceId,
+    startStream,
+  ]);
+
+  const sendMessage = async (rawText, { clearInput = false } = {}) => {
+    const trimmed = rawText?.trim();
+    if (!trimmed || !selectedModel || loading || streaming) return;
+
+    if (workspaceLocked && !selectedWorkspaceId) {
+      return;
+    }
+
+    const userMessage = { role: 'user', content: trimmed };
+    const newMessages = [...messages, userMessage];
+    const chatTitle = title === 'Новий чат' ? buildChatTitle(userMessage.content) : title;
+
+    setMessages([...newMessages, { role: 'assistant', content: '' }]);
+    if (clearInput) {
+      setInput('');
+    }
+    setTitle(chatTitle);
+
+    await runAssistantStream(newMessages, { chatTitle });
   };
+
+  const handleRegenerate = useCallback(async () => {
+    if (!selectedModel || loading || streaming || (workspaceLocked && !selectedWorkspaceId)) {
+      return;
+    }
+    if (lastUserIndex < 0) {
+      return;
+    }
+
+    const baseMessages = messages.slice(0, lastUserIndex + 1);
+    setMessages([...baseMessages, { role: 'assistant', content: '' }]);
+    await runAssistantStream(baseMessages, { chatTitle: title });
+  }, [
+    lastUserIndex,
+    loading,
+    messages,
+    runAssistantStream,
+    selectedModel,
+    selectedWorkspaceId,
+    streaming,
+    title,
+    workspaceLocked,
+  ]);
+
+  const handleEditLastUserMessage = useCallback(async (nextText) => {
+    const trimmed = nextText?.trim();
+    if (!trimmed || !selectedModel || loading || streaming || (workspaceLocked && !selectedWorkspaceId)) {
+      return;
+    }
+    if (lastUserIndex < 0) {
+      return;
+    }
+
+    const baseMessages = [
+      ...messages.slice(0, lastUserIndex),
+      { role: 'user', content: trimmed },
+    ];
+    setMessages([...baseMessages, { role: 'assistant', content: '' }]);
+    await runAssistantStream(baseMessages, { chatTitle: title });
+  }, [
+    lastUserIndex,
+    loading,
+    messages,
+    runAssistantStream,
+    selectedModel,
+    selectedWorkspaceId,
+    streaming,
+    title,
+    workspaceLocked,
+  ]);
 
   const handleSend = async (event) => {
     event?.preventDefault?.();
@@ -472,6 +552,7 @@ function ChatPage() {
     : 'Оберіть workspace, модель та почніть діалог';
 
   const isChatDisabled = !selectedModel || (workspaceLocked && !selectedWorkspaceId) || loading || streaming;
+  const actionsDisabled = isChatDisabled;
 
   return (
     <div className="page page--chat">
@@ -542,6 +623,11 @@ function ChatPage() {
               onFeedback={handleFeedback}
               onRequestHandoff={handleRequestHandoff}
               isStreaming={streaming && index === messages.length - 1 && msg.role === 'assistant'}
+              canRegenerate={index === lastAssistantIndex}
+              canEdit={index === lastUserIndex}
+              actionsDisabled={actionsDisabled}
+              onRegenerate={handleRegenerate}
+              onEditMessage={handleEditLastUserMessage}
             />
           ))}
           {streaming && messages[messages.length - 1]?.role !== 'assistant' && (

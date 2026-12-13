@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../api/client';
@@ -460,5 +460,137 @@ describe('ChatPage RTL interactions', () => {
     expect(screen.getByRole('heading', { name: 'Актуальний чат' })).toBeInTheDocument();
     expect(screen.queryByText('Home Route')).not.toBeInTheDocument();
     expect(consoleSpy).not.toHaveBeenCalled();
+  });
+
+  it('regenerates the last assistant reply on /chat/:chatId with clean history and without creating a new chat', async () => {
+    vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({ isAdmin: true });
+    vi.spyOn(WorkspaceContextModule, 'useWorkspaces').mockReturnValue({
+      workspaces: [SAMPLE_WORKSPACE],
+    });
+    vi.spyOn(api, 'getChat').mockResolvedValue({
+      id: 120,
+      title: 'Діалог про лідерство',
+      model: 'llama3.2:latest',
+      workspace: 10,
+      messages: [
+        { role: 'user', content: 'Перше питання' },
+        {
+          role: 'assistant',
+          content: 'Перша відповідь',
+          logId: 301,
+          feedback: 'up',
+          needsHandoff: false,
+          sources: [{ document_name: 'doc1.pdf', score: 0.9, content: 'Уривок' }],
+        },
+        { role: 'user', content: 'Друге питання' },
+        {
+          role: 'assistant',
+          content: 'Стара остання відповідь',
+          logId: 302,
+          feedback: 'down',
+          needsHandoff: true,
+        },
+      ],
+    });
+    const createChatSpy = vi.spyOn(api, 'createChat').mockResolvedValue({ id: 999 });
+    const streamSpy = vi.spyOn(api, 'chatStream').mockImplementation(
+      async (_model, _messages, onChunk) => {
+        onChunk({ message: { content: 'Нова перегенерована відповідь.' } });
+        onChunk({ log_id: 303, needs_handoff: false });
+      },
+    );
+
+    renderChatAt('/chat/120');
+
+    expect(await screen.findByText('Стара остання відповідь')).toBeInTheDocument();
+
+    const regenerateButtons = screen.getAllByRole('button', { name: 'Перегенерувати відповідь' });
+    expect(regenerateButtons).toHaveLength(1);
+
+    fireEvent.click(regenerateButtons[0]);
+
+    await waitFor(() => {
+      expect(streamSpy).toHaveBeenCalledWith(
+        'llama3.2:latest',
+        [
+          { role: 'user', content: 'Перше питання' },
+          { role: 'assistant', content: 'Перша відповідь' },
+          { role: 'user', content: 'Друге питання' },
+        ],
+        expect.any(Function),
+        10,
+        expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      );
+    });
+
+    expect(createChatSpy).not.toHaveBeenCalled();
+    expect(await screen.findByText('Нова перегенерована відповідь.')).toBeInTheDocument();
+    expect(screen.queryByText('Стара остання відповідь')).not.toBeInTheDocument();
+  });
+
+  it('edits the last user message on /chat/:chatId, drops previous reply and streams a new response without creating a new chat', async () => {
+    vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({ isAdmin: true });
+    vi.spyOn(WorkspaceContextModule, 'useWorkspaces').mockReturnValue({
+      workspaces: [SAMPLE_WORKSPACE],
+    });
+    vi.spyOn(api, 'getChat').mockResolvedValue({
+      id: 121,
+      title: 'Чат для редагування',
+      model: 'llama3.2:latest',
+      workspace: 10,
+      messages: [
+        { role: 'user', content: 'Початкове питання' },
+        {
+          role: 'assistant',
+          content: 'Початкова відповідь',
+          logId: 401,
+          sources: [{ document_name: 'intro.pdf', score: 0.88, content: 'Вступ' }],
+        },
+        { role: 'user', content: 'Старий запит користувача' },
+        { role: 'assistant', content: 'Попередня відповідь асистента', logId: 402 },
+      ],
+    });
+    const createChatSpy = vi.spyOn(api, 'createChat').mockResolvedValue({ id: 999 });
+    const streamSpy = vi.spyOn(api, 'chatStream').mockImplementation(
+      async (_model, _messages, onChunk) => {
+        onChunk({ message: { content: 'Оновлена відповідь на відредагований запит.' } });
+      },
+    );
+
+    renderChatAt('/chat/121');
+
+    expect(await screen.findByText('Старий запит користувача')).toBeInTheDocument();
+
+    const editButtons = screen.getAllByRole('button', { name: 'Редагувати повідомлення' });
+    expect(editButtons).toHaveLength(1);
+
+    fireEvent.click(editButtons[0]);
+
+    const editTextarea = screen.getByLabelText('Редагувати текст повідомлення');
+    expect(editTextarea).toHaveValue('Старий запит користувача');
+    fireEvent.change(editTextarea, { target: { value: 'Оновлений запит користувача' } });
+
+    const editForm = editTextarea.closest('form');
+    fireEvent.click(within(editForm).getByRole('button', { name: 'Надіслати' }));
+
+    await waitFor(() => {
+      expect(streamSpy).toHaveBeenCalledWith(
+        'llama3.2:latest',
+        [
+          { role: 'user', content: 'Початкове питання' },
+          { role: 'assistant', content: 'Початкова відповідь' },
+          { role: 'user', content: 'Оновлений запит користувача' },
+        ],
+        expect.any(Function),
+        10,
+        expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      );
+    });
+
+    expect(createChatSpy).not.toHaveBeenCalled();
+    expect(await screen.findByText('Оновлена відповідь на відредагований запит.')).toBeInTheDocument();
+    expect(screen.getByText('Оновлений запит користувача')).toBeInTheDocument();
+    expect(screen.queryByText('Старий запит користувача')).not.toBeInTheDocument();
+    expect(screen.queryByText('Попередня відповідь асистента')).not.toBeInTheDocument();
   });
 });
