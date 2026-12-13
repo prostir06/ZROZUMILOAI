@@ -289,7 +289,7 @@
   justify-content: flex-end;
   gap: 0.35rem;
   margin-top: 0.5rem;
-  opacity: 0.72;
+  opacity: 0.88;
   transition: opacity var(--transition);
 }
 
@@ -306,9 +306,9 @@
 
 .chat-message__edit-btn {
   padding: 0.2rem 0.55rem;
-  border: 1px solid rgba(255, 255, 255, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.38);
   border-radius: var(--radius);
-  background: rgba(255, 255, 255, 0.14);
+  background: rgba(0, 0, 0, 0.34);
   color: #fff;
   font-family: var(--font);
   font-size: 0.75rem;
@@ -319,8 +319,8 @@
 }
 
 .chat-message__edit-btn:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.26);
-  border-color: rgba(255, 255, 255, 0.6);
+  background: rgba(0, 0, 0, 0.48);
+  border-color: rgba(255, 255, 255, 0.65);
 }
 
 .chat-message__edit-btn:focus-visible {
@@ -338,7 +338,8 @@
   flex-direction: column;
   gap: 0.5rem;
   margin-top: 0.25rem;
-  min-width: min(280px, 70vw);
+  width: min(320px, 100%);
+  min-width: 0;
 }
 
 .chat-message__edit-textarea {
@@ -354,6 +355,11 @@
   resize: vertical;
 }
 
+.chat-message__edit-textarea:focus {
+  background: var(--color-surface-solid);
+  border-color: #fff;
+}
+
 .chat-message__edit-textarea:focus-visible {
   outline: 2px solid #fff;
   outline-offset: 1px;
@@ -364,20 +370,44 @@
   cursor: not-allowed;
 }
 
+.chat-message__edit-error {
+  font-size: 0.75rem;
+  padding: 0.25rem 0.5rem;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.42);
+  color: #fff;
+}
+
 .chat-message__edit-actions {
   display: flex;
   justify-content: flex-end;
   gap: 0.5rem;
 }
 
+.chat-message--user .chat-message__edit-actions .btn--primary {
+  background: #ffffff;
+  color: #0f172a;
+  border: 1px solid rgba(15, 23, 42, 0.14);
+}
+
+.chat-message--user .chat-message__edit-actions .btn--primary:hover:not(:disabled) {
+  background: #f1f5f9;
+}
+
+.chat-message--user .chat-message__edit-actions .btn--primary:focus-visible,
+.chat-message--user .chat-message__edit-actions .btn--ghost:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
 .chat-message--user .chat-message__edit-actions .btn--ghost {
-  background: rgba(255, 255, 255, 0.16);
+  background: rgba(0, 0, 0, 0.34);
   color: #fff;
-  border-color: rgba(255, 255, 255, 0.35);
+  border-color: rgba(255, 255, 255, 0.38);
 }
 
 .chat-message--user .chat-message__edit-actions .btn--ghost:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.28);
+  background: rgba(0, 0, 0, 0.48);
 }
 
 .chat-message-row--user {

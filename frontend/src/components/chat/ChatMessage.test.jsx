@@ -288,4 +288,43 @@ describe('ChatMessage', () => {
       expect(onEditMessage).toHaveBeenCalledWith('Через кнопку');
     });
   });
+
+  it('keeps regenerate button on empty aborted assistant reply, guards IME composition, and closes edit when actionsDisabled turns true', async () => {
+    const onRegenerate = vi.fn();
+    const { rerender } = render(
+      <ChatMessage
+        message={{ role: 'assistant', content: '' }}
+        canRegenerate={true}
+        isStreaming={false}
+        onRegenerate={onRegenerate}
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Перегенерувати відповідь' })).toBeTruthy();
+
+    const onEditMessage = vi.fn();
+    rerender(
+      <ChatMessage
+        message={{ role: 'user', content: 'Тест IME' }}
+        canEdit={true}
+        actionsDisabled={false}
+        onEditMessage={onEditMessage}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Редагувати повідомлення' }));
+    const textarea = screen.getByRole('textbox', { name: 'Редагувати текст повідомлення' });
+    fireEvent.keyDown(textarea, { key: 'Enter', isComposing: true });
+    expect(onEditMessage).not.toHaveBeenCalled();
+
+    // Turning actionsDisabled true (e.g. regeneration started) closes inline edit automatically
+    rerender(
+      <ChatMessage
+        message={{ role: 'user', content: 'Тест IME' }}
+        canEdit={true}
+        actionsDisabled={true}
+        onEditMessage={onEditMessage}
+      />,
+    );
+    expect(screen.queryByRole('textbox', { name: 'Редагувати текст повідомлення' })).toBeNull();
+  });
 });
