@@ -1,6 +1,8 @@
 """API для документів workspace (RAG)."""
 import logging
+import time
 
+from django.conf import settings
 from rest_framework import status
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
@@ -10,9 +12,13 @@ from .document_serializers import (
     WorkspaceDocumentSerializer,
     WorkspaceDocumentUploadSerializer,
 )
-from .models import WorkspaceDocument
+from .models import Workspace, WorkspaceDocument
 from .permissions import IsAdminOrCurator, get_manageable_workspace_or_404
-from .rag.service import sanitize_filename, workspace_rag_stats
+from .rag.service import (
+    sanitize_filename,
+    search_workspace_context,
+    workspace_rag_stats,
+)
 from .rag.tasks import schedule_document_ingest
 
 logger = logging.getLogger(__name__)
@@ -239,4 +245,81 @@ class WorkspaceRagStatsView(APIView):
             'queued': queued,
             'count': len(queued),
             'stats': stats,
+        })
+
+
+class WorkspaceRagSearchView(APIView):
+    """Тестовий RAG-пошук по базі знань workspace без запуску LLM."""
+
+    permission_classes = (IsAdminOrCurator,)
+
+    def post(self, request, workspace_id):
+        workspace = get_manageable_workspace_or_404(request.user, workspace_id)
+        payload = request.data if isinstance(request.data, dict) else {}
+
+        raw_query = payload.get('query')
+        query = raw_query.strip() if isinstance(raw_query, str) else ''
+        if not query or len(query) > 1000:
+            return Response(
+                {'error': 'Введіть тестовий запит (до 1000 символів)'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        raw_top_k = payload.get('top_k')
+        if raw_top_k is None or raw_top_k == '':
+            top_k = int(settings.RAG_TOP_K)
+        elif isinstance(raw_top_k, (bool, float)):
+            return Response(
+                {'error': 'top_k має бути цілим числом від 1 до 20'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        else:
+            try:
+                top_k = int(raw_top_k)
+            except (TypeError, ValueError):
+                return Response(
+                    {'error': 'top_k має бути цілим числом від 1 до 20'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+        top_k = max(1, min(top_k, 20))
+
+        try:
+            started = time.perf_counter()
+            raw_results = search_workspace_context(
+                workspace,
+                query,
+                top_k=top_k,
+            ) or []
+            elapsed_ms = int(round((time.perf_counter() - started) * 1000))
+        except Exception as exc:
+            logger.exception(
+                'RAG playground search failed for workspace %s: %s',
+                workspace_id,
+                exc,
+            )
+            return Response(
+                {'error': 'Не вдалося виконати тестовий пошук RAG'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+        results = [
+            {
+                'document_name': (
+                    item.get('document_name') or item.get('source') or 'Джерело'
+                ),
+                'chunk_index': item.get('chunk_index'),
+                'score': round(float(item.get('score') or 0.0), 4),
+                'content': item.get('content') or '',
+            }
+            for item in raw_results
+            if isinstance(item, dict)
+        ]
+
+        return Response({
+            'query': query,
+            'top_k': top_k,
+            'search_source': workspace.search_source or Workspace.SearchSource.INTERNAL,
+            'elapsed_ms': elapsed_ms,
+            'results': results,
         })

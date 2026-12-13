@@ -12,6 +12,7 @@ from .document_views import (
     WorkspaceDocumentDeleteView,
     WorkspaceDocumentListCreateView,
     WorkspaceDocumentRetryView,
+    WorkspaceRagSearchView,
     WorkspaceRagStatsView,
 )
 from .telegram.views import TelegramBotViewSet
@@ -58,6 +59,11 @@ urlpatterns = [
         '<int:workspace_id>/rag-stats/',
         WorkspaceRagStatsView.as_view(),
         name='workspace_rag_stats',
+    ),
+    path(
+        '<int:workspace_id>/rag-search/',
+        WorkspaceRagSearchView.as_view(),
+        name='workspace_rag_search',
     ),
     path(
         '<int:workspace_id>/analytics/',
