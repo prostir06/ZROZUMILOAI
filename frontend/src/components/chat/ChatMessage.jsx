@@ -1,11 +1,12 @@
-import { useCallback } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import MarkdownMessage from './MarkdownMessage';
 import SourceCitations from './SourceCitations';
+import { copyTextToClipboard } from '../../utils/chatExport';
 
 /**
  * ChatMessage renders a single chat message (user or assistant)
  * including role indicators, avatars, markdown formatting,
- * document source citations, and feedback / human handoff controls.
+ * document source citations, quick actions, and feedback / human handoff controls.
  *
  * @param {object} props
  * @param {object} props.message - Message entity
@@ -18,13 +19,56 @@ import SourceCitations from './SourceCitations';
  * @param {(message: object, feedback: 'up'|'down') => void} [props.onFeedback]
  * @param {(message: object) => void} [props.onRequestHandoff]
  * @param {boolean} [props.isStreaming=false]
+ * @param {boolean} [props.canRegenerate=false]
+ * @param {boolean} [props.canEdit=false]
+ * @param {boolean} [props.actionsDisabled=false]
+ * @param {() => void|Promise<void>} [props.onRegenerate]
+ * @param {(nextText: string) => void|Promise<void>} [props.onEditMessage]
  */
 export default function ChatMessage({
   message,
   onFeedback,
   onRequestHandoff,
   isStreaming = false,
+  canRegenerate = false,
+  canEdit = false,
+  actionsDisabled = false,
+  onRegenerate,
+  onEditMessage,
 }) {
+  const [copied, setCopied] = useState(false);
+  const [copyError, setCopyError] = useState('');
+  const copyTimerRef = useRef(null);
+
+  const [isEditing, setIsEditing] = useState(false);
+  const [draftText, setDraftText] = useState('');
+  const editTextareaRef = useRef(null);
+  const editBtnRef = useRef(null);
+  const shouldRestoreFocusRef = useRef(false);
+
+  const content = message?.content ?? '';
+
+  useEffect(() => () => {
+    if (copyTimerRef.current) {
+      clearTimeout(copyTimerRef.current);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!canEdit && isEditing) {
+      setIsEditing(false);
+    }
+  }, [canEdit, isEditing]);
+
+  useEffect(() => {
+    if (isEditing && editTextareaRef.current) {
+      editTextareaRef.current.focus();
+    } else if (!isEditing && shouldRestoreFocusRef.current) {
+      shouldRestoreFocusRef.current = false;
+      editBtnRef.current?.focus();
+    }
+  }, [isEditing]);
+
   const handleFeedbackUp = useCallback(() => {
     try {
       Promise.resolve(onFeedback?.(message, 'up')).catch((err) => {
@@ -55,16 +99,92 @@ export default function ChatMessage({
     }
   }, [message, onRequestHandoff]);
 
+  const handleCopy = useCallback(async () => {
+    if (!content.trim()) {
+      return;
+    }
+    if (copyTimerRef.current) {
+      clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
+    }
+    setCopyError('');
+    try {
+      await copyTextToClipboard(content);
+      setCopied(true);
+      copyTimerRef.current = setTimeout(() => {
+        setCopied(false);
+        copyTimerRef.current = null;
+      }, 2000);
+    } catch (err) {
+      console.error('Error copying message:', err);
+      setCopied(false);
+      setCopyError('Не вдалося скопіювати');
+    }
+  }, [content]);
+
+  const handleRegenerate = useCallback(() => {
+    try {
+      Promise.resolve(onRegenerate?.()).catch((err) => {
+        console.error('Error in onRegenerate handler:', err);
+      });
+    } catch (err) {
+      console.error('Error in onRegenerate handler:', err);
+    }
+  }, [onRegenerate]);
+
+  const startEdit = useCallback(() => {
+    setDraftText(content);
+    setIsEditing(true);
+  }, [content]);
+
+  const cancelEdit = useCallback(() => {
+    shouldRestoreFocusRef.current = true;
+    setIsEditing(false);
+  }, []);
+
+  const submitEdit = useCallback(() => {
+    const trimmed = draftText.trim();
+    if (!trimmed || actionsDisabled) {
+      return;
+    }
+    setIsEditing(false);
+    try {
+      Promise.resolve(onEditMessage?.(trimmed)).catch((err) => {
+        console.error('Error in onEditMessage handler:', err);
+      });
+    } catch (err) {
+      console.error('Error in onEditMessage handler:', err);
+    }
+  }, [actionsDisabled, draftText, onEditMessage]);
+
+  const handleEditSubmit = useCallback((e) => {
+    e.preventDefault();
+    submitEdit();
+  }, [submitEdit]);
+
+  const handleEditKeyDown = useCallback((e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      cancelEdit();
+    } else if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      submitEdit();
+    }
+  }, [cancelEdit, submitEdit]);
+
   if (!message) {
     return null;
   }
 
   const role = message.role || 'user';
   const isAssistant = role === 'assistant';
-  const content = message.content ?? '';
-  const isPendingAssistant = isAssistant && isStreaming && !content.trim();
+  const hasContent = content.trim().length > 0;
+  const isPendingAssistant = isAssistant && isStreaming && !hasContent;
 
   if (isAssistant) {
+    const showAssistantActions = !isStreaming
+      && (hasContent || message.needsHandoff || message.logId);
+
     return (
       <div className="chat-message-row chat-message-row--assistant">
         <img
@@ -91,12 +211,33 @@ export default function ChatMessage({
               <SourceCitations sources={message.sources} />
             )}
 
-            {(message.needsHandoff || message.logId) && !isStreaming && (
+            {showAssistantActions && (
               <div className="chat-feedback">
                 {message.needsHandoff && (
                   <span className="chat-feedback__hint">
                     Низька впевненість — можна звернутися до підтримки
                   </span>
+                )}
+                {hasContent && (
+                  <button
+                    type="button"
+                    className="btn btn--ghost btn--sm"
+                    onClick={handleCopy}
+                    aria-label="Скопіювати відповідь"
+                  >
+                    {copied ? 'Скопійовано ✓' : 'Копіювати'}
+                  </button>
+                )}
+                {canRegenerate && (
+                  <button
+                    type="button"
+                    className="btn btn--ghost btn--sm"
+                    onClick={handleRegenerate}
+                    disabled={actionsDisabled}
+                    aria-label="Перегенерувати відповідь"
+                  >
+                    Перегенерувати
+                  </button>
                 )}
                 {message.logId && (
                   <>
@@ -130,6 +271,15 @@ export default function ChatMessage({
                     )}
                   </>
                 )}
+                {copyError && (
+                  <span
+                    className="chat-feedback__status"
+                    role="status"
+                    aria-live="polite"
+                  >
+                    {copyError}
+                  </span>
+                )}
               </div>
             )}
           </div>
@@ -142,9 +292,57 @@ export default function ChatMessage({
     <div className="chat-message-row chat-message-row--user">
       <div className="chat-message chat-message--user">
         <div className="chat-message__role">Ви</div>
-        <div className="chat-message__content">
-          <MarkdownMessage content={content} isStreaming={false} />
-        </div>
+        {isEditing ? (
+          <form className="chat-message__edit-form" onSubmit={handleEditSubmit}>
+            <textarea
+              ref={editTextareaRef}
+              className="chat-message__edit-textarea"
+              value={draftText}
+              onChange={(e) => setDraftText(e.target.value)}
+              onKeyDown={handleEditKeyDown}
+              maxLength={16000}
+              rows={3}
+              aria-label="Редагувати текст повідомлення"
+              disabled={actionsDisabled}
+            />
+            <div className="chat-message__edit-actions">
+              <button
+                type="submit"
+                className="btn btn--primary btn--sm"
+                disabled={actionsDisabled || !draftText.trim()}
+              >
+                Надіслати
+              </button>
+              <button
+                type="button"
+                className="btn btn--ghost btn--sm"
+                onClick={cancelEdit}
+              >
+                Скасувати
+              </button>
+            </div>
+          </form>
+        ) : (
+          <>
+            <div className="chat-message__content">
+              <MarkdownMessage content={content} isStreaming={false} />
+            </div>
+            {canEdit && (
+              <div className="chat-message__actions">
+                <button
+                  ref={editBtnRef}
+                  type="button"
+                  className="chat-message__edit-btn"
+                  onClick={startEdit}
+                  disabled={actionsDisabled}
+                  aria-label="Редагувати повідомлення"
+                >
+                  Редагувати
+                </button>
+              </div>
+            )}
+          </>
+        )}
       </div>
       <div
         className="chat-message__avatar chat-message__avatar--user"
