@@ -23,6 +23,23 @@ class OllamaHealthTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertNotIn('gemini', response.data)
         self.assertTrue(response.data['ollama']['connected'])
+        self.assertNotIn('base_url', response.data)
+        self.assertNotIn('base_url', response.data['ollama'])
+
+    @patch('ollama_proxy.views.OllamaProvider')
+    def test_health_includes_base_url_for_staff(self, mock_provider_cls):
+        mock_provider_cls.return_value.health.return_value = True
+        mock_provider_cls.return_value.base_url = 'http://ollama:11434'
+        staff = User.objects.create_user(
+            username='health_staff',
+            password='pass',
+            is_staff=True,
+        )
+        self.client.force_authenticate(staff)
+        response = self.client.get(reverse('ollama_health'))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['base_url'], 'http://ollama:11434')
+        self.assertEqual(response.data['ollama']['base_url'], 'http://ollama:11434')
 
 
 class OllamaProxyErrorLoggingTests(TestCase):

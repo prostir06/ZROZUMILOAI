@@ -2,6 +2,11 @@
 import logging
 
 from django.db import IntegrityError
+from django.utils import timezone
+from rest_framework_simplejwt.token_blacklist.models import (
+    BlacklistedToken,
+    OutstandingToken,
+)
 
 from .models import ApiKey
 
@@ -25,3 +30,20 @@ def create_api_key(user):
     """Always create a new API key for user."""
     raw_key, _ = ApiKey.create_for_user(user)
     return raw_key
+
+
+def revoke_user_refresh_tokens(user):
+    """Blacklist all non-expired refresh tokens for the user."""
+    try:
+        tokens = OutstandingToken.objects.filter(
+            user=user,
+            expires_at__gt=timezone.now(),
+        )
+        for token in tokens:
+            BlacklistedToken.objects.get_or_create(token=token)
+    except Exception as exc:
+        logger.warning(
+            'Failed to revoke refresh tokens for user %s: %s',
+            getattr(user, 'pk', None),
+            exc,
+        )

@@ -21,6 +21,7 @@ class PythonSearchTests(SimpleTestCase):
     def test_returns_scored_chunk(self, mock_chunk_model, _mock_sim):
         chunk = MagicMock()
         chunk.pk = 1
+        chunk.chunk_index = 4
         chunk.embedding = [0.5, 0.5]
         chunk.content = 'контент'
         chunk.document.original_filename = 'doc.txt'
@@ -33,6 +34,8 @@ class PythonSearchTests(SimpleTestCase):
         results = search_with_python(MagicMock(), [1.0, 0.0], top_k=1)
 
         self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]['id'], 1)
+        self.assertEqual(results[0]['chunk_index'], 4)
         self.assertEqual(results[0]['document_name'], 'doc.txt')
 
     @patch('workspaces.rag.python_search.DocumentChunk')

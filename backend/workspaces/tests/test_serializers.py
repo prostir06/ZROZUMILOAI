@@ -3,7 +3,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 
 from workspaces.models import Workspace
-from workspaces.serializers import WorkspaceSerializer
+from workspaces.serializers import WorkspaceBriefSerializer, WorkspaceSerializer
 
 User = get_user_model()
 
@@ -94,3 +94,21 @@ class WorkspaceSerializerTests(TestCase):
         self.assertTrue(serializer.is_valid(), serializer.errors)
         workspace = serializer.save()
         self.assertEqual(workspace.users.count(), 1)
+
+    def test_workspace_brief_serializer_exposes_has_system_prompt_only(self):
+        """WorkspaceBriefSerializer повертає has_system_prompt, а не сирий system_prompt."""
+        ws_with = Workspace.objects.create(
+            name='WithPrompt',
+            system_prompt='Secret instructions',
+            model_names=['llama3'],
+        )
+        ws_without = Workspace.objects.create(
+            name='WithoutPrompt',
+            system_prompt='   ',
+            model_names=['llama3'],
+        )
+        data_with = WorkspaceBriefSerializer(ws_with).data
+        data_without = WorkspaceBriefSerializer(ws_without).data
+        self.assertNotIn('system_prompt', data_with)
+        self.assertTrue(data_with['has_system_prompt'])
+        self.assertFalse(data_without['has_system_prompt'])

@@ -104,3 +104,50 @@ class WidgetTokenDeleteApiTests(APITestCase):
             status.HTTP_500_INTERNAL_SERVER_ERROR,
         )
         self.assertIn('error', response.data)
+
+
+class WidgetChatLastUsedDebounceTests(APITestCase):
+    """Тести debounce-оновлення WidgetToken.last_used_at (60s)."""
+
+    def setUp(self):
+        self.workspace = Workspace.objects.create(
+            name='Widget Debounce WS',
+            model_names=['llama3'],
+        )
+        self.raw, self.token = WidgetToken.create_for_workspace(
+            self.workspace,
+            label='debounce',
+        )
+        self.url = reverse('widget_chat')
+
+    def test_last_used_at_debounced_within_60_seconds(self):
+        from datetime import timedelta
+        from unittest.mock import patch
+
+        from django.utils import timezone
+        from rest_framework.response import Response
+
+        payload = {'messages': [{'role': 'user', 'content': 'Привіт'}]}
+        headers = {'HTTP_AUTHORIZATION': f'Widget-Token {self.raw}'}
+
+        with patch('workspaces.widget_views.run_chat', return_value=Response({'ok': True})):
+            # 1. Спочатку last_used_at=None -> оновлюється.
+            resp1 = self.client.post(self.url, payload, format='json', **headers)
+            self.assertEqual(resp1.status_code, status.HTTP_200_OK)
+            self.token.refresh_from_db()
+            first_ts = self.token.last_used_at
+            self.assertIsNotNone(first_ts)
+
+            # 2. Повторний запит одразу (< 60s) -> не перезаписує last_used_at.
+            resp2 = self.client.post(self.url, payload, format='json', **headers)
+            self.assertEqual(resp2.status_code, status.HTTP_200_OK)
+            self.token.refresh_from_db()
+            self.assertEqual(self.token.last_used_at, first_ts)
+
+            # 3. Якщо минуло >= 60s -> оновлюється знову.
+            old_ts = timezone.now() - timedelta(seconds=61)
+            WidgetToken.objects.filter(pk=self.token.pk).update(last_used_at=old_ts)
+            resp3 = self.client.post(self.url, payload, format='json', **headers)
+            self.assertEqual(resp3.status_code, status.HTTP_200_OK)
+            self.token.refresh_from_db()
+            self.assertGreater(self.token.last_used_at, old_ts)

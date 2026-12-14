@@ -27,7 +27,7 @@ export default function DocumentsRagSection({
     >
       <h4 className="section__title">Документи (RAG)</h4>
       <p className="auth-card__subtitle workspaces-section__subtitle">
-        Завантажте TXT, MD або PDF. При чаті модель отримує релевантні фрагменти з цих документів.
+        Завантажте TXT, MD, PDF, DOCX або HTML. При чаті модель отримує релевантні фрагменти з цих документів.
         Потрібна embedding-модель Ollama: <code>nomic-embed-text</code>.
       </p>
 
@@ -36,7 +36,7 @@ export default function DocumentsRagSection({
         <input
           id="workspace_document_upload"
           type="file"
-          accept=".txt,.md,.markdown,.pdf"
+          accept=".txt,.md,.markdown,.pdf,.docx,.html,.htm"
           onChange={onUpload}
           disabled={uploadingDocument}
         />

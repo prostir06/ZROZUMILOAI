@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../api/client';
+import { useOptionalHandoff } from '../../context/HandoffContext';
 import KpiCards from '../../components/analytics/KpiCards';
 import KnowledgeGapsTable from '../../components/analytics/KnowledgeGapsTable';
 import TimelineChart from '../../components/analytics/TimelineChart';
@@ -24,6 +25,7 @@ export default function AnalyticsSection({
   onUploadMaterial,
   initialAnalytics = null,
 }) {
+  const { refreshHandoffCount } = useOptionalHandoff();
   const [range, setRange] = useState('30d');
   const [analytics, setAnalytics] = useState(initialAnalytics);
   const [loading, setLoading] = useState(false);
@@ -81,6 +83,7 @@ export default function AnalyticsSection({
     setError('');
     try {
       await api.resolveKnowledgeGap(workspaceId, gap.id, nextResolved);
+      refreshHandoffCount?.();
       setAnalytics((prev) => {
         if (!prev || !prev.knowledge_gaps) return prev;
         return {

@@ -323,6 +323,7 @@ class CuratorWorkspaceSerializer(
 class WorkspaceBriefSerializer(serializers.ModelSerializer):
     """Workspace info for chat selection."""
 
+    has_system_prompt = serializers.SerializerMethodField()
     embed_greeting = serializers.SerializerMethodField()
     embed_faq_questions = serializers.SerializerMethodField()
 
@@ -331,7 +332,7 @@ class WorkspaceBriefSerializer(serializers.ModelSerializer):
         fields = (
             'id',
             'name',
-            'system_prompt',
+            'has_system_prompt',
             'temperature',
             'model_names',
             'llm_provider',
@@ -339,6 +340,9 @@ class WorkspaceBriefSerializer(serializers.ModelSerializer):
             'embed_faq_questions',
         )
         read_only_fields = fields
+
+    def get_has_system_prompt(self, obj):
+        return bool((obj.system_prompt or '').strip())
 
     def get_embed_greeting(self, obj):
         return obj.embed_greeting.strip() if isinstance(obj.embed_greeting, str) else ''

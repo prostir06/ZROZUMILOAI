@@ -172,6 +172,19 @@ textarea {
   border-color: color-mix(in srgb, var(--color-primary) 25%, transparent);
 }
 
+.btn--secondary,
+.btn-secondary {
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+  border: 1px solid color-mix(in srgb, var(--color-primary) 28%, transparent);
+}
+
+.btn--secondary:hover:not(:disabled),
+.btn-secondary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--color-primary) 18%, transparent);
+  border-color: color-mix(in srgb, var(--color-primary) 42%, transparent);
+}
+
 .btn--danger,
 .btn-danger {
   background: rgba(239, 68, 68, 0.88);

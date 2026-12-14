@@ -611,10 +611,8 @@ function ChatPage() {
       {activeWorkspace && (
         <div className="chat-workspace-meta">
           <span>Температура: {activeWorkspace.temperature ?? 0.7}</span>
-          {activeWorkspace.system_prompt && (
-            <span className="chat-workspace-meta__prompt" title={activeWorkspace.system_prompt}>
-              Промпт налаштовано
-            </span>
+          {(activeWorkspace.has_system_prompt ?? Boolean(activeWorkspace.system_prompt)) && (
+            <span className="chat-workspace-meta__prompt">Промпт налаштовано</span>
           )}
         </div>
       )}

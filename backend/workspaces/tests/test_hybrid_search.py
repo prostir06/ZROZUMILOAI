@@ -183,8 +183,20 @@ class HybridSearchWorkspaceDocumentsTests(TestCase):
     ):
         mock_embed.return_value = [0.1, 0.2]
         mock_python.return_value = [
-            {'content': 'Chunk A', 'document_name': 'a.pdf', 'score': 0.8},
-            {'content': 'Chunk B', 'document_name': 'b.pdf', 'score': 0.7},
+            {
+                'content': 'Chunk A',
+                'document_name': 'a.pdf',
+                'score': 0.8,
+                'id': 1,
+                'chunk_index': 0,
+            },
+            {
+                'content': 'Chunk B',
+                'document_name': 'b.pdf',
+                'score': 0.7,
+                'id': 2,
+                'chunk_index': 0,
+            },
         ]
         mock_fulltext.return_value = [
             {

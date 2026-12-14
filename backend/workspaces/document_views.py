@@ -4,6 +4,7 @@ import math
 import time
 
 from django.conf import settings
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
@@ -167,21 +168,30 @@ class WorkspaceDocumentRetryView(APIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
-        if document.status == WorkspaceDocument.Status.PROCESSING:
-            return Response(
-                {'error': 'Документ вже обробляється'},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
         try:
-            document.status = WorkspaceDocument.Status.PROCESSING
-            document.error_message = ''
-            document.save(update_fields=['status', 'error_message', 'updated_at'])
+            updated = (
+                WorkspaceDocument.objects.filter(
+                    pk=document.pk,
+                    workspace_id=workspace.id,
+                )
+                .exclude(status=WorkspaceDocument.Status.PROCESSING)
+                .update(
+                    status=WorkspaceDocument.Status.PROCESSING,
+                    error_message='',
+                    updated_at=timezone.now(),
+                )
+            )
         except Exception as exc:
             logger.exception('Retry status update failed for %s: %s', document_id, exc)
             return Response(
                 {'error': 'Не вдалося оновити статус документа'},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+        if updated == 0:
+            return Response(
+                {'error': 'Документ вже обробляється'},
+                status=status.HTTP_400_BAD_REQUEST,
             )
 
         _queue_document_ingest(document)
@@ -218,15 +228,18 @@ class WorkspaceRagStatsView(APIView):
         queued = []
         for document_id in failed_ids:
             try:
-                document = workspace.documents.get(pk=document_id)
-                # Не чіпати вже PROCESSING (паралельний retry).
-                if document.status != WorkspaceDocument.Status.FAILED:
-                    continue
-                document.status = WorkspaceDocument.Status.PROCESSING
-                document.error_message = ''
-                document.save(
-                    update_fields=['status', 'error_message', 'updated_at'],
+                # Атомарний claim: не чіпати вже PROCESSING (паралельний retry).
+                updated = workspace.documents.filter(
+                    pk=document_id,
+                    status=WorkspaceDocument.Status.FAILED,
+                ).update(
+                    status=WorkspaceDocument.Status.PROCESSING,
+                    error_message='',
+                    updated_at=timezone.now(),
                 )
+                if updated == 0:
+                    continue
+                document = workspace.documents.get(pk=document_id)
                 if _queue_document_ingest(document):
                     queued.append(document.pk)
             except Exception as exc:

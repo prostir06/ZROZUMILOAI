@@ -4,9 +4,18 @@ Reciprocal Rank Fusion для hybrid RAG.
 RRF об'єднує ранги з різних джерел (cosine vs Meili), не змішуючи сирі scores.
 Оригінальний score зберігається окремо для порогів handoff / RAG_MIN_SCORE.
 """
+import hashlib
 
 # Стандартна константа RRF з літератури (Cormack et al.).
 RRF_K = 60
+
+
+def _chunk_dedup_key(item):
+    """Стабільний ключ дедуплікації за ID чанка або SHA-256 контенту."""
+    if item.get('id') is not None:
+        return ('id', item['id'])
+    digest = hashlib.sha256((item.get('content') or '').encode('utf-8')).hexdigest()
+    return ('hash', item.get('document_name', ''), digest)
 
 
 def reciprocal_rank_fusion(result_lists, top_k, k=RRF_K):
@@ -45,10 +54,7 @@ def reciprocal_rank_fusion(result_lists, top_k, k=RRF_K):
         for rank, item in enumerate(results, start=1):
             if not isinstance(item, dict):
                 continue
-            key = (
-                item.get('document_name', ''),
-                (item.get('content') or '')[:120],
-            )
+            key = _chunk_dedup_key(item)
             rrf_scores[key] = rrf_scores.get(key, 0.0) + 1.0 / (k + rank)
             try:
                 original = float(item.get('score') or 0)

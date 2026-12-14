@@ -150,7 +150,7 @@ def prepare_chat_messages(messages, workspace, rag_query=None, meilisearch_cours
             system_parts.append(rag_context)
 
     if not system_parts:
-        return list(messages), sources
+        return [m for m in messages if m.get('role') != 'system'], sources
 
     prompt = '\n\n'.join(system_parts)
     prepared = []

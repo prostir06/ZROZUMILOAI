@@ -4,7 +4,7 @@ from django.contrib.auth.password_validation import validate_password
 from django.db import transaction
 from rest_framework import serializers
 
-from .services import create_api_key
+from .services import create_api_key, revoke_user_refresh_tokens
 
 User = get_user_model()
 
@@ -37,6 +37,8 @@ class UserSerializer(serializers.ModelSerializer):
             return None
 
     def get_is_curator(self, obj):
+        if hasattr(obj, 'is_curator_annotated'):
+            return bool(obj.is_curator_annotated)
         return obj.curated_workspaces.exists()
 
 
@@ -148,6 +150,8 @@ class AdminUpdateUserSerializer(serializers.ModelSerializer):
         if password:
             instance.set_password(password)
         instance.save()
+        if password:
+            revoke_user_refresh_tokens(instance)
         return instance
 
 
@@ -176,4 +180,5 @@ class ChangePasswordSerializer(serializers.Serializer):
         user = self.context['request'].user
         user.set_password(self.validated_data['new_password'])
         user.save()
+        revoke_user_refresh_tokens(user)
         return user

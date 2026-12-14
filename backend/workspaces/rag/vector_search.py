@@ -46,6 +46,8 @@ def search_with_pgvector(workspace, query_vector, top_k):
             distance = float(chunk.distance)
             score = max(0.0, 1.0 - distance)
             results.append({
+                'id': chunk.pk,
+                'chunk_index': chunk.chunk_index,
                 'content': chunk.content,
                 'score': score,
                 'document_name': chunk.document.original_filename,

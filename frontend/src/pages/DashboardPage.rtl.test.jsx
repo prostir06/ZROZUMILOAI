@@ -51,6 +51,12 @@ describe('DashboardPage observability cards', () => {
       expect(screen.getByTestId('dashboard-card-celery')).toBeInTheDocument();
     });
 
+    expect(api.getWorkspaceChatLogs).toHaveBeenCalledWith({
+      needsHandoff: true,
+      isResolved: false,
+      limit: 1,
+    });
+
     const celeryCard = screen.getByTestId('dashboard-card-celery');
     expect(celeryCard).toHaveTextContent('Активний');
     expect(celeryCard).toHaveTextContent('Воркерів: 2');

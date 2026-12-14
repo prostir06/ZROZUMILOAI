@@ -55,6 +55,16 @@ class ReciprocalRankFusionTests(SimpleTestCase):
     def test_empty_lists(self):
         self.assertEqual(reciprocal_rank_fusion([[], None], top_k=3), [])
 
+    def test_long_shared_prefix_does_not_collide(self):
+        """Чанки з однаковим довгим заголовком (>120 символів) не зливаються."""
+        prefix = 'Заголовок розділу документації ' * 5  # > 120 chars
+        chunks = [
+            {'document_name': 'Doc', 'content': prefix + 'перший фрагмент', 'score': 0.9},
+            {'document_name': 'Doc', 'content': prefix + 'другий фрагмент', 'score': 0.8},
+        ]
+        merged = reciprocal_rank_fusion([chunks], top_k=5)
+        self.assertEqual(len(merged), 2)
+
 
 class SourcesFromChunksTests(SimpleTestCase):
     def test_dedupes_and_truncates(self):
@@ -74,6 +84,15 @@ class SourcesFromChunksTests(SimpleTestCase):
             {'document_name': 'X', 'content': 'c', 'score': 'bad'},
         ])
         self.assertEqual(sources[0]['score'], 0.0)
+
+    def test_long_shared_prefix_does_not_collide(self):
+        """Джерела з однаковим початком (>80 символів) і різним текстом не зливаються."""
+        prefix = 'Довгий заголовок розділу ' * 5  # > 80 chars
+        sources = sources_from_chunks([
+            {'document_name': 'Doc', 'content': prefix + 'варіант А', 'score': 0.8},
+            {'document_name': 'Doc', 'content': prefix + 'варіант Б', 'score': 0.7},
+        ])
+        self.assertEqual(len(sources), 2)
 
 
 class FormatRagContextTests(SimpleTestCase):

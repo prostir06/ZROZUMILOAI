@@ -27,16 +27,29 @@ class OllamaProviderTests(SimpleTestCase):
 
     @patch('llm.ollama_provider.OllamaService')
     def test_chat_maps_request_exception(self, mock_service_cls):
-        """Мережева помилка Ollama стає LLMProviderError."""
+        """Мережева помилка Ollama стає LLMProviderError без витоку деталей хоста."""
         service = mock_service_cls.return_value
-        service.chat.side_effect = requests.RequestException('Ollama: timeout')
+        service.chat.side_effect = requests.RequestException('http://internal:11434 failed')
 
         provider = OllamaProvider()
 
         with self.assertRaises(LLMProviderError) as ctx:
             provider.chat('llama3', [{'role': 'user', 'content': 'Hi'}], stream=False)
 
-        self.assertIn('timeout', str(ctx.exception))
+        self.assertEqual(str(ctx.exception), 'Помилка з’єднання з LLM-сервером')
+
+    @patch('llm.ollama_provider.OllamaService')
+    def test_chat_maps_timeout_exception(self, mock_service_cls):
+        """Timeout Ollama стає LLMProviderError з повідомленням про таймаут."""
+        service = mock_service_cls.return_value
+        service.chat.side_effect = requests.Timeout('http://internal:11434 timed out')
+
+        provider = OllamaProvider()
+
+        with self.assertRaises(LLMProviderError) as ctx:
+            provider.chat('llama3', [{'role': 'user', 'content': 'Hi'}], stream=False)
+
+        self.assertEqual(str(ctx.exception), 'Час очікування відповіді LLM вичерпано')
 
     @patch('llm.ollama_provider.OllamaService')
     def test_chat_stream_returns_raw_response(self, mock_service_cls):

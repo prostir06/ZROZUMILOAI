@@ -115,16 +115,21 @@ class WidgetChatView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        # Оновлення last_used не повинно валити чат при збої БД.
-        try:
-            widget_token.last_used_at = timezone.now()
-            widget_token.save(update_fields=['last_used_at'])
-        except DatabaseError as exc:
-            logger.warning(
-                'Failed to update last_used_at for token %s: %s',
-                getattr(widget_token, 'pk', '?'),
-                exc,
-            )
+        now = timezone.now()
+        if (
+            widget_token.last_used_at is None
+            or (now - widget_token.last_used_at).total_seconds() >= 60
+        ):
+            # Оновлення last_used не повинно валити чат при збої БД.
+            try:
+                widget_token.last_used_at = now
+                widget_token.save(update_fields=['last_used_at'])
+            except DatabaseError as exc:
+                logger.warning(
+                    'Failed to update last_used_at for token %s: %s',
+                    getattr(widget_token, 'pk', '?'),
+                    exc,
+                )
 
         # Token/workspace course scope має пріоритет над клієнтським override.
         locked_course = (

@@ -3,6 +3,7 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../../api/client';
+import * as HandoffContextModule from '../../context/HandoffContext';
 import AnalyticsSection from './AnalyticsSection';
 
 function buildAnalytics(overrides = {}) {
@@ -83,6 +84,11 @@ describe('AnalyticsSection RTL interactions', () => {
   });
 
   it('resolves a knowledge gap and updates row status and button in DOM', async () => {
+    const refreshHandoffCount = vi.fn();
+    vi.spyOn(HandoffContextModule, 'useOptionalHandoff').mockReturnValue({
+      unresolvedCount: 1,
+      refreshHandoffCount,
+    });
     vi.spyOn(api, 'getWorkspaceAnalytics').mockResolvedValue(buildAnalytics());
     const resolveSpy = vi.spyOn(api, 'resolveKnowledgeGap').mockResolvedValue({
       id: 101,
@@ -96,6 +102,7 @@ describe('AnalyticsSection RTL interactions', () => {
 
     await waitFor(() => {
       expect(resolveSpy).toHaveBeenCalledWith(42, 101, true);
+      expect(refreshHandoffCount).toHaveBeenCalledTimes(1);
       expect(screen.getByRole('button', { name: '↩ Відкрити' })).toBeInTheDocument();
     });
 

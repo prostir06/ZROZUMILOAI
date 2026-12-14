@@ -227,3 +227,99 @@ class UserDetailGuardTests(APITestCase):
             format='json',
         )
         self.assertEqual(refresh_resp.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_user_list_is_curator_no_n_plus_1(self):
+        """Список користувачів використовує анотацію is_curator без N+1 запитів."""
+        from workspaces.models import Workspace
+
+        curator = User.objects.create_user(
+            username='curator_u',
+            email='c@test.com',
+            password=STRONG_PASSWORD,
+        )
+        regular = User.objects.create_user(
+            username='regular_u',
+            email='r@test.com',
+            password=STRONG_PASSWORD,
+        )
+        ws = Workspace.objects.create(name='Curated WS', model_names=['llama3'])
+        ws.curators.add(curator)
+
+        with self.assertNumQueries(1):
+            resp = self.client.get(reverse('user_list_create'))
+
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        by_name = {u['username']: u for u in resp.data}
+        self.assertTrue(by_name[curator.username]['is_curator'])
+        self.assertFalse(by_name[regular.username]['is_curator'])
+
+    def test_change_password_revokes_refresh_tokens(self):
+        """Зміна пароля відкликає активні refresh-токени користувача."""
+        self.client.force_authenticate(user=None)
+        login_resp = self.client.post(
+            reverse('login'),
+            {'username': 'admin_guard', 'password': STRONG_PASSWORD},
+            format='json',
+        )
+        self.assertEqual(login_resp.status_code, status.HTTP_200_OK)
+        refresh = login_resp.data['refresh']
+        access = login_resp.data['access']
+
+        self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {access}')
+        new_pass = 'NewStrongPass1!'
+        cp_resp = self.client.post(
+            reverse('change_password'),
+            {
+                'current_password': STRONG_PASSWORD,
+                'new_password': new_pass,
+                'new_password_confirm': new_pass,
+            },
+            format='json',
+        )
+        self.assertEqual(cp_resp.status_code, status.HTTP_200_OK)
+
+        refresh_resp = self.client.post(
+            reverse('token_refresh'),
+            {'refresh': refresh},
+            format='json',
+        )
+        self.assertEqual(refresh_resp.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_logout_rejects_other_users_refresh_token(self):
+        """Logout не може додати в чорний список чужий refresh-токен."""
+        other = User.objects.create_user(
+            username='other_logout',
+            password=STRONG_PASSWORD,
+        )
+        self.client.force_authenticate(user=None)
+        login_resp = self.client.post(
+            reverse('login'),
+            {'username': 'admin_guard', 'password': STRONG_PASSWORD},
+            format='json',
+        )
+        self.assertEqual(login_resp.status_code, status.HTTP_200_OK)
+        admin_refresh = login_resp.data['refresh']
+
+        self.client.force_authenticate(user=other)
+        logout_resp = self.client.post(
+            reverse('logout'),
+            {'refresh': admin_refresh},
+            format='json',
+        )
+        self.assertEqual(logout_resp.status_code, status.HTTP_200_OK)
+
+        self.client.force_authenticate(user=None)
+        refresh_resp = self.client.post(
+            reverse('token_refresh'),
+            {'refresh': admin_refresh},
+            format='json',
+        )
+        self.assertEqual(refresh_resp.status_code, status.HTTP_200_OK)
+
+    def test_token_refresh_view_has_auth_refresh_throttle_scope(self):
+        """ThrottledTokenRefreshView має throttle_scope='auth_refresh'."""
+        from accounts.throttling import ClientIPScopedRateThrottle
+        from accounts.views import ThrottledTokenRefreshView
+
+        self.assertEqual(ThrottledTokenRefreshView.throttle_scope, 'auth_refresh')
+        self.assertIn(ClientIPScopedRateThrottle, ThrottledTokenRefreshView.throttle_classes)

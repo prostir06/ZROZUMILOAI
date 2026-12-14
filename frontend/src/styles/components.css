@@ -230,15 +230,15 @@
 }
 
 .alert--error {
-  background: rgba(254, 226, 226, 0.75);
-  border: 1px solid rgba(239, 68, 68, 0.25);
-  color: #b91c1c;
+  background: color-mix(in srgb, var(--color-danger) 14%, var(--color-surface-solid));
+  border: 1px solid color-mix(in srgb, var(--color-danger) 32%, transparent);
+  color: var(--color-danger);
 }
 
 .alert--success {
-  background: rgba(220, 252, 231, 0.75);
-  border: 1px solid rgba(22, 163, 74, 0.25);
-  color: #15803d;
+  background: color-mix(in srgb, var(--color-success) 14%, var(--color-surface-solid));
+  border: 1px solid color-mix(in srgb, var(--color-success) 32%, transparent);
+  color: var(--color-success);
 }
 
 .api-key-alert {
@@ -285,7 +285,7 @@
 
 .tag {
   padding: 0.375rem 0.75rem;
-  background: rgba(255, 255, 255, 0.5);
+  background: var(--color-surface);
   border: 1px solid var(--color-border-subtle);
   border-radius: 999px;
   color: var(--color-text);
@@ -299,7 +299,7 @@
 .tag:hover:not(:disabled) {
   border-color: color-mix(in srgb, var(--color-primary) 35%, transparent);
   color: var(--color-primary);
-  background: rgba(255, 255, 255, 0.8);
+  background: var(--color-surface-hover);
 }
 
 .tag--required {
@@ -350,7 +350,7 @@
   margin: 0;
   font-size: 0.75rem;
   color: var(--color-text-muted);
-  background: rgba(255, 255, 255, 0.4);
+  background: var(--input-bg);
 }
 
 /* Loaders & Spinners */

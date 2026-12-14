@@ -277,8 +277,16 @@ function UsersPage() {
                     <td>{u.email}</td>
                     <td>{[u.first_name, u.last_name].filter(Boolean).join(' ') || '—'}</td>
                     <td>
-                      <span className={`badge ${u.is_staff ? 'badge--admin' : ''}`}>
-                        {u.is_staff ? 'Адмін' : 'Користувач'}
+                      <span
+                        className={`badge ${
+                          u.is_staff
+                            ? 'badge--admin'
+                            : u.is_curator
+                              ? 'badge--curator'
+                              : ''
+                        }`}
+                      >
+                        {u.is_staff ? 'Адмін' : u.is_curator ? 'Куратор' : 'Користувач'}
                       </span>
                     </td>
                     <td>

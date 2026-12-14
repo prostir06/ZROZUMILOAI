@@ -28,6 +28,9 @@ class Chat(models.Model):
         ordering = ('-updated_at',)
         verbose_name = 'Чат'
         verbose_name_plural = 'Чати'
+        indexes = [
+            models.Index(fields=['user', '-updated_at']),
+        ]
 
     def __str__(self):
         return f'{self.title} ({self.user.username})'
@@ -82,9 +85,11 @@ class WorkspaceChatLog(models.Model):
         verbose_name = 'Workspace chat log'
         verbose_name_plural = 'Workspace chat logs'
         indexes = [
+            models.Index(fields=['-created_at']),
             models.Index(fields=['workspace', 'created_at']),
             models.Index(fields=['workspace', 'needs_handoff']),
             models.Index(fields=['workspace', 'is_resolved']),
+            models.Index(fields=['workspace', 'needs_handoff', 'is_resolved']),
             models.Index(fields=['workspace', 'channel']),
         ]
 

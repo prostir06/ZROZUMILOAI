@@ -1,4 +1,6 @@
 """Форматування RAG-контексту та sources для API."""
+import hashlib
+
 from django.conf import settings
 
 from .text_utils import strip_html, truncate_text
@@ -54,7 +56,8 @@ def sources_from_chunks(chunks):
     seen = set()
     for chunk in chunks or []:
         name = chunk.get('document_name') or 'Документ'
-        key = (name, (chunk.get('content') or '')[:80])
+        content_hash = hashlib.sha256((chunk.get('content') or '').encode('utf-8')).hexdigest()
+        key = (name, content_hash)
         if key in seen:
             continue
         seen.add(key)

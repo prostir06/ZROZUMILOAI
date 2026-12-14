@@ -1,4 +1,6 @@
 """Адаптер Ollama до спільного інтерфейсу LLM."""
+import logging
+
 import requests
 from rest_framework.exceptions import ValidationError
 
@@ -6,6 +8,8 @@ from config.http_utils import validation_error_message
 from ollama_proxy.services import OllamaService
 
 from .base import BaseLLMProvider, LLMProviderError
+
+logger = logging.getLogger(__name__)
 
 
 class OllamaProvider(BaseLLMProvider):
@@ -45,7 +49,12 @@ class OllamaProvider(BaseLLMProvider):
         except ValidationError as exc:
             raise LLMProviderError(validation_error_message(exc)) from exc
         except requests.RequestException as exc:
-            raise LLMProviderError(str(exc)) from exc
+            logger.warning('Ollama request failed: %s', exc)
+            raise LLMProviderError(
+                'Час очікування відповіді LLM вичерпано'
+                if isinstance(exc, requests.Timeout)
+                else 'Помилка з’єднання з LLM-сервером'
+            ) from exc
 
         if stream:
             return response
@@ -53,7 +62,12 @@ class OllamaProvider(BaseLLMProvider):
         try:
             return self._service.parse_json(response)
         except requests.RequestException as exc:
-            raise LLMProviderError(str(exc)) from exc
+            logger.warning('Ollama request failed: %s', exc)
+            raise LLMProviderError(
+                'Час очікування відповіді LLM вичерпано'
+                if isinstance(exc, requests.Timeout)
+                else 'Помилка з’єднання з LLM-сервером'
+            ) from exc
 
     def health(self):
         return self._service.health()

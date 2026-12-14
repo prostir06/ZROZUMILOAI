@@ -161,6 +161,23 @@
   background: rgba(0, 0, 0, 0.02);
 }
 
+/* User bubble overrides so markdown elements stay crisp on primary gradient */
+.chat-message--user .markdown-body h1,
+.chat-message--user .markdown-body h2,
+.chat-message--user .markdown-body h3,
+.chat-message--user .markdown-body h4,
+.chat-message--user .markdown-body h5,
+.chat-message--user .markdown-body h6,
+.chat-message--user .markdown-body a {
+  color: inherit;
+}
+
+.chat-message--user .markdown-body blockquote {
+  border-left-color: rgba(255, 255, 255, 0.55);
+  background: rgba(255, 255, 255, 0.14);
+  color: inherit;
+}
+
 /* Streaming state */
 .markdown-body--streaming {
   opacity: 0.96;

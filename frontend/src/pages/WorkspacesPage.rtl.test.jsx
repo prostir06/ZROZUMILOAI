@@ -143,6 +143,10 @@ describe('WorkspacesPage RTL interactions', () => {
     expect(screen.queryByText('Куратори (викладачі)')).not.toBeInTheDocument();
     expect(screen.queryByText('Телеграм-боти')).not.toBeInTheDocument();
     expect(screen.getByText('Документи (RAG)')).toBeInTheDocument();
+    expect(screen.getByLabelText('Завантажити файл')).toHaveAttribute(
+      'accept',
+      '.txt,.md,.markdown,.pdf,.docx,.html,.htm',
+    );
     expect(await screen.findByText('Аналітика та прогалини знань')).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('Системний промпт'), { target: { value: 'Оновлений промпт' } });

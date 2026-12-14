@@ -69,7 +69,7 @@ function DashboardPage() {
             return { models: [] };
           }),
           fetchJsonSafe('/api/health/'),
-          api.getWorkspaceChatLogs({ needsHandoff: true, limit: 1 })
+          api.getWorkspaceChatLogs({ needsHandoff: true, isResolved: false, limit: 1 })
             .catch((err) => {
               console.error('Failed to load handoff count for dashboard:', err);
               return { count: null };

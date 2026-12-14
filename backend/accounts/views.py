@@ -3,15 +3,17 @@ import logging
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.db.models import Exists, OuterRef
 from rest_framework import generics, permissions, status
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
-from rest_framework_simplejwt.views import TokenObtainPairView
+from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
 from config.pagination import OptionalLimitOffsetPagination
+from workspaces.models import Workspace
 
 from .serializers import (
     AdminCreateUserSerializer,
@@ -85,7 +87,16 @@ class ChangePasswordView(APIView):
 class UserListCreateView(generics.ListCreateAPIView):
     """List users or create new user (admin only)."""
 
-    queryset = User.objects.select_related('api_key').all().order_by('username')
+    queryset = (
+        User.objects.select_related('api_key')
+        .annotate(
+            is_curator_annotated=Exists(
+                Workspace.curators.through.objects.filter(user_id=OuterRef('pk')),
+            ),
+        )
+        .all()
+        .order_by('username')
+    )
     permission_classes = (permissions.IsAdminUser,)
     pagination_class = OptionalLimitOffsetPagination
 
@@ -106,7 +117,15 @@ class UserListCreateView(generics.ListCreateAPIView):
 class UserDetailView(generics.RetrieveUpdateDestroyAPIView):
     """Get, update or delete user (admin only)."""
 
-    queryset = User.objects.select_related('api_key').all()
+    queryset = (
+        User.objects.select_related('api_key')
+        .annotate(
+            is_curator_annotated=Exists(
+                Workspace.curators.through.objects.filter(user_id=OuterRef('pk')),
+            ),
+        )
+        .all()
+    )
     permission_classes = (permissions.IsAdminUser,)
     lookup_url_kwarg = 'user_id'
 
@@ -157,7 +176,15 @@ class CustomTokenObtainPairView(TokenObtainPairView):
         if response.status_code == 200:
             logger.info('Login success: user=%s', username or '?')
             try:
-                user = User.objects.select_related('api_key').get(username=username)
+                user = (
+                    User.objects.select_related('api_key')
+                    .annotate(
+                        is_curator_annotated=Exists(
+                            Workspace.curators.through.objects.filter(user_id=OuterRef('pk')),
+                        ),
+                    )
+                    .get(username=username)
+                )
                 response.data['user'] = UserSerializer(user).data
             except User.DoesNotExist as exc:
                 logger.warning('User logged in but User object lookup failed for %s: %s', username, exc)
@@ -175,7 +202,23 @@ class LogoutView(APIView):
         refresh = request.data.get('refresh')
         if refresh:
             try:
-                RefreshToken(refresh).blacklist()
+                token = RefreshToken(refresh)
+                token_user_id = token.get('user_id')
+                if token_user_id is not None and str(token_user_id) == str(request.user.id):
+                    token.blacklist()
+                else:
+                    logger.warning(
+                        'Logout token user mismatch: token_user=%s request_user=%s',
+                        token_user_id,
+                        request.user.id,
+                    )
             except TokenError as exc:
                 logger.debug('Logout token blacklist skipped: %s', exc)
         return Response({'detail': 'Вихід виконано'})
+
+
+class ThrottledTokenRefreshView(TokenRefreshView):
+    """JWT token refresh with IP-scoped rate limiting."""
+
+    throttle_classes = (ClientIPScopedRateThrottle,)
+    throttle_scope = 'auth_refresh'

@@ -36,14 +36,15 @@ class OllamaHealthView(APIView):
     def get(self, request):
         ollama = OllamaProvider()
         ollama_ok = ollama.health()
-        return Response({
+        ollama_data = {'connected': ollama_ok}
+        data = {
             'connected': ollama_ok,
-            'base_url': ollama.base_url,
-            'ollama': {
-                'connected': ollama_ok,
-                'base_url': ollama.base_url,
-            },
-        })
+            'ollama': ollama_data,
+        }
+        if request.user.is_staff:
+            data['base_url'] = ollama.base_url
+            ollama_data['base_url'] = ollama.base_url
+        return Response(data)
 
 
 class ModelListView(APIView):

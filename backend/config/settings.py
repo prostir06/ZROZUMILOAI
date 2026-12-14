@@ -1,6 +1,7 @@
 """Django settings for ZROZUMILOAI personal assistant panel."""
 import logging
 import os
+import sys
 from datetime import timedelta
 from pathlib import Path
 
@@ -165,10 +166,14 @@ REST_FRAMEWORK = {
     'DEFAULT_THROTTLE_RATES': {
         'auth_login': os.getenv('AUTH_LOGIN_RATE', '10/minute'),
         'auth_register': os.getenv('AUTH_REGISTER_RATE', '5/minute'),
+        'auth_refresh': os.getenv('AUTH_REFRESH_RATE', '30/minute'),
         'widget_chat': os.getenv('WIDGET_CHAT_RATE', '60/minute'),
         'user_chat': os.getenv('USER_CHAT_RATE', '60/minute'),
     },
 }
+
+if sys.argv[1:2] == ['test']:
+    PASSWORD_HASHERS = ['django.contrib.auth.hashers.MD5PasswordHasher']
 
 SIMPLE_JWT = {
     'ACCESS_TOKEN_LIFETIME': timedelta(

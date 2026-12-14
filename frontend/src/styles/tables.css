@@ -47,7 +47,7 @@
 }
 
 .table th {
-  background: rgba(255, 255, 255, 0.35);
+  background: var(--color-surface);
   font-weight: 600;
   color: var(--color-text-muted);
   font-size: 0.8125rem;
@@ -56,7 +56,7 @@
 }
 
 .table tbody tr:hover {
-  background: rgba(255, 255, 255, 0.45);
+  background: var(--color-surface-hover);
 }
 
 .table tbody tr:last-child td {
@@ -119,12 +119,18 @@
   border-radius: 999px;
   font-size: 0.75rem;
   font-weight: 600;
-  background: rgba(255, 255, 255, 0.6);
+  background: var(--color-surface);
   color: var(--color-text-muted);
   border: 1px solid var(--color-border-subtle);
 }
 
 .badge--admin {
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+  border-color: color-mix(in srgb, var(--color-primary) 20%, transparent);
+}
+
+.badge--curator {
   background: var(--color-primary-soft);
   color: var(--color-primary);
   border-color: color-mix(in srgb, var(--color-primary) 20%, transparent);

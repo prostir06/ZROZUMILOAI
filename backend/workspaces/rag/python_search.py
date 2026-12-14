@@ -38,6 +38,8 @@ def search_with_python(workspace, query_vector, top_k):
 
             if score > 0:
                 scored.append({
+                    'id': chunk.pk,
+                    'chunk_index': chunk.chunk_index,
                     'content': chunk.content,
                     'score': score,
                     'document_name': chunk.document.original_filename,
