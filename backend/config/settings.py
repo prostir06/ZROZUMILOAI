@@ -174,6 +174,7 @@ REST_FRAMEWORK = {
 
 if sys.argv[1:2] == ['test']:
     PASSWORD_HASHERS = ['django.contrib.auth.hashers.MD5PasswordHasher']
+    DATABASES['default']['CONN_MAX_AGE'] = 0
 
 SIMPLE_JWT = {
     'ACCESS_TOKEN_LIFETIME': timedelta(
