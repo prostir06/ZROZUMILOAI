@@ -503,9 +503,12 @@ class RunChatTests(TestCase):
         self.assertEqual(stream_res['X-Accel-Buffering'], 'no')
         mock_release.assert_not_called()
 
-        stream_res.close()
-        mock_release.assert_called_once_with('slot-early-close')
+        # Django's HttpResponseBase.close() fires request_finished, which would close
+        # TestCase's shared Postgres connection when called outside Django's test client.
+        with patch('django.http.response.signals.request_finished.send'):
+            stream_res.close()
+            mock_release.assert_called_once_with('slot-early-close')
 
-        # Повторний close() ідемпотентний
-        stream_res.close()
-        mock_release.assert_called_once_with('slot-early-close')
+            # Повторний close() ідемпотентний
+            stream_res.close()
+            mock_release.assert_called_once_with('slot-early-close')
