@@ -1,3 +1,4 @@
+import RagGoldenSet from './RagGoldenSet';
 import RagPlayground from './RagPlayground';
 
 /**
@@ -119,7 +120,12 @@ export default function DocumentsRagSection({
         <p className="empty-state">Ще немає документів для RAG.</p>
       )}
 
-      {workspaceId && <RagPlayground workspaceId={workspaceId} />}
+      {workspaceId && (
+        <>
+          <RagPlayground workspaceId={workspaceId} />
+          <RagGoldenSet workspaceId={workspaceId} documents={documents} />
+        </>
+      )}
     </div>
   );
 }

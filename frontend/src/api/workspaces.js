@@ -166,6 +166,51 @@ export const workspaceApiMethods = {
     return response.json();
   },
 
+  async getWorkspaceGoldenCases(workspaceId) {
+    const response = await this.request(`/workspaces/${workspaceId}/rag-golden/`);
+    if (!response.ok) {
+      const error = await safeJson(response, {});
+      throw new Error(error.error || error.detail || 'Не вдалося отримати Golden QA Set');
+    }
+    return response.json();
+  },
+
+  async createWorkspaceGoldenCase(workspaceId, data) {
+    const response = await this.request(`/workspaces/${workspaceId}/rag-golden/`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+    if (!response.ok) {
+      const error = await safeJson(response, {});
+      throw new Error(extractWorkspaceError(error, 'Не вдалося додати еталонне питання'));
+    }
+    return response.json();
+  },
+
+  async deleteWorkspaceGoldenCase(workspaceId, caseId) {
+    const response = await this.request(
+      `/workspaces/${workspaceId}/rag-golden/${caseId}/`,
+      { method: 'DELETE' },
+    );
+    if (!response.ok) {
+      const error = await safeJson(response, {});
+      throw new Error(error.error || error.detail || 'Не вдалося видалити еталон');
+    }
+    return true;
+  },
+
+  async runWorkspaceGoldenEval(workspaceId, { topK = 5 } = {}) {
+    const response = await this.request(`/workspaces/${workspaceId}/rag-golden/run/`, {
+      method: 'POST',
+      body: JSON.stringify({ top_k: topK }),
+    });
+    if (!response.ok) {
+      const error = await safeJson(response, {});
+      throw new Error(error.error || error.detail || 'Не вдалося виконати перевірку Golden QA');
+    }
+    return response.json();
+  },
+
   async getWorkspaceAnalytics(workspaceId, { range = '30d' } = {}) {
     const response = await this.request(
       `/workspaces/${workspaceId}/analytics/?range=${encodeURIComponent(range)}`,

@@ -15,6 +15,11 @@ from .document_views import (
     WorkspaceRagSearchView,
     WorkspaceRagStatsView,
 )
+from .golden_views import (
+    RagGoldenCaseDeleteView,
+    RagGoldenCaseListCreateView,
+    RagGoldenEvalRunView,
+)
 from .telegram.views import TelegramBotViewSet
 from .views import MyWorkspacesView, WorkspaceDetailView, WorkspaceListCreateView
 from .widget_views import WidgetTokenDeleteView, WidgetTokenListCreateView
@@ -64,6 +69,21 @@ urlpatterns = [
         '<int:workspace_id>/rag-search/',
         WorkspaceRagSearchView.as_view(),
         name='workspace_rag_search',
+    ),
+    path(
+        '<int:workspace_id>/rag-golden/',
+        RagGoldenCaseListCreateView.as_view(),
+        name='workspace_rag_golden',
+    ),
+    path(
+        '<int:workspace_id>/rag-golden/<int:case_id>/',
+        RagGoldenCaseDeleteView.as_view(),
+        name='workspace_rag_golden_delete',
+    ),
+    path(
+        '<int:workspace_id>/rag-golden/run/',
+        RagGoldenEvalRunView.as_view(),
+        name='workspace_rag_golden_run',
     ),
     path(
         '<int:workspace_id>/analytics/',

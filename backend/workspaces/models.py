@@ -347,3 +347,28 @@ class TelegramChatSession(models.Model):
     def __str__(self):
         return f'Chat {self.telegram_chat_id} (Bot {self.bot.name})'
 
+
+class RagGoldenCase(models.Model):
+    """Еталонне питання (Golden QA) для оцінки якості RAG-пошуку workspace."""
+
+    workspace = models.ForeignKey(
+        Workspace,
+        on_delete=models.CASCADE,
+        related_name='rag_golden_cases',
+    )
+    question = models.TextField()
+    expected_document = models.CharField(max_length=255, blank=True, default='')
+    expected_keyword = models.CharField(max_length=255, blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ('id',)
+        indexes = [models.Index(fields=['workspace', 'id'])]
+        verbose_name = 'Еталон RAG (Golden QA)'
+        verbose_name_plural = 'Еталони RAG (Golden QA)'
+
+    def __str__(self):
+        return f'{self.workspace.name}: {self.question[:50]}'
+
+
