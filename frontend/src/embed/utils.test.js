@@ -108,7 +108,9 @@ describe('getEmbedStatusText', () => {
   });
 
   it('екранує HTML у initError', () => {
-    expect(getEmbedStatusText({}, null, '', '<b>fail</b>')).toBe('&lt;b&gt;fail&lt;/b&gt;');
+    expect(getEmbedStatusText({}, null, '', '<b>"fail\'s"</b>')).toBe(
+      '&lt;b&gt;&quot;fail&#39;s&quot;&lt;/b&gt;',
+    );
   });
 });
 
@@ -158,18 +160,25 @@ describe('readEmbedFeedbackClick', () => {
     };
   }
 
-  function block(logId) {
-    return { getAttribute: () => logId };
+  function block(logId, feedbackToken = '') {
+    return {
+      getAttribute: (attr) => {
+        if (attr === 'data-log-id') return logId;
+        if (attr === 'data-feedback-token') return feedbackToken;
+        return null;
+      },
+      dataset: { feedbackToken },
+    };
   }
 
   it('читає оцінку вниз', () => {
-    expect(readEmbedFeedbackClick(button({ 'data-feedback': 'down' }), block('12')))
-      .toEqual({ logId: 12, payload: { feedback: 'down' } });
+    expect(readEmbedFeedbackClick(button({ 'data-feedback': 'down' }), block('12', 'tok-12')))
+      .toEqual({ logId: 12, payload: { feedback: 'down' }, feedbackToken: 'tok-12' });
   });
 
   it('читає запит людини', () => {
-    expect(readEmbedFeedbackClick(button({ 'data-handoff': '1' }), block('4')))
-      .toEqual({ logId: 4, payload: { needs_handoff: true } });
+    expect(readEmbedFeedbackClick(button({ 'data-handoff': '1' }), block('4', 'tok-4')))
+      .toEqual({ logId: 4, payload: { needs_handoff: true }, feedbackToken: 'tok-4' });
   });
 
   it('ігнорує клік без log id', () => {

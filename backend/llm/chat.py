@@ -25,6 +25,7 @@ from workspaces.services import (
     get_ollama_options,
     prepare_chat_messages,
 )
+from workspaces.widget_auth import sign_widget_feedback_token
 
 from .admission import (
     OLLAMA_BUSY_CODE,
@@ -69,6 +70,21 @@ def _stream_error_http_response(exc):
         iter((_provider_error_response(exc, stream=True),)),
         content_type='text/event-stream',
     )
+
+
+class _SlotReleasingStreamingHttpResponse(StreamingHttpResponse):
+    """StreamingHttpResponse, який звільняє admission-слот при ранньому close()."""
+
+    def __init__(self, *args, on_close=None, **kwargs):
+        self._on_close = on_close
+        super().__init__(*args, **kwargs)
+
+    def close(self):
+        if self._on_close is not None:
+            callback = self._on_close
+            self._on_close = None
+            callback()
+        super().close()
 
 
 def _safe_log_exchange(**kwargs):
@@ -178,6 +194,14 @@ def run_chat(
         )
 
     if stream:
+        slot_released = False
+
+        def release_once():
+            nonlocal slot_released
+            if not slot_released:
+                slot_released = True
+                release_ollama_slot(slot_token)
+
         def event_stream():
             accumulated = []
             response = None
@@ -250,9 +274,14 @@ def run_chat(
                     meta = {'needs_handoff': needs_handoff}
                     if log:
                         meta['log_id'] = log.pk
+                        if channel == 'widget' and workspace is not None:
+                            meta['feedback_token'] = sign_widget_feedback_token(
+                                log.pk,
+                                workspace.pk,
+                            )
                     yield f'data: {json.dumps(meta)}\n\n'
             finally:
-                release_ollama_slot(slot_token)
+                release_once()
                 if response is not None and hasattr(response, 'close'):
                     try:
                         response.close()
@@ -263,10 +292,14 @@ def run_chat(
                             exc_info=True,
                         )
 
-        return StreamingHttpResponse(
+        streaming_response = _SlotReleasingStreamingHttpResponse(
             event_stream(),
             content_type='text/event-stream',
+            on_close=release_once,
         )
+        streaming_response['Cache-Control'] = 'no-cache'
+        streaming_response['X-Accel-Buffering'] = 'no'
+        return streaming_response
 
     try:
         try:
@@ -308,6 +341,11 @@ def run_chat(
         )
         if isinstance(parsed, dict) and log:
             parsed['log_id'] = log.pk
+            if channel == 'widget' and workspace is not None:
+                parsed['feedback_token'] = sign_widget_feedback_token(
+                    log.pk,
+                    workspace.pk,
+                )
         return Response(parsed)
     finally:
         release_ollama_slot(slot_token)

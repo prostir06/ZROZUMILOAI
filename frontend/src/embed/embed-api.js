@@ -1,3 +1,4 @@
+import { consumeSSE } from '../utils/sse.js';
 import { buildAuthHeader, isIso88591, safeJson } from './utils.js';
 
 /** HTTP-запит до backend API. */
@@ -123,45 +124,17 @@ export async function sendChatMessageStream({
     throw err;
   }
 
-  if (!response.body) {
-    throw new Error('Порожня відповідь сервера');
-  }
-
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = '';
-
-  let doneReading = false;
-  while (!doneReading) {
-    const { done, value } = await reader.read();
-    doneReading = done;
-    if (done) {
-      break;
-    }
-
-    buffer += decoder.decode(value, { stream: true });
-    const lines = buffer.split('\n');
-    buffer = lines.pop() || '';
-
-    for (const line of lines) {
-      if (!line.startsWith('data: ')) {
-        continue;
-      }
-      try {
-        const data = JSON.parse(line.slice(6));
-        onChunk(data);
-      } catch (err) {
-        console.warn('[ZrozumiloAI Embed] Invalid SSE JSON chunk:', err);
-      }
-    }
-  }
+  await consumeSSE(response, onChunk);
 }
 
 /** Надіслати feedback з embed через Widget-Token. */
-export async function sendFeedback({ config, logId, payload }) {
+export async function sendFeedback({ config, logId, payload, feedbackToken }) {
+  const body = feedbackToken
+    ? { ...payload, feedback_token: feedbackToken }
+    : payload;
   const response = await apiRequest(config, `/widget/logs/${logId}/feedback/`, {
     method: 'POST',
-    body: JSON.stringify(payload),
+    body: JSON.stringify(body),
   });
   if (!response.ok) {
     const error = await safeJson(response, {});

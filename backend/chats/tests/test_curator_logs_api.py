@@ -1,4 +1,5 @@
 """Тести обмеження Chats Info API для ролі куратора."""
+import json
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -69,7 +70,7 @@ class CuratorChatLogsApiTests(APITestCase):
             f"{reverse('workspace_chat_logs_export')}?export_format=json",
         )
         self.assertEqual(export_resp.status_code, status.HTTP_200_OK)
-        body = export_resp.content.decode('utf-8')
+        body = b''.join(export_resp.streaming_content).decode('utf-8')
         self.assertIn('Своє питання', body)
         self.assertNotIn('Чуже питання', body)
 
@@ -77,7 +78,10 @@ class CuratorChatLogsApiTests(APITestCase):
             f"{reverse('workspace_chat_logs_export')}?export_format=json&workspace_id={self.ws_other.id}",
         )
         self.assertEqual(spoof_export.status_code, status.HTTP_200_OK)
-        self.assertEqual(spoof_export.json(), [])
+        self.assertEqual(
+            json.loads(b''.join(spoof_export.streaming_content).decode('utf-8')),
+            [],
+        )
 
     @patch('chats.log_views.release_ollama_slot')
     @patch('chats.log_views.acquire_ollama_slot', return_value='token-1')

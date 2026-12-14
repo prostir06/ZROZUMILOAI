@@ -1,7 +1,11 @@
 """Telegram Update handlers for processing messages and callbacks."""
+import hashlib
+import hmac
 import logging
 from typing import Any
 
+from django.conf import settings
+from django.core.cache import cache
 from django.db import DatabaseError
 
 from chats.feedback import apply_feedback_fields, save_log_feedback
@@ -12,6 +16,30 @@ from workspaces.models import TelegramBot, TelegramChatSession
 from workspaces.telegram.client import TelegramClient
 
 logger = logging.getLogger(__name__)
+
+
+def _sign_telegram_feedback(bot_id: int, chat_id: int, log_id: int) -> str:
+    """Підпис для callback_data відгуку (захист від підміни log_id/chat_id)."""
+    secret = str(settings.SECRET_KEY).encode('utf-8')
+    message = f'tgfb:{bot_id}:{chat_id}:{log_id}'.encode('utf-8')
+    return hmac.new(secret, message, hashlib.sha256).hexdigest()[:12]
+
+
+def _is_chat_rate_limited(bot_id: int, chat_id: int) -> bool:
+    """Обмеження частоти запитів per (bot_id, chat_id) у кеші."""
+    limit = int(getattr(settings, 'TELEGRAM_CHAT_RATE_LIMIT', 10))
+    window = int(getattr(settings, 'TELEGRAM_CHAT_RATE_WINDOW_SECONDS', 60))
+    if limit <= 0 or window <= 0:
+        return False
+    key = f'telegram:chat_rate:{bot_id}:{chat_id}'
+    try:
+        if cache.add(key, 1, timeout=window):
+            return False
+        count = cache.incr(key)
+        return count > limit
+    except Exception as exc:
+        logger.warning('Telegram rate limit check skipped (cache error): %s', exc)
+        return False
 
 
 def _get_or_create_session(
@@ -122,24 +150,33 @@ def handle_telegram_update(
             except Exception as exc:
                 logger.warning("Could not update username for session %s: %s", session.id, exc)
 
-        # 1. Feedback action: fb:<log_id>:<action>
+        # 1. Feedback action: fb:<log_id>:<action>:<sig>
         if data.startswith("fb:"):
             parts = data.split(":")
             action = ""
-            if len(parts) == 3:
-                _, log_id_str, action = parts
+            if len(parts) == 4:
+                _, log_id_str, action, sig = parts
                 try:
                     log_id = int(log_id_str)
-                    log = WorkspaceChatLog.objects.filter(
-                        id=log_id,
-                        workspace=bot.workspace,
-                    ).first()
-                    if log:
-                        if action in ("up", "down"):
-                            apply_feedback_fields(log, {"feedback": action})
-                        elif action == "handoff":
-                            apply_feedback_fields(log, {"needs_handoff": True})
-                        save_log_feedback(log)
+                    expected_sig = _sign_telegram_feedback(bot.id, chat_id, log_id)
+                    if not hmac.compare_digest(sig, expected_sig):
+                        logger.warning(
+                            "Invalid feedback callback signature for log %s in bot %s",
+                            log_id_str,
+                            bot.id,
+                        )
+                    else:
+                        log = WorkspaceChatLog.objects.filter(
+                            id=log_id,
+                            workspace=bot.workspace,
+                            channel="telegram",
+                        ).first()
+                        if log:
+                            if action in ("up", "down"):
+                                apply_feedback_fields(log, {"feedback": action})
+                            elif action == "handoff":
+                                apply_feedback_fields(log, {"needs_handoff": True})
+                            save_log_feedback(log)
                 except (ValueError, TypeError) as exc:
                     logger.warning("Invalid log_id in callback: %s", exc)
                 except Exception as exc:
@@ -151,6 +188,8 @@ def handle_telegram_update(
                         exc,
                         exc_info=True,
                     )
+            else:
+                logger.warning("Rejected malformed/unsigned feedback callback in bot %s", bot.id)
 
             ans_text = "Запит передано фахівцю!" if action == "handoff" else "Дякуємо за відгук!"
             client.answer_callback_query(token, cq_id, text=ans_text)
@@ -236,6 +275,14 @@ def handle_telegram_update(
     if not prompt or not chat_id:
         return
 
+    if _is_chat_rate_limited(bot.id, chat_id):
+        client.send_message(
+            token,
+            chat_id,
+            "Забагато запитів. Спробуйте ще раз за хвилину.",
+        )
+        return
+
     model_names = bot.workspace.model_names or []
     if not model_names or not model_names[0]:
         client.send_message(
@@ -301,12 +348,13 @@ def handle_telegram_update(
 
         reply_markup = None
         if log_id:
+            sig = _sign_telegram_feedback(bot.id, chat_id, log_id)
             reply_markup = {
                 "inline_keyboard": [
                     [
-                        {"text": "👍 Корисно", "callback_data": f"fb:{log_id}:up"},
-                        {"text": "👎 Не допомогло", "callback_data": f"fb:{log_id}:down"},
-                        {"text": "🙋 До людини", "callback_data": f"fb:{log_id}:handoff"},
+                        {"text": "👍 Корисно", "callback_data": f"fb:{log_id}:up:{sig}"},
+                        {"text": "👎 Не допомогло", "callback_data": f"fb:{log_id}:down:{sig}"},
+                        {"text": "🙋 До людини", "callback_data": f"fb:{log_id}:handoff:{sig}"},
                     ]
                 ]
             }

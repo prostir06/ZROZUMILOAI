@@ -9,6 +9,7 @@ from rest_framework.test import APITestCase
 
 from chats.models import WorkspaceChatLog
 from workspaces.models import WidgetToken, Workspace
+from workspaces.widget_auth import sign_widget_feedback_token
 
 
 class WidgetFeedbackApiTests(APITestCase):
@@ -29,15 +30,28 @@ class WidgetFeedbackApiTests(APITestCase):
         )
         self.log = WorkspaceChatLog.objects.create(
             sent_by='widget',
+            channel='widget',
             workspace=self.workspace,
             prompt='Питання',
             response='Відповідь',
         )
+        self.web_log = WorkspaceChatLog.objects.create(
+            sent_by='student1',
+            channel='web',
+            workspace=self.workspace,
+            prompt='Приватне веб-питання',
+            response='Приватна веб-відповідь',
+        )
         self.other_log = WorkspaceChatLog.objects.create(
             sent_by='widget',
+            channel='widget',
             workspace=self.other,
             prompt='Чуже',
             response='Чуже',
+        )
+        self.feedback_token = sign_widget_feedback_token(
+            self.log.pk,
+            self.workspace.pk,
         )
         self.url = reverse(
             'widget_chat_log_feedback',
@@ -48,16 +62,65 @@ class WidgetFeedbackApiTests(APITestCase):
         return {'HTTP_AUTHORIZATION': f'Widget-Token {self.raw}'}
 
     def test_feedback_up_returns_json(self):
-        """Успішний feedback повертає JSON із оновленим полем."""
+        """Успішний feedback повертає мінімальний JSON без витоку prompt/response."""
         response = self.client.post(
+            self.url,
+            {'feedback': 'up', 'feedback_token': self.feedback_token},
+            format='json',
+            **self._auth(),
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            response.data,
+            {'id': self.log.pk, 'feedback': 'up', 'needs_handoff': False},
+        )
+        self.assertNotIn('prompt', response.data)
+        self.assertNotIn('response', response.data)
+        self.assertNotIn('sent_by', response.data)
+        self.log.refresh_from_db()
+
+    def test_feedback_requires_valid_signed_token_and_non_empty_payload(self):
+        """Без/з підробленим feedback_token → 403; порожній payload → 400."""
+        missing_token_resp = self.client.post(
             self.url,
             {'feedback': 'up'},
             format='json',
             **self._auth(),
         )
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(response.data['feedback'], 'up')
-        self.log.refresh_from_db()
+        self.assertEqual(missing_token_resp.status_code, status.HTTP_403_FORBIDDEN)
+
+        forged_token_resp = self.client.post(
+            self.url,
+            {'feedback': 'up', 'feedback_token': 'forged:token'},
+            format='json',
+            **self._auth(),
+        )
+        self.assertEqual(forged_token_resp.status_code, status.HTTP_403_FORBIDDEN)
+
+        empty_body_resp = self.client.post(
+            self.url,
+            {'feedback_token': self.feedback_token},
+            format='json',
+            **self._auth(),
+        )
+        self.assertEqual(empty_body_resp.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_widget_cannot_access_web_channel_log_in_same_workspace(self):
+        """Навіть із підписаним токеном widget-endpoint не приймає логи каналу web."""
+        web_token = sign_widget_feedback_token(self.web_log.pk, self.workspace.pk)
+        url = reverse(
+            'widget_chat_log_feedback',
+            kwargs={'log_id': self.web_log.pk},
+        )
+        response = self.client.post(
+            url,
+            {'feedback': 'down', 'feedback_token': web_token},
+            format='json',
+            **self._auth(),
+        )
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+        self.web_log.refresh_from_db()
+        self.assertEqual(self.web_log.feedback, '')
 
     def test_feedback_database_error_returns_500(self):
         """DatabaseError при збереженні відгуку повертає 500 та логується."""
@@ -71,7 +134,7 @@ class WidgetFeedbackApiTests(APITestCase):
         ):
             response = self.client.post(
                 self.url,
-                {'feedback': 'up'},
+                {'feedback': 'up', 'feedback_token': self.feedback_token},
                 format='json',
                 **self._auth(),
             )
@@ -84,7 +147,7 @@ class WidgetFeedbackApiTests(APITestCase):
         """Невалідний feedback → 400 з JSON error."""
         response = self.client.post(
             self.url,
-            {'feedback': 'maybe'},
+            {'feedback': 'maybe', 'feedback_token': self.feedback_token},
             format='json',
             **self._auth(),
         )
@@ -92,18 +155,19 @@ class WidgetFeedbackApiTests(APITestCase):
         self.assertIn('error', response.data)
 
     def test_foreign_workspace_log_forbidden(self):
-        """Лог іншого workspace → 404 (без existence oracle)."""
+        """Лог іншого workspace → 403/404 (без витоку)."""
         url = reverse(
             'widget_chat_log_feedback',
             kwargs={'log_id': self.other_log.pk},
         )
+        forged_for_other = sign_widget_feedback_token(self.other_log.pk, self.other.pk)
         response = self.client.post(
             url,
-            {'feedback': 'down'},
+            {'feedback': 'down', 'feedback_token': forged_for_other},
             format='json',
             **self._auth(),
         )
-        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
 
     def test_missing_log_returns_404(self):
         """Неіснуючий log_id → 404 JSON."""
@@ -111,9 +175,10 @@ class WidgetFeedbackApiTests(APITestCase):
             'widget_chat_log_feedback',
             kwargs={'log_id': 999999},
         )
+        missing_token = sign_widget_feedback_token(999999, self.workspace.pk)
         response = self.client.post(
             url,
-            {'feedback': 'up'},
+            {'feedback': 'up', 'feedback_token': missing_token},
             format='json',
             **self._auth(),
         )

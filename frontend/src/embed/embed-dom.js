@@ -87,8 +87,8 @@ export function renderMessages({ messages = [], isStreaming = false, typedGreeti
         ${msg.role === 'assistant' && msg.needsHandoff
           ? '<div class="embed__handoff">Якщо відповідь не допомогла — зверніться до підтримки курсу.</div>'
           : ''}
-        ${msg.role === 'assistant' && msg.logId && !isStreaming
-          ? `<div class="embed__feedback" data-log-id="${msg.logId}">
+        ${msg.role === 'assistant' && msg.logId && msg.feedbackToken && !isStreaming
+          ? `<div class="embed__feedback" data-log-id="${msg.logId}" data-feedback-token="${escapeHtml(msg.feedbackToken)}">
               <button type="button" class="embed__feedback-btn" data-feedback="up" aria-label="Корисна відповідь" aria-pressed="${msg.feedback === 'up' ? 'true' : 'false'}">👍</button>
               <button type="button" class="embed__feedback-btn" data-feedback="down" aria-label="Некорисна відповідь" aria-pressed="${msg.feedback === 'down' ? 'true' : 'false'}">👎</button>
               ${!msg.needsHandoff
@@ -242,7 +242,7 @@ export function attachFeedbackListeners(container, onFeedback) {
       if (!parsed) {
         return;
       }
-      onFeedback(parsed.logId, parsed.payload);
+      onFeedback(parsed.logId, parsed.payload, parsed.feedbackToken);
     };
   });
 }

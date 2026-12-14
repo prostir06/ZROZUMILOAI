@@ -8,6 +8,7 @@ from django.db.models import Count, Q
 from django.db.models.functions import TruncDate
 from django.utils import timezone
 
+from chats.export_service import sanitize_csv_cell
 from chats.models import WorkspaceChatLog
 
 
@@ -225,9 +226,9 @@ def build_analytics_csv(
         writer.writerow([
             log.id,
             created_str,
-            log.sent_by or '',
-            log.prompt or '',
-            response_snippet,
+            sanitize_csv_cell(log.sent_by or ''),
+            sanitize_csv_cell(log.prompt or ''),
+            sanitize_csv_cell(response_snippet),
             handoff_str,
             feedback_str,
             channel_str,

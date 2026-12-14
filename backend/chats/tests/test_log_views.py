@@ -101,7 +101,7 @@ class WorkspaceChatLogApiTests(APITestCase):
         response = self.client.get(f'{self.export_url}?export_format=csv')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertIn('text/csv', response['Content-Type'])
-        content = response.content.decode('utf-8')
+        content = b''.join(response.streaming_content).decode('utf-8')
         self.assertIn('sent_by', content)
         self.assertIn('student', content)
 

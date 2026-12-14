@@ -43,6 +43,19 @@ describe('consumeSSE', () => {
     expect(received).toEqual([{ ok: 1 }]);
   });
 
+  it('обробляє фінальний data: рядок без завершального перенесення рядка', async () => {
+    const received = [];
+    const response = makeResponse([
+      'data: {"message":{"content":"Part 1"}}\n\n',
+      'data: {"done":true,"log_id":42}',
+    ]);
+    await consumeSSE(response, (chunk) => received.push(chunk));
+    expect(received).toEqual([
+      { message: { content: 'Part 1' } },
+      { done: true, log_id: 42 },
+    ]);
+  });
+
   it('не створює unhandled rejection якщо reader.cancel() відхиляється при abort', async () => {
     const cancelError = new Error('Stream already errored');
     const debugSpy = vi.spyOn(console, 'debug').mockImplementation(() => {});

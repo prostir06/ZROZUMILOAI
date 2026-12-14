@@ -96,12 +96,13 @@ function updateMessages() {
 }
 
 /** Надіслати feedback з embed через Widget-Token. */
-async function handleFeedback(logId, payload) {
+async function handleFeedback(logId, payload, feedbackToken) {
   try {
     await sendFeedback({
       config: store.getState().config,
       logId,
       payload,
+      feedbackToken,
     });
     store.updateFeedback(logId, payload);
     updateMessages();
@@ -200,11 +201,18 @@ async function handleSend(text) {
           store.updateLastAssistantMessage({ content: `Помилка: ${chunk.error}` });
           updateMessages();
         }
-        if (chunk.log_id != null || typeof chunk.needs_handoff === 'boolean') {
+        if (
+          chunk.log_id != null
+          || typeof chunk.needs_handoff === 'boolean'
+          || (typeof chunk.feedback_token === 'string' && chunk.feedback_token)
+        ) {
           store.updateLastAssistantMessage({
             ...(chunk.log_id != null ? { logId: chunk.log_id } : {}),
             ...(typeof chunk.needs_handoff === 'boolean'
               ? { needsHandoff: chunk.needs_handoff }
+              : {}),
+            ...(typeof chunk.feedback_token === 'string' && chunk.feedback_token
+              ? { feedbackToken: chunk.feedback_token }
               : {}),
           });
           updateMessages();

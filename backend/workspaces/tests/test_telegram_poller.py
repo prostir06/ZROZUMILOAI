@@ -159,8 +159,9 @@ class TelegramPollerTests(TransactionTestCase):
         self.bot.refresh_from_db()
         self.assertEqual(self.bot.last_update_id, 51)
         self.assertEqual(mock_handle.call_count, 2)
-        # 1 initial lock + 2 renewals before each update
+        # 1 initial lock + 2 renewals before each update, all with 360s TTL
         self.assertEqual(mock_redis.eval.call_count, 3)
+        self.assertEqual(mock_redis.eval.call_args_list[0].args[4], 360)
 
     def test_worker_respects_retry_after_and_exponential_backoff(self):
         stop_event = MagicMock()

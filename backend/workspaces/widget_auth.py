@@ -1,10 +1,35 @@
 """Authentication and permissions for widget tokens."""
+import hmac
+
 from django.contrib.auth.models import AnonymousUser
+from django.core.signing import BadSignature, SignatureExpired, TimestampSigner
 from rest_framework.authentication import BaseAuthentication
 from rest_framework.exceptions import AuthenticationFailed
 from rest_framework.permissions import BasePermission
 
 from .models import WidgetToken, hash_widget_token
+
+WIDGET_FEEDBACK_SIGNER_SALT = 'zrozumiloai.widget.feedback'
+WIDGET_FEEDBACK_MAX_AGE_SECONDS = 7 * 24 * 3600
+
+
+def sign_widget_feedback_token(log_id, workspace_id):
+    """Підписати токен для анонімного відгуку на конкретний лог віджета."""
+    signer = TimestampSigner(salt=WIDGET_FEEDBACK_SIGNER_SALT)
+    return signer.sign(f'{workspace_id}:{log_id}')
+
+
+def verify_widget_feedback_token(raw_token, log_id, workspace_id):
+    """Перевірити підпис та строк дії feedback_token для workspace_id:log_id."""
+    if not isinstance(raw_token, str) or not raw_token:
+        return False
+    signer = TimestampSigner(salt=WIDGET_FEEDBACK_SIGNER_SALT)
+    try:
+        unsigned = signer.unsign(raw_token, max_age=WIDGET_FEEDBACK_MAX_AGE_SECONDS)
+    except (BadSignature, SignatureExpired, TypeError, ValueError):
+        return False
+    expected = f'{workspace_id}:{log_id}'
+    return hmac.compare_digest(unsigned, expected)
 
 
 class WidgetTokenAuthentication(BaseAuthentication):

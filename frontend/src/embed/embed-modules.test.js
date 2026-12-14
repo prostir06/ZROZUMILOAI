@@ -266,7 +266,7 @@ describe('embed-api', () => {
     expect(received[2].log_id).toBe(55);
   });
 
-  it('sendFeedback sends post request with payload', async () => {
+  it('sendFeedback sends post request with payload and feedback_token', async () => {
     const mockFetch = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({ status: 'ok' }),
@@ -274,13 +274,18 @@ describe('embed-api', () => {
     vi.stubGlobal('fetch', mockFetch);
 
     const config = { apiUrl: 'https://api.example.com', widgetToken: 'tok' };
-    await sendFeedback({ config, logId: 12, payload: { feedback: 'up' } });
+    await sendFeedback({
+      config,
+      logId: 12,
+      payload: { feedback: 'up' },
+      feedbackToken: 'signed-fb-token',
+    });
 
     expect(mockFetch).toHaveBeenCalledWith(
       'https://api.example.com/widget/logs/12/feedback/',
       expect.objectContaining({
         method: 'POST',
-        body: JSON.stringify({ feedback: 'up' }),
+        body: JSON.stringify({ feedback: 'up', feedback_token: 'signed-fb-token' }),
       }),
     );
   });
@@ -383,7 +388,13 @@ describe('embed-dom', () => {
     const chatHtml = renderMessages({
       messages: [
         { role: 'user', content: 'Чи працює чат?' },
-        { role: 'assistant', content: 'Так, **працює**!', logId: 77, needsHandoff: true },
+        {
+          role: 'assistant',
+          content: 'Так, **працює**!',
+          logId: 77,
+          feedbackToken: 'sig-77',
+          needsHandoff: true,
+        },
       ],
       isStreaming: false,
     });
@@ -392,6 +403,7 @@ describe('embed-dom', () => {
     expect(chatHtml).toContain('embed__message--assistant');
     expect(chatHtml).toContain('<strong>працює</strong>');
     expect(chatHtml).toContain('data-log-id="77"');
+    expect(chatHtml).toContain('data-feedback-token="sig-77"');
     expect(chatHtml).toContain('embed__handoff');
   });
 

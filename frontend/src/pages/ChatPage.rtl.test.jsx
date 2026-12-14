@@ -667,4 +667,91 @@ describe('ChatPage RTL interactions', () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(workspaceSelect).toHaveValue('');
   });
+
+  it('aborts in-flight stream and prevents cross-chat bleed or autosave corruption when switching chats', async () => {
+    vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({ isAdmin: true });
+    vi.spyOn(WorkspaceContextModule, 'useWorkspaces').mockReturnValue({
+      workspaces: [SAMPLE_WORKSPACE],
+    });
+    const getChatSpy = vi.spyOn(api, 'getChat').mockImplementation(async (id) => {
+      if (String(id) === '301') {
+        return {
+          id: 301,
+          title: 'Чат A',
+          model: 'llama3.2:latest',
+          workspace: 10,
+          messages: [
+            { role: 'user', content: 'Перше питання A' },
+            { role: 'assistant', content: 'Перша відповідь A' },
+          ],
+        };
+      }
+      return {
+        id: 302,
+        title: 'Чат B',
+        model: 'llama3.2:latest',
+        workspace: 10,
+        messages: [
+          { role: 'user', content: 'Питання B' },
+          { role: 'assistant', content: 'Чиста відповідь B' },
+        ],
+      };
+    });
+
+    const updateChatSpy = vi.spyOn(api, 'updateChat').mockResolvedValue({});
+    let capturedOnChunk = null;
+    let capturedSignal = null;
+    let resolveStream = null;
+    vi.spyOn(api, 'chatStream').mockImplementation((_model, _messages, onChunk, _ws, opts) => {
+      capturedOnChunk = onChunk;
+      capturedSignal = opts?.signal;
+      return new Promise((resolve) => {
+        resolveStream = resolve;
+      });
+    });
+
+    function SwitchToChatBButton() {
+      const nav = useNavigate();
+      return (
+        <button type="button" onClick={() => nav('/chat/302')}>
+          Перейти в Чат B
+        </button>
+      );
+    }
+
+    render(
+      <MemoryRouter initialEntries={['/chat/301']}>
+        <SwitchToChatBButton />
+        <Routes>
+          <Route path="/chat/:chatId" element={<ChatPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText('Перша відповідь A')).toBeInTheDocument();
+
+    const textarea = screen.getByLabelText('Текст повідомлення');
+    fireEvent.change(textarea, { target: { value: 'Довге питання A' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Надіслати' }));
+
+    await waitFor(() => expect(capturedOnChunk).toBeTypeOf('function'));
+    capturedOnChunk({ message: { content: 'Шматок із Чату A' } });
+    expect(await screen.findByText('Шматок із Чату A')).toBeInTheDocument();
+
+    // Switch to Chat B while Chat A stream is still open
+    fireEvent.click(screen.getByRole('button', { name: 'Перейти в Чат B' }));
+
+    await waitFor(() => expect(getChatSpy).toHaveBeenCalledWith('302'));
+    expect(capturedSignal?.aborted).toBe(true);
+    expect(await screen.findByText('Чиста відповідь B')).toBeInTheDocument();
+
+    // Late chunks or completion from Chat A must not bleed into Chat B
+    capturedOnChunk({ message: { content: 'Зайвий шматок A' } });
+    resolveStream?.();
+
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(screen.queryByText(/Зайвий шматок A/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Шматок із Чату A/)).not.toBeInTheDocument();
+    expect(updateChatSpy).not.toHaveBeenCalled();
+  });
 });

@@ -1,5 +1,5 @@
 """Unit-тести експорту Chats Info."""
-from django.http import HttpResponse
+from django.http import HttpResponseBase, StreamingHttpResponse
 from django.test import RequestFactory, TestCase
 
 from chats.export_service import (
@@ -78,23 +78,42 @@ class BuildExportResponseTests(TestCase):
         }]
 
     def test_csv_export(self):
-        """CSV містить заголовок і дані."""
-        response = build_export_response(self.rows, 'csv', timestamp='test')
-        self.assertIsInstance(response, HttpResponse)
+        """CSV містить заголовок, дані та захист від formula injection."""
+        rows = [
+            *self.rows,
+            {
+                'id': 2,
+                'sent_by': '=CMD()',
+                'channel': 'web',
+                'workspace': 'ws',
+                'prompt': '+1+1',
+                'response': '@SUM(A1)',
+                'sent_at': '2026-06-21T12:01:00',
+            },
+        ]
+        response = build_export_response(rows, 'csv', timestamp='test')
+        self.assertIsInstance(response, HttpResponseBase)
+        self.assertIsInstance(response, StreamingHttpResponse)
         self.assertIn('text/csv', response['Content-Type'])
-        self.assertIn('id,sent_by', response.content.decode('utf-8'))
+        body = b''.join(response.streaming_content).decode('utf-8')
+        self.assertIn('id,sent_by', body)
+        self.assertIn("'=CMD()", body)
+        self.assertIn("'+1+1", body)
+        self.assertIn("'@SUM(A1)", body)
 
     def test_json_export(self):
         """JSON — масив об'єктів."""
         response = build_export_response(self.rows, 'json', timestamp='test')
         self.assertIn('application/json', response['Content-Type'])
-        self.assertIn('"prompt": "q"', response.content.decode('utf-8'))
+        body = b''.join(response.streaming_content).decode('utf-8')
+        self.assertIn('"prompt": "q"', body)
 
     def test_jsonl_export(self):
         """JSONL — один JSON на рядок."""
         response = build_export_response(self.rows, 'jsonl', timestamp='test')
         self.assertIn('ndjson', response['Content-Type'])
-        lines = response.content.decode('utf-8').strip().split('\n')
+        body = b''.join(response.streaming_content).decode('utf-8')
+        lines = body.strip().split('\n')
         self.assertEqual(len(lines), 1)
 
     def test_alpaca_export(self):
@@ -104,6 +123,8 @@ class BuildExportResponseTests(TestCase):
         self.assertEqual(alpaca[0]['output'], 'a')
         response = build_export_response(self.rows, 'alpaca', timestamp='test')
         self.assertIn('.alpaca.json', response['Content-Disposition'])
+        body = b''.join(response.streaming_content).decode('utf-8')
+        self.assertIn('"instruction": "q"', body)
 
     def test_build_export_filename(self):
         """Імена файлів для різних форматів."""

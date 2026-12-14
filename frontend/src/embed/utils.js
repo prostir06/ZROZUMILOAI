@@ -32,7 +32,9 @@ export function escapeHtml(text) {
   return String(text)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 /** Підтримка **жирного** тексту в відповідях асистента. */
@@ -139,5 +141,6 @@ export function readEmbedFeedbackClick(target, block) {
   if (!payload.feedback && !payload.needs_handoff) {
     return null;
   }
-  return { logId, payload };
+  const feedbackToken = block.dataset?.feedbackToken || block.getAttribute('data-feedback-token') || '';
+  return { logId, payload, feedbackToken };
 }

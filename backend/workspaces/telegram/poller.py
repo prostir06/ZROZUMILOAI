@@ -47,6 +47,9 @@ end
 """
 
 
+POLL_LOCK_TTL_SECONDS = 360
+
+
 def _get_redis_client():
     if not (getattr(settings, "REDIS_URL", "") or "").strip():
         return None
@@ -91,7 +94,13 @@ class TelegramBotWorker(threading.Thread):
 
         key = f"telegram:poll_lock:{self.bot_id}"
         try:
-            res = redis_client.eval(_RENEW_OR_ACQUIRE_LUA, 1, key, self.lock_token, 60)
+            res = redis_client.eval(
+                _RENEW_OR_ACQUIRE_LUA,
+                1,
+                key,
+                self.lock_token,
+                POLL_LOCK_TTL_SECONDS,
+            )
             return bool(res)
         except Exception as exc:
             logger.error(

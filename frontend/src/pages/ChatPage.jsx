@@ -39,6 +39,8 @@ function ChatPage() {
   const localChatIdRef = useRef(null);
   // Preserves explicit "Без workspace" selection or workspace: null saved chat from auto-select override.
   const manualNoWorkspaceRef = useRef(false);
+  // Monotonic stream session ID so switching chats mid-stream ignores stale chunks/callbacks.
+  const streamSessionRef = useRef(0);
 
   const activeSidebarChat = useMemo(
     () => (chatId ? chats.find((item) => String(item.id) === String(chatId)) : null),
@@ -197,6 +199,15 @@ function ChatPage() {
   }, [availableModels, selectedModel]);
 
   useEffect(() => {
+    if (chatId && String(localChatIdRef.current) === chatId) {
+      localChatIdRef.current = null;
+      setLoadingChat(false);
+      return undefined;
+    }
+
+    streamSessionRef.current += 1;
+    abortStream();
+
     if (!chatId) {
       setMessages([]);
       setTitle('Новий чат');
@@ -206,12 +217,6 @@ function ChatPage() {
       setLoadingChat(false);
       skipSaveRef.current = true;
       localChatIdRef.current = null;
-      return undefined;
-    }
-
-    if (String(localChatIdRef.current) === chatId) {
-      localChatIdRef.current = null;
-      setLoadingChat(false);
       return undefined;
     }
 
@@ -252,7 +257,7 @@ function ChatPage() {
         clearTimeout(skipSaveTimer);
       }
     };
-  }, [chatId, navigate, routeWorkspaceId]);
+  }, [chatId, navigate, routeWorkspaceId, abortStream]);
 
   useEffect(() => {
     if (syncedTitleRef.current !== null && syncedTitleRef.current === title) {
@@ -324,6 +329,7 @@ function ChatPage() {
     const workspaceId = selectedWorkspaceId ? Number(selectedWorkspaceId) : null;
     const payloadMessages = historyMessages.map(({ role, content }) => ({ role, content }));
     let activeChatId = chatId;
+    const sessionId = streamSessionRef.current;
 
     await startStream({
       apiCall: async (signal, handleChunk) => {
@@ -334,6 +340,9 @@ function ChatPage() {
             workspace: workspaceId,
             messages: payloadMessages,
           });
+          if (streamSessionRef.current !== sessionId) {
+            return;
+          }
           activeChatId = String(created.id);
           localChatIdRef.current = activeChatId;
           skipSaveRef.current = true;
@@ -350,6 +359,7 @@ function ChatPage() {
         );
       },
       onChunk: (textChunk) => {
+        if (streamSessionRef.current !== sessionId) return;
         setMessages((prev) => {
           if (!prev.length) return prev;
           const last = prev[prev.length - 1];
@@ -364,12 +374,15 @@ function ChatPage() {
         }
       },
       onSources: (sources) => {
+        if (streamSessionRef.current !== sessionId) return;
         setMessages((prev) => applyStreamChunk(prev, { sources }, { metaOnly: true }));
       },
       onMeta: (meta) => {
+        if (streamSessionRef.current !== sessionId) return;
         setMessages((prev) => applyStreamChunk(prev, meta, { metaOnly: true }));
       },
       onError: (err) => {
+        if (streamSessionRef.current !== sessionId) return;
         setMessages((prev) => {
           if (!prev.length) return prev;
           const last = prev[prev.length - 1];
@@ -381,6 +394,7 @@ function ChatPage() {
         });
       },
       onDone: () => {
+        if (streamSessionRef.current !== sessionId) return;
         skipSaveRef.current = false;
         if (activeChatId) {
           refreshChats();

@@ -7,7 +7,7 @@ from rest_framework.response import Response
 
 from chats.models import WorkspaceChatLog
 from workspaces.models import TelegramBot, TelegramChatSession, Workspace
-from workspaces.telegram.handlers import handle_telegram_update
+from workspaces.telegram.handlers import _sign_telegram_feedback, handle_telegram_update
 
 
 class TelegramHandlerTests(TestCase):
@@ -172,9 +172,10 @@ class TelegramHandlerTests(TestCase):
         markup = sm_kwargs.get("reply_markup") or (args[3] if len(args) > 3 else None)
         self.assertIsNotNone(markup)
         kb = markup["inline_keyboard"][0]
-        self.assertEqual(kb[0]["callback_data"], f"fb:{log.id}:up")
-        self.assertEqual(kb[1]["callback_data"], f"fb:{log.id}:down")
-        self.assertEqual(kb[2]["callback_data"], f"fb:{log.id}:handoff")
+        expected_sig = _sign_telegram_feedback(self.bot.id, 12345, log.id)
+        self.assertEqual(kb[0]["callback_data"], f"fb:{log.id}:up:{expected_sig}")
+        self.assertEqual(kb[1]["callback_data"], f"fb:{log.id}:down:{expected_sig}")
+        self.assertEqual(kb[2]["callback_data"], f"fb:{log.id}:handoff:{expected_sig}")
 
     @patch("workspaces.telegram.handlers.run_chat")
     def test_text_message_error_response(self, mock_run_chat):
@@ -202,9 +203,11 @@ class TelegramHandlerTests(TestCase):
     def test_feedback_callback_up(self):
         log = WorkspaceChatLog.objects.create(
             workspace=self.workspace,
+            channel="telegram",
             prompt="Питання",
             response="Відповідь",
         )
+        sig = _sign_telegram_feedback(self.bot.id, 12345, log.id)
 
         update = {
             "update_id": 6,
@@ -212,7 +215,7 @@ class TelegramHandlerTests(TestCase):
                 "id": "cq_up_1",
                 "from": {"id": 12345, "username": "student"},
                 "message": {"message_id": 100, "chat": {"id": 12345}},
-                "data": f"fb:{log.id}:up",
+                "data": f"fb:{log.id}:up:{sig}",
             },
         }
 
@@ -237,9 +240,11 @@ class TelegramHandlerTests(TestCase):
     def test_feedback_callback_handoff(self):
         log = WorkspaceChatLog.objects.create(
             workspace=self.workspace,
+            channel="telegram",
             prompt="Складне питання",
             response="Не знаю",
         )
+        sig = _sign_telegram_feedback(self.bot.id, 12345, log.id)
 
         update = {
             "update_id": 7,
@@ -247,7 +252,7 @@ class TelegramHandlerTests(TestCase):
                 "id": "cq_ho_1",
                 "from": {"id": 12345, "username": "student"},
                 "message": {"message_id": 101, "chat": {"id": 12345}},
-                "data": f"fb:{log.id}:handoff",
+                "data": f"fb:{log.id}:handoff:{sig}",
             },
         }
 
@@ -267,6 +272,73 @@ class TelegramHandlerTests(TestCase):
             101,
             reply_markup={"inline_keyboard": []},
         )
+
+    def test_feedback_callback_rejects_forged_signature_and_web_channel(self):
+        tg_log = WorkspaceChatLog.objects.create(
+            workspace=self.workspace,
+            channel="telegram",
+            prompt="TG",
+            response="A",
+        )
+        forged_update = {
+            "update_id": 71,
+            "callback_query": {
+                "id": "cq_bad",
+                "from": {"id": 12345, "username": "attacker"},
+                "message": {"message_id": 101, "chat": {"id": 12345}},
+                "data": f"fb:{tg_log.id}:down:bad_sig",
+            },
+        }
+        handle_telegram_update(self.bot, forged_update, client=self.client_mock)
+        tg_log.refresh_from_db()
+        self.assertEqual(tg_log.feedback, "")
+
+        web_log = WorkspaceChatLog.objects.create(
+            workspace=self.workspace,
+            channel="web",
+            prompt="Web private",
+            response="A",
+        )
+        web_sig = _sign_telegram_feedback(self.bot.id, 12345, web_log.id)
+        web_update = {
+            "update_id": 72,
+            "callback_query": {
+                "id": "cq_web",
+                "from": {"id": 12345, "username": "attacker"},
+                "message": {"message_id": 102, "chat": {"id": 12345}},
+                "data": f"fb:{web_log.id}:down:{web_sig}",
+            },
+        }
+        handle_telegram_update(self.bot, web_update, client=self.client_mock)
+        web_log.refresh_from_db()
+        self.assertEqual(web_log.feedback, "")
+
+    @patch("workspaces.telegram.handlers.run_chat")
+    def test_chat_rate_limit_blocks_spam_per_chat(self, mock_run_chat):
+        from django.core.cache import cache
+        from django.test import override_settings
+
+        cache.clear()
+        mock_run_chat.return_value = Response(
+            {"message": {"content": "OK"}, "log_id": 1},
+            status=200,
+        )
+        update = {
+            "update_id": 73,
+            "message": {
+                "message_id": 15,
+                "chat": {"id": 55555},
+                "from": {"id": 55555, "username": "spammer"},
+                "text": "Ping",
+            },
+        }
+        with override_settings(TELEGRAM_CHAT_RATE_LIMIT=1, TELEGRAM_CHAT_RATE_WINDOW_SECONDS=60):
+            handle_telegram_update(self.bot, update, client=self.client_mock)
+            handle_telegram_update(self.bot, update, client=self.client_mock)
+
+        mock_run_chat.assert_called_once()
+        last_call = self.client_mock.send_message.call_args_list[-1]
+        self.assertIn("Забагато запитів", last_call.args[2])
 
     @patch("workspaces.telegram.handlers.run_chat")
     def test_faq_callback_query(self, mock_run_chat):

@@ -297,17 +297,17 @@ class WorkspaceAnalyticsServiceTests(APITestCase):
         WorkspaceChatLog.objects.create(
             workspace=self.workspace,
             sent_by='u1',
-            prompt='Q1',
+            prompt='=HYPERLINK("http://evil")',
             response='A1',
             needs_handoff=False,
             feedback='up',
         )
         csv_text = build_analytics_csv(self.workspace, date_range='30d')
-        self.assertIn('Q1', csv_text)
+        self.assertIn("'=HYPERLINK(", csv_text)
         qs = WorkspaceChatLog.objects.filter(workspace=self.workspace)
         rows = serialize_logs(qs)
         self.assertEqual(len(rows), 1)
-        self.assertEqual(rows[0]['prompt'], 'Q1')
+        self.assertEqual(rows[0]['prompt'], '=HYPERLINK("http://evil")')
 
 
     def test_knowledge_gaps_includes_resolution_fields(self):

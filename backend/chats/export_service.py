@@ -1,10 +1,9 @@
 """Експорт записів Chats Info у CSV, JSON, JSONL та Alpaca."""
 import csv
-import io
 import json
 import logging
 
-from django.http import HttpResponse
+from django.http import StreamingHttpResponse
 from django.utils import timezone
 
 logger = logging.getLogger(__name__)
@@ -20,6 +19,21 @@ SUPPORTED_EXPORT_FORMATS = frozenset({
 })
 
 EXPORT_FIELDNAMES = ('id', 'sent_by', 'channel', 'workspace', 'prompt', 'response', 'sent_at')
+CSV_FORMULA_PREFIXES = ('=', '+', '-', '@', '\t', '\r')
+
+
+def sanitize_csv_cell(value):
+    """Захист від CSV/Excel formula injection (префікс одинарною лапкою)."""
+    if isinstance(value, str) and value.startswith(CSV_FORMULA_PREFIXES):
+        return f"'{value}"
+    return value
+
+
+class _Echo:
+    """Мінімальний псевдо-буфер для потокового csv.writer."""
+
+    def write(self, value):
+        return value
 
 
 def _get_query_param(request, key):
@@ -66,14 +80,28 @@ def serialize_log_row(log):
     }
 
 
+def iter_serialized_logs(logs):
+    """Лінивий ітератор серіалізованих логів без матеріалізації всього queryset у RAM."""
+    if hasattr(logs, 'iterator'):
+        iterable = logs.select_related(None).select_related('workspace').only(
+            'id',
+            'sent_by',
+            'channel',
+            'workspace_id',
+            'workspace__name',
+            'prompt',
+            'response',
+            'created_at',
+        ).iterator(chunk_size=500)
+    else:
+        iterable = logs
+    for log in iterable:
+        yield serialize_log_row(log)
+
+
 def serialize_logs(logs):
-    """Серіалізувати queryset або список логів з мінімальним споживанням RAM."""
-    iterable = (
-        logs.iterator(chunk_size=500)
-        if hasattr(logs, 'iterator')
-        else logs
-    )
-    return [serialize_log_row(log) for log in iterable]
+    """Серіалізувати queryset або список логів у список словників."""
+    return list(iter_serialized_logs(logs))
 
 
 def build_export_timestamp(logs):
@@ -110,9 +138,41 @@ def rows_to_alpaca(rows):
     ]
 
 
+def _iter_csv(rows):
+    writer = csv.DictWriter(_Echo(), fieldnames=EXPORT_FIELDNAMES)
+    yield writer.writeheader()
+    for row in rows:
+        safe_row = {
+            key: sanitize_csv_cell(row.get(key, ''))
+            for key in EXPORT_FIELDNAMES
+        }
+        yield writer.writerow(safe_row)
+
+
+def _iter_jsonl(rows):
+    first = True
+    for row in rows:
+        prefix = '' if first else '\n'
+        first = False
+        yield prefix + json.dumps(row, ensure_ascii=False)
+
+
+def _iter_json_array(rows, transform=None):
+    yield '[\n'
+    first = True
+    for row in rows:
+        item = transform(row) if transform else row
+        prefix = '  ' if first else ',\n  '
+        first = False
+        yield prefix + json.dumps(item, ensure_ascii=False, indent=2).replace('\n', '\n  ')
+    if not first:
+        yield '\n'
+    yield ']'
+
+
 def build_export_response(rows, export_format, timestamp=None):
     """
-    Побудувати HttpResponse з файлом експорту.
+    Побудувати StreamingHttpResponse з файлом експорту без накопичення в RAM.
 
     :raises ValueError: якщо формат не підтримується або помилка серіалізації
     """
@@ -120,33 +180,26 @@ def build_export_response(rows, export_format, timestamp=None):
     timestamp = timestamp or timezone.now().strftime('%Y%m%d_%H%M%S')
     filename = build_export_filename(export_format, timestamp)
 
-    try:
-        if export_format == 'csv':
-            buffer = io.StringIO()
-            writer = csv.DictWriter(buffer, fieldnames=EXPORT_FIELDNAMES)
-            writer.writeheader()
-            writer.writerows(rows)
-            payload = buffer.getvalue()
-            content_type = 'text/csv; charset=utf-8'
-        elif export_format == 'jsonl':
-            payload = '\n'.join(
-                json.dumps(row, ensure_ascii=False) for row in rows
-            )
-            content_type = 'application/x-ndjson; charset=utf-8'
-        elif export_format in ('alpaca', 'json_alpaca', 'json-alpaca'):
-            payload = json.dumps(
-                rows_to_alpaca(rows),
-                ensure_ascii=False,
-                indent=2,
-            )
-            content_type = 'application/json; charset=utf-8'
-        else:
-            payload = json.dumps(rows, ensure_ascii=False, indent=2)
-            content_type = 'application/json; charset=utf-8'
-    except (TypeError, ValueError, csv.Error) as exc:
-        logger.error('Помилка формування експорту (%s): %s', export_format, exc)
-        raise ValueError('Не вдалося сформувати файл експорту') from exc
+    if export_format == 'csv':
+        stream = _iter_csv(rows)
+        content_type = 'text/csv; charset=utf-8'
+    elif export_format == 'jsonl':
+        stream = _iter_jsonl(rows)
+        content_type = 'application/x-ndjson; charset=utf-8'
+    elif export_format in ('alpaca', 'json_alpaca', 'json-alpaca'):
+        stream = _iter_json_array(
+            rows,
+            transform=lambda row: {
+                'instruction': row['prompt'],
+                'input': '',
+                'output': row['response'],
+            },
+        )
+        content_type = 'application/json; charset=utf-8'
+    else:
+        stream = _iter_json_array(rows)
+        content_type = 'application/json; charset=utf-8'
 
-    response = HttpResponse(payload, content_type=content_type)
+    response = StreamingHttpResponse(stream, content_type=content_type)
     response['Content-Disposition'] = f'attachment; filename="{filename}"'
     return response

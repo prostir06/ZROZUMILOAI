@@ -29,8 +29,8 @@ from .analytics_service import filter_logs_by_date_range
 from .export_service import (
     build_export_response,
     build_export_timestamp,
+    iter_serialized_logs,
     parse_export_format,
-    serialize_logs,
 )
 from .feedback import ALLOWED_FEEDBACK, apply_feedback_fields, save_log_feedback
 from .models import WorkspaceChatLog
@@ -310,8 +310,8 @@ class WorkspaceChatLogExportView(APIView):
                 request.query_params,
                 user=request.user,
             ).order_by('-created_at')
-            rows = serialize_logs(logs)
             timestamp = build_export_timestamp(logs)
+            rows = iter_serialized_logs(logs)
             return build_export_response(rows, export_format, timestamp=timestamp)
         except ValueError as exc:
             return Response(

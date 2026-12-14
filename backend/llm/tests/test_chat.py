@@ -478,3 +478,34 @@ class RunChatTests(TestCase):
             body = b''.join(stream_res.streaming_content).decode('utf-8')
         self.assertIn('Hi', body)
         self.assertIn('"needs_handoff"', body)
+
+    @patch('llm.chat.release_ollama_slot')
+    @patch('llm.chat.acquire_ollama_slot', return_value='slot-early-close')
+    @patch('llm.chat.resolve_provider')
+    @patch('llm.chat.prepare_chat_messages')
+    def test_closing_streaming_response_without_iterating_releases_slot_and_sets_headers(
+        self, mock_prepare, mock_resolve, _mock_acquire, mock_release,
+    ):
+        """Ранній close() без ітерації звільняє слот Ollama і ставить антибуферні заголовки."""
+        mock_prepare.return_value = ([{'role': 'user', 'content': 'Hi'}], [])
+        provider = MagicMock()
+        mock_resolve.return_value = provider
+
+        stream_res = run_chat(
+            model='llama3',
+            messages=[{'role': 'user', 'content': 'Hi'}],
+            stream=True,
+            workspace=self.workspace,
+            user=self.user,
+            prompt='Hi',
+        )
+        self.assertEqual(stream_res['Cache-Control'], 'no-cache')
+        self.assertEqual(stream_res['X-Accel-Buffering'], 'no')
+        mock_release.assert_not_called()
+
+        stream_res.close()
+        mock_release.assert_called_once_with('slot-early-close')
+
+        # Повторний close() ідемпотентний
+        stream_res.close()
+        mock_release.assert_called_once_with('slot-early-close')

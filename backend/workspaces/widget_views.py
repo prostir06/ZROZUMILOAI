@@ -27,7 +27,11 @@ from .serializers import (
     WidgetTokenSerializer,
 )
 from .services import get_workspace_or_404
-from .widget_auth import WidgetTokenAuthentication, WidgetTokenPermission
+from .widget_auth import (
+    WidgetTokenAuthentication,
+    WidgetTokenPermission,
+    verify_widget_feedback_token,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -252,13 +256,32 @@ class WidgetFeedbackView(APIView):
     def post(self, request, log_id):
         from chats.feedback import apply_feedback_fields, save_log_feedback
         from chats.models import WorkspaceChatLog
-        from chats.serializers import WorkspaceChatLogSerializer
 
         widget_token = request.auth
+        payload = request.data if isinstance(request.data, dict) else None
+        feedback_token = payload.get('feedback_token') if payload is not None else None
+        if not verify_widget_feedback_token(
+            feedback_token,
+            log_id,
+            widget_token.workspace_id,
+        ):
+            return Response(
+                {'error': 'Недійсний або прострочений токен відгуку'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        if 'feedback' not in payload and 'needs_handoff' not in payload:
+            return Response(
+                {'error': 'Вкажіть feedback або needs_handoff'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         try:
             log = WorkspaceChatLog.objects.select_related('workspace').get(
                 pk=log_id,
                 workspace_id=widget_token.workspace_id,
+                channel='widget',
+                user__isnull=True,
             )
         except WorkspaceChatLog.DoesNotExist:
             return Response(
@@ -273,7 +296,7 @@ class WidgetFeedbackView(APIView):
             )
 
         try:
-            error = apply_feedback_fields(log, request.data)
+            error = apply_feedback_fields(log, payload)
             if error is not None:
                 return error
 
@@ -281,7 +304,11 @@ class WidgetFeedbackView(APIView):
             if error is not None:
                 return error
 
-            return Response(WorkspaceChatLogSerializer(log).data)
+            return Response({
+                'id': log.pk,
+                'feedback': log.feedback,
+                'needs_handoff': log.needs_handoff,
+            })
         except Exception:
             logger.exception(
                 'WidgetFeedbackView failed (log_id=%s)',
