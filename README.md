@@ -14,7 +14,12 @@
 - **Feedback / handoff** — 👍/👎 на відповіді, ескалація при низькій релевантності RAG
 - **Meilisearch / hybrid** — пошук у Open edX (Tutor) разом із локальним RAG (RRF)
 - Збережені чати на сервері (історія діалогів)
-- Embed-віджет для сторонніх сайтів (Widget-Token, course-scoped, кастомізація логотипу, заголовка та кольорів)
+- **Роль Куратора («Кабінет куратора»)** — делеговане керування призначеними робочими просторами (документи RAG, RAG Playground, аналітика, Chats Info та резолюція handoff) без глобальних прав адміна
+- **Інтерактивний Product Tour («Гід»)** — 3 рольові сценарії навчання (`user`, `curator`, `admin`)
+- **Веб-чат UX** — Welcome Card з 1-клік FAQ-чіпами, пошук і inline перейменування/видалення чатів у сайдбарі, швидкі дії під повідомленнями (копіювання, перегенерація, inline-редагування останнього запиту) та клієнтський експорт діалогу (`.md`, `.txt`, копіювання Markdown, друк/PDF)
+- **RAG Playground («Тест RAG-пошуку»)** — перевірка пошуку чанків та їхніх оцінок релевантності (`top_k`, `elapsed_ms`) без запуску LLM
+- **Живий бейдж Handoff** — індикатор нерозглянутих запитів ескалації в навігації + швидке позначення «Вирішено»/«Повернути» у Chats Info
+- Embed-віджет для сторонніх сайтів (Widget-Token, course-scoped, кастомізація заголовка та кольорів, `EMBED_FRAME_ANCESTORS`)
 - **Telegram-боти** — Long Polling демон (`telegram_poller`), шифрування токенів у БД (`FIELD_ENCRYPTION_KEY`), перевірка токена через Telegram `getMe`, прив'язка ботів до робочих просторів, привітання та кнопки швидких FAQ із налаштувань workspace, ковзне вікно контексту сесії (12 останніх повідомлень) й inline-кнопки оцінки 👍/👎
 - Перегляд моделей (фільтр за workspace); pull/delete — лише адміністратор
 - Реєстрація та авторизація (JWT + API-ключі)
@@ -73,9 +78,10 @@ docker compose up --build -d
 - Ops: [docs/ops/vps-runbook.md](docs/ops/vps-runbook.md) (deploy, backup cron, restore drill, overload).
 - Observability: дуальний контракт health-check — `/api/health/` (внутрішня liveness-перевірка Docker, HTTP 200 поки жива БД) та `/api/health/?strict=1` (зовнішній моніторинг, HTTP 503 при деградації БД чи Ollama) + JSON logs (**без** Prometheus на цьому VPS).
 
-Завантажте модель:
+Завантажте моделі (`REQUIRED_CHAT_MODEL` у UI — `gemma3`; також підтримується `llama3.2`):
 
 ```bash
+docker compose exec ollama ollama pull gemma3
 docker compose exec ollama ollama pull llama3.2
 docker compose exec ollama ollama pull nomic-embed-text
 ```
@@ -120,24 +126,28 @@ Frontend: http://localhost:5173 (проксі на backend :8000)
 
 ```bash
 ollama serve
+ollama pull gemma3
 ollama pull llama3.2
 ```
 
 ## Ролі та доступ
 
-| Дія | Користувач | Адміністратор (`is_staff`) |
-|-----|:----------:|:--------------------------:|
-| Чат з доступними моделями | ✓ | ✓ |
-| Перегляд моделей (фільтр за workspace) | ✓ | ✓ (усі моделі) |
-| Завантаження / видалення моделей | — | ✓ |
-| Керування workspaces | — | ✓ |
-| Керування Telegram-ботами | — | ✓ |
-| Перегляд та експорт Chats Info | — | ✓ |
-| Керування користувачами | — | ✓ |
-| Резервні копії БД | — | ✓ |
-| Зміна пароля / теми | ✓ | ✓ |
+| Дія | Користувач | Куратор (`is_curator`) | Адміністратор (`is_staff`) |
+|-----|:----------:|:----------------------:|:--------------------------:|
+| Чат з доступними моделями | ✓ | ✓ | ✓ |
+| Перегляд моделей (фільтр за workspace) | ✓ | ✓ | ✓ (усі моделі) |
+| Завантаження / видалення моделей | — | — | ✓ |
+| Workspaces: редагування, документи RAG, RAG Playground | — | ✓ (свої) | ✓ |
+| Workspaces: створення / видалення та widget-токени | — | — | ✓ |
+| Аналітика та Knowledge Gaps | — | ✓ (свої) | ✓ |
+| Chats Info: перегляд, експорт, AI-аналіз та резолюція handoff | — | ✓ (свої) | ✓ |
+| Chats Info: видалення записів / очищення логів | — | — | ✓ |
+| Керування Telegram-ботами | — | — | ✓ |
+| Керування користувачами | — | — | ✓ |
+| Резервні копії БД | — | — | ✓ |
+| Зміна пароля / теми | ✓ | ✓ | ✓ |
 
-Звичайний користувач бачить лише моделі, призначені його workspace. Адміністратор має доступ до всіх моделей Ollama.
+Звичайний користувач бачить лише моделі, призначені його workspace. Куратор керує лише призначеними йому робочими просторами через «Кабінет куратора». Адміністратор має доступ до всіх моделей Ollama та глобальних налаштувань.
 
 ## API Endpoints
 
@@ -149,8 +159,10 @@ API-ключ генерується автоматично при реєстра
 
 | Метод | URL | Доступ | Опис |
 |-------|-----|--------|------|
+| GET | `/api/auth/config/` | публічний | Конфігурація авторизації для фронтенду |
 | POST | `/api/auth/register/` | публічний | Реєстрація |
 | POST | `/api/auth/login/` | публічний | Вхід (JWT) |
+| POST | `/api/auth/logout/` | auth | Вихід (інвалідація refresh token) |
 | POST | `/api/auth/refresh/` | публічний | Оновлення access token |
 | GET | `/api/auth/me/` | auth | Поточний користувач |
 | POST | `/api/auth/me/change-password/` | auth | Зміна пароля |
@@ -163,11 +175,13 @@ API-ключ генерується автоматично при реєстра
 |-------|-----|--------|------|
 | GET/POST | `/api/chats/` | auth | Список / створення чатів |
 | GET/PATCH/DELETE | `/api/chats/<id>/` | auth | Перегляд / оновлення / видалення |
-| GET | `/api/chats/logs/` | admin | Логи обмінів (фільтри: `workspace_id`, `range=today\|7d\|30d`, `channel=web\|telegram\|widget`, `needs_handoff`, `feedback`, `is_resolved`) |
-| GET | `/api/chats/logs/export/` | admin | Експорт логів (`export_format=csv\|json\|jsonl\|alpaca`, із тими ж фільтрами) |
-| POST | `/api/chats/logs/analysis/` | admin | AI-аналіз поточної відфільтрованої таблиці чатів |
+| GET | `/api/chats/logs/` | curator/admin | Логи обмінів (фільтри: `workspace_id`, `range=today\|7d\|30d`, `channel=web\|telegram\|widget`, `needs_handoff`, `feedback`, `is_resolved`) |
+| GET | `/api/chats/logs/handoff-count/` | curator/admin | Кількість нерозглянутих handoff-звернень |
+| GET | `/api/chats/logs/export/` | curator/admin | Експорт логів (`export_format=csv\|json\|jsonl\|alpaca`, із тими ж фільтрами) |
+| POST | `/api/chats/logs/analysis/` | curator/admin | AI-аналіз поточної відфільтрованої таблиці чатів |
 | DELETE | `/api/chats/logs/clear/` | admin | Очищення всіх логів Chats Info |
-| PATCH/DELETE | `/api/chats/logs/<id>/` | admin | Оновлення feedback/handoff або видалення окремого запису логу |
+| PATCH | `/api/chats/logs/<id>/` | curator/admin | Оновлення feedback/handoff/`is_resolved` |
+| DELETE | `/api/chats/logs/<id>/` | admin | Видалення окремого запису логу |
 | POST | `/api/chats/logs/<id>/feedback/` | auth | Оцінка відповіді (`up` / `down`, власник запису або admin; embed-віджет використовує Widget-Token API) |
 
 **Розмежування каналів (`channel` / `sent_by`):**
@@ -181,16 +195,17 @@ API-ключ генерується автоматично при реєстра
 |-------|-----|--------|------|
 | GET | `/api/workspaces/my/` | auth | Workspaces поточного користувача |
 | GET/POST | `/api/workspaces/` | admin | Список / створення (зокрема прив'язка `telegram_bot_ids`) |
-| GET/PATCH/DELETE | `/api/workspaces/<id>/` | admin | Перегляд / редагування / видалення |
+| GET/PATCH/DELETE | `/api/workspaces/<id>/` | curator/admin | Перегляд / редагування (`curator/admin`), видалення (`admin`) |
 | GET/POST | `/api/workspaces/<id>/widget-tokens/` | admin | Список / створення токенів віджета |
 | DELETE | `/api/workspaces/<id>/widget-tokens/<token_id>/` | admin | Видалення токена віджета |
-| GET/POST | `/api/workspaces/<id>/documents/` | admin | Список / завантаження документів (RAG) |
-| DELETE | `/api/workspaces/<id>/documents/<doc_id>/` | admin | Видалити документ |
-| POST | `/api/workspaces/<id>/documents/<doc_id>/retry/` | admin | Повторна індексація документа |
-| GET | `/api/workspaces/<id>/rag-stats/` | admin | Статистика RAG-індексу workspace |
-| GET | `/api/workspaces/<id>/analytics/` | teacher/admin | Загальна статистика, тренди, популярні теми |
-| GET | `/api/workspaces/<id>/analytics/export/` | teacher/admin | Експорт аналітики у CSV |
-| PATCH | `/api/workspaces/<id>/analytics/gaps/<log_id>/resolve/` | teacher/admin | Позначення прогалини знань як опрацьованої |
+| GET/POST | `/api/workspaces/<id>/documents/` | curator/admin | Список / завантаження документів (RAG) |
+| DELETE | `/api/workspaces/<id>/documents/<doc_id>/` | curator/admin | Видалити документ |
+| POST | `/api/workspaces/<id>/documents/<doc_id>/retry/` | curator/admin | Повторна індексація документа |
+| GET | `/api/workspaces/<id>/rag-stats/` | curator/admin | Статистика RAG-індексу workspace |
+| POST | `/api/workspaces/<id>/rag-search/` | curator/admin | Тест RAG-пошуку (RAG Playground: чанки, `top_k`, `elapsed_ms` без LLM) |
+| GET | `/api/workspaces/<id>/analytics/` | curator/admin | Загальна статистика, тренди, популярні теми |
+| GET | `/api/workspaces/<id>/analytics/export/` | curator/admin | Експорт аналітики у CSV |
+| PATCH | `/api/workspaces/<id>/analytics/gaps/<log_id>/resolve/` | curator/admin | Позначення прогалини знань як опрацьованої |
 
 ### Telegram-боти
 
@@ -252,6 +267,15 @@ Workspace може брати контекст з **Meilisearch Tutor/Open edX**
 | POST | `/api/ollama/chat/` | auth | Чат з моделлю (streaming або JSON) |
 
 Параметри `/api/ollama/chat/`: `model`, `messages`, `stream` (bool), `workspace_id` (опційно).
+
+Ліміт одночасних запитів до Ollama регулюється змінною середовища `OLLAMA_ADMISSION_LIMIT` (див. `.env.example`).
+
+### Моніторинг (Health)
+
+| Метод | URL | Доступ | Опис |
+|-------|-----|--------|------|
+| GET | `/api/health/` | публічний | Liveness-перевірка (та `?strict=1` для перевірки БД і Ollama) |
+| GET | `/api/health/details/` | admin | Детальний статус компонентів системи (БД, Redis, Ollama, Celery) |
 
 ### Резервні копії
 
@@ -386,6 +410,7 @@ data-embed-url="https://chat.example.com/embed.html"
 Код проєкту — **MIT** (див. `LICENSE`). Атрибуція сторонніх компонентів (LGPL тощо) — у `NOTICE`.
 
 **Моделі Ollama** (ваги) ліцензуються окремо від цього репозиторію:
+- `gemma3` — Google Gemma Terms of Use (базова модель у UI `REQUIRED_CHAT_MODEL`; перевірте умови перед комерційним використанням)
 - `llama3.2` — Meta Llama Community License (перевірте умови перед комерційним SaaS)
 - `nomic-embed-text` — зазвичай Apache-2.0 (перевірте картку моделі в Ollama / на сайті автора)
 
