@@ -1,5 +1,6 @@
 """API для документів workspace (RAG)."""
 import logging
+import math
 import time
 
 from django.conf import settings
@@ -248,6 +249,19 @@ class WorkspaceRagStatsView(APIView):
         })
 
 
+def _safe_score(raw_score):
+    """Нормалізує score у скінченний float (4 знаки) або 0.0."""
+    if raw_score is None or isinstance(raw_score, bool):
+        return 0.0
+    try:
+        value = float(raw_score)
+    except (TypeError, ValueError):
+        return 0.0
+    if not math.isfinite(value):
+        return 0.0
+    return round(value, 4)
+
+
 class WorkspaceRagSearchView(APIView):
     """Тестовий RAG-пошук по базі знань workspace без запуску LLM."""
 
@@ -309,7 +323,7 @@ class WorkspaceRagSearchView(APIView):
                     item.get('document_name') or item.get('source') or 'Джерело'
                 ),
                 'chunk_index': item.get('chunk_index'),
-                'score': round(float(item.get('score') or 0.0), 4),
+                'score': _safe_score(item.get('score')),
                 'content': item.get('content') or '',
             }
             for item in raw_results

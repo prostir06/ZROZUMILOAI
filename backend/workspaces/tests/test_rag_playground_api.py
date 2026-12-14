@@ -65,6 +65,16 @@ class WorkspaceRagSearchApiTests(APITestCase):
                 'score': None,
                 'content': '',
             },
+            {
+                'document_name': 'bad-score.txt',
+                'score': 'not-a-number',
+                'content': 'Текст',
+            },
+            {
+                'document_name': 'nan-score.txt',
+                'score': float('nan'),
+                'content': 'Текст 2',
+            },
         ]
 
         self.client.force_authenticate(user=self.admin)
@@ -101,6 +111,18 @@ class WorkspaceRagSearchApiTests(APITestCase):
                     'chunk_index': None,
                     'score': 0.0,
                     'content': '',
+                },
+                {
+                    'document_name': 'bad-score.txt',
+                    'chunk_index': None,
+                    'score': 0.0,
+                    'content': 'Текст',
+                },
+                {
+                    'document_name': 'nan-score.txt',
+                    'chunk_index': None,
+                    'score': 0.0,
+                    'content': 'Текст 2',
                 },
             ],
         )
