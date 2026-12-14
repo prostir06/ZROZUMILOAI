@@ -89,7 +89,9 @@ export default function RagGoldenSet({ workspaceId, documents = [] }) {
 
   const evalByCaseId = useMemo(() => {
     const map = new Map();
-    const results = Array.isArray(evalResult?.results) ? evalResult.results : [];
+    const results = Array.isArray(evalResult?.cases)
+      ? evalResult.cases
+      : (Array.isArray(evalResult?.results) ? evalResult.results : []);
     for (const item of results) {
       const id = item?.case_id ?? item?.id;
       if (id !== undefined && id !== null) {
@@ -110,7 +112,7 @@ export default function RagGoldenSet({ workspaceId, documents = [] }) {
     const trimmedQuestion = question.trim();
     const trimmedDocument = expectedDocument.trim();
     const trimmedKeyword = expectedKeyword.trim();
-    if (!trimmedQuestion || !trimmedDocument || submitting) return;
+    if (!trimmedQuestion || (!trimmedDocument && !trimmedKeyword) || submitting) return;
 
     const seq = requestSeqRef.current;
     setSubmitting(true);
@@ -226,7 +228,11 @@ export default function RagGoldenSet({ workspaceId, documents = [] }) {
         <button
           type="submit"
           className="btn btn--secondary btn--sm rag-golden__add"
-          disabled={submitting || !question.trim() || !expectedDocument.trim()}
+          disabled={
+            submitting
+            || !question.trim()
+            || (!expectedDocument.trim() && !expectedKeyword.trim())
+          }
         >
           {submitting ? 'Додавання…' : '+ Додати еталон'}
         </button>

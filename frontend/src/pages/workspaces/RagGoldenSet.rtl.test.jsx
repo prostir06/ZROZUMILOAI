@@ -146,15 +146,15 @@ describe('RagGoldenSet RTL interactions', () => {
       passed: 1,
       total: 2,
       elapsed_ms: 85,
-      results: [
+      cases: [
         {
-          case_id: 1,
+          id: 1,
           passed: true,
           matched_rank: 2,
           top_document: 'syllabus.pdf',
         },
         {
-          case_id: 2,
+          id: 2,
           passed: false,
           matched_rank: null,
           top_document: 'other.pdf',
