@@ -2,7 +2,6 @@ import React from 'react';
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import TelegramBotsPage, { useTelegramBots, emptyForm } from './TelegramBotsPage';
-import * as telegramBotsApi from '../api/telegramBots';
 import { api } from '../api/client';
 
 describe('TelegramBotsPage renderToString', () => {
@@ -170,7 +169,7 @@ describe('useTelegramBots hook logic', () => {
     ];
     const mockWorkspaces = [{ id: 5, name: 'WS 5' }];
 
-    vi.spyOn(telegramBotsApi, 'getTelegramBots').mockResolvedValue(mockBots);
+    vi.spyOn(api, 'getTelegramBots').mockResolvedValue(mockBots);
     vi.spyOn(api, 'getWorkspaces').mockResolvedValue(mockWorkspaces);
 
     let hookValue;
@@ -182,7 +181,7 @@ describe('useTelegramBots hook logic', () => {
 
     const result = await hookValue.loadData();
 
-    expect(telegramBotsApi.getTelegramBots).toHaveBeenCalledTimes(1);
+    expect(api.getTelegramBots).toHaveBeenCalledTimes(1);
     expect(api.getWorkspaces).toHaveBeenCalledTimes(1);
     expect(result.bots).toEqual(mockBots);
     expect(result.workspaces).toEqual(mockWorkspaces);
@@ -194,7 +193,7 @@ describe('useTelegramBots hook logic', () => {
     ];
     const wsError = new Error('workspaces endpoint failed');
 
-    vi.spyOn(telegramBotsApi, 'getTelegramBots').mockResolvedValue(mockBots);
+    vi.spyOn(api, 'getTelegramBots').mockResolvedValue(mockBots);
     vi.spyOn(api, 'getWorkspaces').mockRejectedValue(wsError);
     const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
@@ -227,7 +226,7 @@ describe('useTelegramBots hook logic', () => {
       last_poll_at: null,
       last_error: '',
     };
-    vi.spyOn(telegramBotsApi, 'createTelegramBot').mockResolvedValue(createdBot);
+    vi.spyOn(api, 'createTelegramBot').mockResolvedValue(createdBot);
 
     let hookValue;
     function TestComponent() {
@@ -247,7 +246,7 @@ describe('useTelegramBots hook logic', () => {
 
     const result = await hookValue.handleSubmit();
 
-    expect(telegramBotsApi.createTelegramBot).toHaveBeenCalledWith({
+    expect(api.createTelegramBot).toHaveBeenCalledWith({
       name: 'Новий бот',
       token: '555:abcdef999',
       workspace: 1,
@@ -257,7 +256,7 @@ describe('useTelegramBots hook logic', () => {
   });
 
   it('validates required fields when creating bot', async () => {
-    vi.spyOn(telegramBotsApi, 'createTelegramBot');
+    vi.spyOn(api, 'createTelegramBot');
 
     let hookValue;
     function TestComponent() {
@@ -273,7 +272,7 @@ describe('useTelegramBots hook logic', () => {
     // Name empty
     const res1 = await hookValue.handleSubmit();
     expect(res1.error).toBe('Введіть назву бота');
-    expect(telegramBotsApi.createTelegramBot).not.toHaveBeenCalled();
+    expect(api.createTelegramBot).not.toHaveBeenCalled();
 
     // Name filled but token empty
     const res2 = await hookValue.handleSubmit(null, {
@@ -281,7 +280,7 @@ describe('useTelegramBots hook logic', () => {
       form: { name: 'Бот', token: '', workspace: '', is_active: true },
     });
     expect(res2.error).toBe('Введіть токен бота');
-    expect(telegramBotsApi.createTelegramBot).not.toHaveBeenCalled();
+    expect(api.createTelegramBot).not.toHaveBeenCalled();
   });
 
   it('handles editing a bot without changing token', async () => {
@@ -297,7 +296,7 @@ describe('useTelegramBots hook logic', () => {
       last_error: '',
     };
 
-    vi.spyOn(telegramBotsApi, 'updateTelegramBot').mockResolvedValue(updatedBot);
+    vi.spyOn(api, 'updateTelegramBot').mockResolvedValue(updatedBot);
 
     let hookValue;
     function TestComponent() {
@@ -318,7 +317,7 @@ describe('useTelegramBots hook logic', () => {
 
     const result = await hookValue.handleSubmit();
 
-    expect(telegramBotsApi.updateTelegramBot).toHaveBeenCalledWith(7, {
+    expect(api.updateTelegramBot).toHaveBeenCalledWith(7, {
       name: 'Оновлений бот',
       workspace: null,
       is_active: false,
@@ -334,7 +333,7 @@ describe('useTelegramBots hook logic', () => {
       is_active: true,
       token_masked: 'new:***',
     };
-    vi.spyOn(telegramBotsApi, 'updateTelegramBot').mockResolvedValue(updatedBot);
+    vi.spyOn(api, 'updateTelegramBot').mockResolvedValue(updatedBot);
 
     let hookValue;
     function TestComponent() {
@@ -355,7 +354,7 @@ describe('useTelegramBots hook logic', () => {
 
     await hookValue.handleSubmit();
 
-    expect(telegramBotsApi.updateTelegramBot).toHaveBeenCalledWith(8, {
+    expect(api.updateTelegramBot).toHaveBeenCalledWith(8, {
       name: 'Бот 8',
       token: 'new_raw_token_here',
       workspace: null,
@@ -378,7 +377,7 @@ describe('useTelegramBots hook logic', () => {
       is_active: true,
       last_error: '',
     };
-    vi.spyOn(telegramBotsApi, 'verifyTelegramBot').mockResolvedValue(verifiedBot);
+    vi.spyOn(api, 'verifyTelegramBot').mockResolvedValue(verifiedBot);
 
     let hookValue;
     function TestComponent() {
@@ -389,14 +388,14 @@ describe('useTelegramBots hook logic', () => {
 
     const result = await hookValue.handleVerify(9);
 
-    expect(telegramBotsApi.verifyTelegramBot).toHaveBeenCalledWith(9);
+    expect(api.verifyTelegramBot).toHaveBeenCalledWith(9);
     expect(result).toEqual(verifiedBot);
   });
 
   it('handles deleting a bot when confirmed', async () => {
     const bot = { id: 11, name: 'Бот на видалення' };
     vi.spyOn(window, 'confirm').mockReturnValue(true);
-    vi.spyOn(telegramBotsApi, 'deleteTelegramBot').mockResolvedValue(true);
+    vi.spyOn(api, 'deleteTelegramBot').mockResolvedValue(true);
 
     let hookValue;
     function TestComponent() {
@@ -408,14 +407,14 @@ describe('useTelegramBots hook logic', () => {
     const deleted = await hookValue.handleDelete(11, 'Бот на видалення');
 
     expect(window.confirm).toHaveBeenCalledWith('Видалити телеграм-бота "Бот на видалення"?');
-    expect(telegramBotsApi.deleteTelegramBot).toHaveBeenCalledWith(11);
+    expect(api.deleteTelegramBot).toHaveBeenCalledWith(11);
     expect(deleted).toBe(true);
   });
 
   it('cancels deletion when user declines confirmation', async () => {
     const bot = { id: 12, name: 'Важливий бот' };
     vi.spyOn(window, 'confirm').mockReturnValue(false);
-    vi.spyOn(telegramBotsApi, 'deleteTelegramBot');
+    vi.spyOn(api, 'deleteTelegramBot');
 
     let hookValue;
     function TestComponent() {
@@ -426,13 +425,13 @@ describe('useTelegramBots hook logic', () => {
 
     const deleted = await hookValue.handleDelete(12, 'Важливий бот');
 
-    expect(telegramBotsApi.deleteTelegramBot).not.toHaveBeenCalled();
+    expect(api.deleteTelegramBot).not.toHaveBeenCalled();
     expect(deleted).toBe(false);
   });
 
   it('handles verifyTelegramBot failure and updates error state gracefully', async () => {
     const bot = { id: 13, name: 'Бот з помилкою' };
-    vi.spyOn(telegramBotsApi, 'verifyTelegramBot').mockRejectedValue(
+    vi.spyOn(api, 'verifyTelegramBot').mockRejectedValue(
       new Error('Telegram API timeout'),
     );
 
@@ -451,7 +450,7 @@ describe('useTelegramBots hook logic', () => {
   it('handles deleteTelegramBot failure and updates error state gracefully', async () => {
     const bot = { id: 14, name: 'Бот не видаляється' };
     vi.spyOn(window, 'confirm').mockReturnValue(true);
-    vi.spyOn(telegramBotsApi, 'deleteTelegramBot').mockRejectedValue(
+    vi.spyOn(api, 'deleteTelegramBot').mockRejectedValue(
       new Error('Database lock error'),
     );
 
@@ -468,7 +467,7 @@ describe('useTelegramBots hook logic', () => {
   });
 
   it('handles updateTelegramBot failure and updates error state gracefully', async () => {
-    vi.spyOn(telegramBotsApi, 'updateTelegramBot').mockRejectedValue(
+    vi.spyOn(api, 'updateTelegramBot').mockRejectedValue(
       new Error('Validation error on server'),
     );
 

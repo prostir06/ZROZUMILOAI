@@ -1,13 +1,20 @@
 import { safeJson } from '../utils/safeJson.js';
 
 function extractTelegramMutationError(error, fallback) {
-  return error.token?.[0]
+  if (!error) return fallback;
+  if (typeof error === 'string') return error;
+  if (Array.isArray(error)) return error[0] || fallback;
+  const fieldMsg = error.token?.[0]
     || error.name?.[0]
     || error.workspace?.[0]
-    || error.detail
-    || error.error
-    || Object.values(error).flat()[0]
-    || fallback;
+    || (typeof error.detail === 'string' ? error.detail : null)
+    || (typeof error.error === 'string' ? error.error : null);
+  if (fieldMsg) return fieldMsg;
+  if (typeof error === 'object') {
+    const first = Object.values(error).flat()[0];
+    if (typeof first === 'string') return first;
+  }
+  return fallback;
 }
 
 async function parseJsonOrThrow(response) {
@@ -23,7 +30,7 @@ export const telegramApiMethods = {
     const response = await this.request('/telegram-bots/');
     if (!response.ok) {
       const error = await safeJson(response, {});
-      throw new Error(error.detail || error.error || 'Не вдалося отримати список телеграм-ботів');
+      throw new Error(extractTelegramMutationError(error, 'Не вдалося отримати список телеграм-ботів'));
     }
     return parseJsonOrThrow(response);
   },
@@ -58,7 +65,7 @@ export const telegramApiMethods = {
     });
     if (!response.ok) {
       const error = await safeJson(response, {});
-      throw new Error(error.detail || error.error || 'Не вдалося видалити телеграм-бота');
+      throw new Error(extractTelegramMutationError(error, 'Не вдалося видалити телеграм-бота'));
     }
     return true;
   },
@@ -69,7 +76,7 @@ export const telegramApiMethods = {
     });
     if (!response.ok) {
       const error = await safeJson(response, {});
-      throw new Error(error.error || error.detail || 'Не вдалося перевірити токен телеграм-бота');
+      throw new Error(extractTelegramMutationError(error, 'Не вдалося перевірити токен телеграм-бота'));
     }
     return parseJsonOrThrow(response);
   },

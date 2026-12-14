@@ -95,6 +95,10 @@ p {
   color: var(--color-text);
 }
 
+.text-muted {
+  color: var(--color-text-muted);
+}
+
 a {
   color: var(--color-primary);
   text-decoration: none;

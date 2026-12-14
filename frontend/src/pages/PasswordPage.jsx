@@ -48,7 +48,7 @@ function PasswordPage() {
       {error && <div className="alert alert--error" role="alert">{error}</div>}
       {success && <div className="alert alert--success" role="status">{success}</div>}
 
-      <section className="section card" style={{ maxWidth: '480px' }}>
+      <section className="section card card--narrow">
         <form onSubmit={handleSubmit} className="form">
           <div className="form__group">
             <label htmlFor="current_password">Поточний пароль</label>

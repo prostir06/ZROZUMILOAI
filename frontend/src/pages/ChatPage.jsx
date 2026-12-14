@@ -37,6 +37,8 @@ function ChatPage() {
   const skipSaveRef = useRef(false);
   // Tracks newly created chat ID to skip redundant getChat refetch right after navigate.
   const localChatIdRef = useRef(null);
+  // Preserves explicit "Без workspace" selection or workspace: null saved chat from auto-select override.
+  const manualNoWorkspaceRef = useRef(false);
 
   const activeSidebarChat = useMemo(
     () => (chatId ? chats.find((item) => String(item.id) === String(chatId)) : null),
@@ -155,6 +157,7 @@ function ChatPage() {
 
   useEffect(() => {
     if (routeWorkspaceId) {
+      manualNoWorkspaceRef.current = false;
       setSelectedWorkspaceId(routeWorkspaceId);
       return;
     }
@@ -174,7 +177,7 @@ function ChatPage() {
   }, [workspaceLocked, activeWorkspace, workspaceModels, selectedModel]);
 
   useEffect(() => {
-    if (workspaceLocked || !selectedModel || selectedWorkspaceId) {
+    if (workspaceLocked || !selectedModel || selectedWorkspaceId || manualNoWorkspaceRef.current) {
       return;
     }
     const matches = workspaces.filter((ws) => ws.model_names?.includes(selectedModel));
@@ -227,9 +230,8 @@ function ChatPage() {
         if (data.model) {
           setSelectedModel(data.model);
         }
-        if (data.workspace) {
-          setSelectedWorkspaceId(String(data.workspace));
-        }
+        manualNoWorkspaceRef.current = !data.workspace;
+        setSelectedWorkspaceId(data.workspace ? String(data.workspace) : '');
       })
       .catch((err) => {
         if (cancelled) return;
@@ -289,6 +291,7 @@ function ChatPage() {
   ]);
 
   const handleSelectWorkspace = useCallback((value) => {
+    manualNoWorkspaceRef.current = !value;
     setSelectedWorkspaceId(value);
     if (value) {
       navigate(`/workspace/${value}`, { replace: true });

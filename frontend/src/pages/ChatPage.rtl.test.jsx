@@ -593,4 +593,78 @@ describe('ChatPage RTL interactions', () => {
     expect(screen.queryByText('Старий запит користувача')).not.toBeInTheDocument();
     expect(screen.queryByText('Попередня відповідь асистента')).not.toBeInTheDocument();
   });
+
+  it('keeps "Без workspace" selected when admin explicitly clears workspace despite unique model match', async () => {
+    vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({ isAdmin: true });
+    vi.spyOn(WorkspaceContextModule, 'useWorkspaces').mockReturnValue({
+      workspaces: [SAMPLE_WORKSPACE],
+    });
+    const createChatSpy = vi.spyOn(api, 'createChat').mockResolvedValue({ id: 201 });
+    const streamSpy = vi.spyOn(api, 'chatStream').mockImplementation(
+      async (_model, _messages, onChunk) => {
+        onChunk({ message: { content: 'Відповідь без workspace.' } });
+      },
+    );
+
+    renderChatAt('/');
+
+    const workspaceSelect = await screen.findByLabelText('Оберіть workspace');
+    // Initially auto-selected because llama3.2:latest uniquely belongs to SAMPLE_WORKSPACE
+    await waitFor(() => expect(workspaceSelect).toHaveValue('10'));
+
+    // Admin explicitly chooses "Без workspace"
+    fireEvent.change(workspaceSelect, { target: { value: '' } });
+
+    await waitFor(() => expect(workspaceSelect).toHaveValue(''));
+    // Give effects a tick to ensure auto-select does not override the choice
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(workspaceSelect).toHaveValue('');
+
+    const textarea = screen.getByLabelText('Текст повідомлення');
+    fireEvent.change(textarea, { target: { value: 'Запит без воркспейсу' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Надіслати' }));
+
+    await waitFor(() => {
+      expect(createChatSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          model: 'llama3.2:latest',
+          workspace: null,
+        }),
+      );
+      expect(streamSpy).toHaveBeenCalledWith(
+        'llama3.2:latest',
+        [{ role: 'user', content: 'Запит без воркспейсу' }],
+        expect.any(Function),
+        null,
+        expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      );
+    });
+  });
+
+  it('keeps "Без workspace" when admin loads a saved chat with workspace: null despite unique model match', async () => {
+    vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({ isAdmin: true });
+    vi.spyOn(WorkspaceContextModule, 'useWorkspaces').mockReturnValue({
+      workspaces: [SAMPLE_WORKSPACE],
+    });
+    vi.spyOn(api, 'getChat').mockResolvedValue({
+      id: 202,
+      title: 'Чат без workspace',
+      model: 'llama3.2:latest',
+      workspace: null,
+      messages: [
+        { role: 'user', content: 'Привіт' },
+        { role: 'assistant', content: 'Вітаю!' },
+      ],
+    });
+
+    renderChatAt('/chat/202');
+
+    expect(await screen.findByRole('heading', { name: 'Чат без workspace' })).toBeInTheDocument();
+    const workspaceSelect = screen.getByLabelText('Оберіть workspace');
+    expect(workspaceSelect).toHaveValue('');
+
+    // Give effects a tick to ensure auto-select does not override workspace: null
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(workspaceSelect).toHaveValue('');
+  });
 });

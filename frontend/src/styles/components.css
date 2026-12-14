@@ -119,6 +119,10 @@
   font-weight: 500;
 }
 
+.card--narrow {
+  max-width: 480px;
+}
+
 /* Auth Cards */
 .auth-page {
   min-height: 100vh;
@@ -161,6 +165,23 @@
   margin-top: 1.5rem;
   font-size: 0.875rem;
   color: var(--color-text-muted);
+}
+
+/* Workspace Form Sections */
+.workspaces-section--divided {
+  margin-top: 1.5rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--color-border-subtle);
+}
+
+.workspaces-section--divided-compact {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--color-border-subtle);
+}
+
+.workspaces-section__subtitle {
+  margin-bottom: 1rem;
 }
 
 /* Dropdowns */

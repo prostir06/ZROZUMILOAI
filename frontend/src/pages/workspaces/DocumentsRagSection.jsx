@@ -23,11 +23,10 @@ export default function DocumentsRagSection({
   return (
     <div
       id="documents-rag-section"
-      className="form workspaces-section workspaces-section--rag"
-      style={{ marginTop: '1.5rem', paddingTop: '1.5rem', borderTop: '1px solid var(--color-border-subtle)' }}
+      className="form workspaces-section workspaces-section--rag workspaces-section--divided"
     >
       <h4 className="section__title">Документи (RAG)</h4>
-      <p className="auth-card__subtitle" style={{ marginBottom: '1rem' }}>
+      <p className="auth-card__subtitle workspaces-section__subtitle">
         Завантажте TXT, MD або PDF. При чаті модель отримує релевантні фрагменти з цих документів.
         Потрібна embedding-модель Ollama: <code>nomic-embed-text</code>.
       </p>

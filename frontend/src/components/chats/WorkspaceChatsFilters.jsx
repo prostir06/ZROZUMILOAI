@@ -14,7 +14,7 @@ export default function WorkspaceChatsFilters({
   total,
 }) {
   return (
-    <div className="form__row" style={{ marginBottom: '1rem', gap: '1rem', flexWrap: 'wrap' }}>
+    <div className="form__row form__row--filters">
       <div className="form__group">
         <label htmlFor="filter_workspace">Робочий простір</label>
         <select
@@ -87,7 +87,7 @@ export default function WorkspaceChatsFilters({
           <option value="">Без оцінки</option>
         </select>
       </div>
-      <p className="auth-card__subtitle" style={{ alignSelf: 'end' }}>
+      <p className="auth-card__subtitle form__group--end">
         Показано {shownCount} з {total}
       </p>
     </div>

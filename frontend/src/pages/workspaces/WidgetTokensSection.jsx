@@ -14,11 +14,10 @@ export default function WidgetTokensSection({
 }) {
   return (
     <div
-      className="form workspaces-section workspaces-section--tokens"
-      style={{ marginTop: '1.5rem', paddingTop: '1.5rem', borderTop: '1px solid var(--color-border-subtle)' }}
+      className="form workspaces-section workspaces-section--tokens workspaces-section--divided"
     >
       <h4 className="section__title">Widget token для embed</h4>
-      <p className="auth-card__subtitle" style={{ marginBottom: '1rem' }}>
+      <p className="auth-card__subtitle workspaces-section__subtitle">
         Створіть token для віджета на сторонньому сайті. Повний token показується один раз.
         Опційний course id фіксує Meilisearch-фільтр (клієнт не зможе перевизначити).
       </p>
@@ -42,7 +41,7 @@ export default function WidgetTokensSection({
             placeholder="course-v1:org+course+run"
           />
         </div>
-        <div className="form__group" style={{ alignSelf: 'end' }}>
+        <div className="form__group form__group--end">
           <button type="button" className="btn btn--primary" onClick={onCreateToken}>
             Створити token
           </button>

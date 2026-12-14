@@ -3,9 +3,9 @@
  */
 export default function MeilisearchSection({ form, setForm }) {
   return (
-    <div className="form workspaces-section workspaces-section--meili" style={{ marginTop: '1rem', paddingTop: '1rem', borderTop: '1px solid var(--color-border-subtle)' }}>
+    <div className="form workspaces-section workspaces-section--meili workspaces-section--divided-compact">
       <h4 className="section__title">Пошук Open edX (Meilisearch)</h4>
-      <p className="auth-card__subtitle" style={{ marginBottom: '1rem' }}>
+      <p className="auth-card__subtitle workspaces-section__subtitle">
         Meilisearch Tutor: префікс <code>tutor_</code>, індекси
         <code>tutor_course_info</code> та <code>tutor_courseware_content</code>.
       </p>

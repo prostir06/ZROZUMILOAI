@@ -3,7 +3,6 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../api/client';
-import * as telegramBotsApi from '../api/telegramBots';
 import TelegramBotsPage from './TelegramBotsPage';
 
 const SAMPLE_WORKSPACES = [
@@ -26,7 +25,7 @@ const INITIAL_BOT = {
 describe('TelegramBotsPage RTL interactions', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
-    vi.spyOn(telegramBotsApi, 'getTelegramBots').mockResolvedValue([INITIAL_BOT]);
+    vi.spyOn(api, 'getTelegramBots').mockResolvedValue([INITIAL_BOT]);
     vi.spyOn(api, 'getWorkspaces').mockResolvedValue(SAMPLE_WORKSPACES);
   });
 
@@ -36,7 +35,7 @@ describe('TelegramBotsPage RTL interactions', () => {
   });
 
   it('loads and displays bots table and creates a new bot via modal', async () => {
-    const createSpy = vi.spyOn(telegramBotsApi, 'createTelegramBot').mockResolvedValue({
+    const createSpy = vi.spyOn(api, 'createTelegramBot').mockResolvedValue({
       id: 2,
       name: 'Новий бот',
       bot_username: 'new_course_bot',
@@ -77,16 +76,16 @@ describe('TelegramBotsPage RTL interactions', () => {
   });
 
   it('edits bot without token, verifies token, and deletes bot on confirmation', async () => {
-    const updateSpy = vi.spyOn(telegramBotsApi, 'updateTelegramBot').mockResolvedValue({
+    const updateSpy = vi.spyOn(api, 'updateTelegramBot').mockResolvedValue({
       ...INITIAL_BOT,
       name: 'Оновлений бот',
     });
-    const verifySpy = vi.spyOn(telegramBotsApi, 'verifyTelegramBot').mockResolvedValue({
+    const verifySpy = vi.spyOn(api, 'verifyTelegramBot').mockResolvedValue({
       ...INITIAL_BOT,
       name: 'Оновлений бот',
       bot_username: 'verified_bot',
     });
-    const deleteSpy = vi.spyOn(telegramBotsApi, 'deleteTelegramBot').mockResolvedValue(true);
+    const deleteSpy = vi.spyOn(api, 'deleteTelegramBot').mockResolvedValue(true);
     vi.spyOn(window, 'confirm').mockReturnValue(true);
 
     render(<TelegramBotsPage />);

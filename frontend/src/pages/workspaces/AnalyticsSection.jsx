@@ -106,18 +106,13 @@ export default function AnalyticsSection({
 
   return (
     <div
-      className="form workspaces-section workspaces-section--analytics"
+      className="form workspaces-section workspaces-section--analytics workspaces-section--divided"
       id="workspace-analytics-section"
-      style={{
-        marginTop: '1.5rem',
-        paddingTop: '1.5rem',
-        borderTop: '1px solid var(--color-border-subtle)',
-      }}
     >
       <div className="analytics-header">
         <div>
           <h4 className="section__title">Аналітика та прогалини знань</h4>
-          <p className="auth-card__subtitle" style={{ marginBottom: '1rem' }}>
+          <p className="auth-card__subtitle workspaces-section__subtitle">
             Показники якості відповідей, задоволеність студентів (CSAT) та невідповіді для бази знань RAG.
           </p>
         </div>
@@ -152,13 +147,13 @@ export default function AnalyticsSection({
       </div>
 
       {error && (
-        <div className="alert alert--error" role="alert" style={{ marginBottom: '1rem' }}>
+        <div className="alert alert--error analytics-section__alert" role="alert">
           {error}
         </div>
       )}
 
       {loading && !analytics ? (
-        <div className="page-loading" style={{ minHeight: '120px' }}>
+        <div className="page-loading analytics-section__loading">
           <div className="spinner" />
         </div>
       ) : (
@@ -167,12 +162,12 @@ export default function AnalyticsSection({
 
           <TimelineChart timeline={analytics?.timeline} isLoading={loading} />
 
-          <div className="knowledge-gaps-section" style={{ marginTop: '1.75rem' }}>
-            <div className="section__subheading" style={{ marginBottom: '0.75rem' }}>
-              <h5 className="section__subtitle" style={{ fontSize: '1.05rem', margin: 0 }}>
+          <div className="knowledge-gaps-section">
+            <div className="section__subheading knowledge-gaps-section__header">
+              <h5 className="section__subtitle knowledge-gaps-section__title">
                 Черга прогалин знань (Knowledge Gaps)
               </h5>
-              <p className="auth-card__subtitle" style={{ fontSize: '0.85rem', margin: '0.25rem 0 0 0' }}>
+              <p className="auth-card__subtitle knowledge-gaps-section__subtitle">
                 Запити студентів із низькою впевненістю або негативною оцінкою. Додайте матеріали до бази RAG нижче.
               </p>
             </div>

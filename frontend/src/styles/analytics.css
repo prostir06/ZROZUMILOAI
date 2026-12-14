@@ -184,9 +184,32 @@
   gap: 0.35rem;
 }
 
+.analytics-section__alert {
+  margin-bottom: 1rem;
+}
+
+.analytics-section__loading {
+  min-height: 120px;
+}
+
 /* Knowledge Gaps Table */
 .knowledge-gaps-section {
   width: 100%;
+  margin-top: 1.75rem;
+}
+
+.knowledge-gaps-section__header {
+  margin-bottom: 0.75rem;
+}
+
+.knowledge-gaps-section__title {
+  font-size: 1.05rem;
+  margin: 0;
+}
+
+.knowledge-gaps-section__subtitle {
+  font-size: 0.85rem;
+  margin: 0.25rem 0 0;
 }
 
 .knowledge-gaps-wrapper {

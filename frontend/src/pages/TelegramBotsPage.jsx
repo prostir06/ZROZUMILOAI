@@ -1,12 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api/client.js';
-import {
-  createTelegramBot,
-  deleteTelegramBot,
-  getTelegramBots,
-  updateTelegramBot,
-  verifyTelegramBot,
-} from '../api/telegramBots.js';
 import TelegramBotFormModal from '../components/telegram/TelegramBotFormModal.jsx';
 import TelegramBotsTable from '../components/telegram/TelegramBotsTable.jsx';
 
@@ -40,7 +33,7 @@ export function useTelegramBots({
     setError('');
     try {
       const [fetchedBots, fetchedWorkspaces] = await Promise.all([
-        getTelegramBots(),
+        api.getTelegramBots(),
         api.getWorkspaces().catch((err) => {
           console.error('Failed to load workspaces for telegram bots form:', err);
           return [];
@@ -132,7 +125,7 @@ export function useTelegramBots({
           return { error: msg };
         }
 
-        const newBot = await createTelegramBot({
+        const newBot = await api.createTelegramBot({
           name,
           token,
           workspace: workspaceId,
@@ -156,7 +149,7 @@ export function useTelegramBots({
           payload.token = activeForm.token.trim();
         }
 
-        const updatedBot = await updateTelegramBot(activeEditingId, payload);
+        const updatedBot = await api.updateTelegramBot(activeEditingId, payload);
         setBots((prev) => prev.map((b) => (b.id === activeEditingId ? updatedBot : b)));
         setNotice({
           type: 'success',
@@ -185,7 +178,7 @@ export function useTelegramBots({
     setError('');
     setNotice(null);
     try {
-      await deleteTelegramBot(botId);
+      await api.deleteTelegramBot(botId);
       setBots((prev) => prev.filter((b) => b.id !== botId));
       setNotice({
         type: 'success',
@@ -208,7 +201,7 @@ export function useTelegramBots({
     setError('');
     setNotice(null);
     try {
-      const verifiedBot = await verifyTelegramBot(botId);
+      const verifiedBot = await api.verifyTelegramBot(botId);
       setBots((prev) => prev.map((b) => (b.id === botId ? verifiedBot : b)));
       setNotice({
         type: 'success',

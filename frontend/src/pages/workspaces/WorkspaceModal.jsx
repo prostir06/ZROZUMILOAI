@@ -211,10 +211,7 @@ export default function WorkspaceModal({
                         {bot.name}
                         {bot.bot_username ? ` (@${bot.bot_username})` : ''}
                         {bot.workspace && bot.workspace !== editingId && (
-                          <small
-                            className="text-muted"
-                            style={{ color: 'var(--color-text-muted)' }}
-                          >
+                          <small className="text-muted">
                             {` (зараз у: ${bot.workspace_name})`}
                           </small>
                         )}

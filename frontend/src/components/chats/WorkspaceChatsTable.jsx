@@ -39,7 +39,7 @@ export default function WorkspaceChatsTable({
       <>
         <p className="empty-state">Записів чатів ще немає.</p>
         {(canPrev || canNext) && (
-          <div className="form__actions" style={{ marginTop: '1rem' }}>
+          <div className="form__actions form__actions--spaced">
             <button
               type="button"
               className="btn btn--ghost btn--sm"
@@ -138,7 +138,7 @@ export default function WorkspaceChatsTable({
           </tbody>
         </table>
       </div>
-      <div className="form__actions" style={{ marginTop: '1rem' }}>
+      <div className="form__actions form__actions--spaced">
         <button
           type="button"
           className="btn btn--ghost btn--sm"
