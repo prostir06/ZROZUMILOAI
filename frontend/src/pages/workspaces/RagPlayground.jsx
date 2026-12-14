@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client';
+import '../../styles/analytics.css';
 
 const TOP_K_OPTIONS = [3, 5, 10];
 

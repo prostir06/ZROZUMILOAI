@@ -5,6 +5,13 @@ on:
     branches: [main, master]
   pull_request:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   backend:
     runs-on: ubuntu-latest
@@ -37,13 +44,16 @@ jobs:
         run: |
           pip install 'pip-licenses>=5.0,<6.0'
           python -m piplicenses --from=mixed --fail-on='GNU General Public License v2 (GPLv2);GNU General Public License v3 (GPLv3);GNU Affero General Public License v3 (AGPLv3);AGPL;GPL'
-      - name: Run tests
+      - name: Run tests with coverage
         env:
           USE_SQLITE: 'True'
           DJANGO_SECRET_KEY: test-secret-key-at-least-32-chars!!
           CELERY_TASK_ALWAYS_EAGER: 'True'
           ALLOW_REGISTRATION: 'True'
-        run: python manage.py test --verbosity=1
+        run: |
+          pip install 'coverage>=7.6,<8.0'
+          python -m coverage run manage.py test --verbosity=1
+          python -m coverage report --skip-covered
 
   backend-postgres:
     runs-on: ubuntu-latest
@@ -158,12 +168,19 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
       - name: Build core images
-        run: docker compose build backend worker frontend
+        run: docker compose build backend worker telegram_poller frontend
       - name: Start core services without pulling ollama
         run: |
           docker compose up -d --wait db redis
           docker compose up -d --no-deps --wait backend
+          docker compose up -d --no-deps --wait worker
           docker compose up -d --no-deps --wait frontend
+      - name: Verify core services status
+        run: |
+          docker compose ps
+          for svc in backend worker frontend; do
+            docker compose ps --status running --services | grep -qx "$svc"
+          done
       - name: Smoke-probe HTTP endpoints
         run: |
           curl -fsS http://127.0.0.1/api/health/ | python3 -c "import json,sys; d=json.load(sys.stdin); assert d['database']=='ok' and d['cache']=='ok', d"

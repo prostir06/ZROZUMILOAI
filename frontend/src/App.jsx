@@ -2,6 +2,7 @@ import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { useAuth } from './context/AuthContext';
 import Layout from './components/Layout';
+import ErrorBoundary from './components/ErrorBoundary';
 import LoginPage from './pages/LoginPage';
 import RegisterPage from './pages/RegisterPage';
 import ChatHomePage from './pages/ChatHomePage';
@@ -90,54 +91,56 @@ function App() {
   }
 
   return (
-    <Suspense fallback={<RouteFallback />}>
-      <Routes>
-        <Route
-          path="/login"
-          element={isAuthenticated ? <Navigate to="/" replace /> : <LoginPage />}
-        />
-        <Route path="/register" element={<RegisterRoute />} />
-        <Route
-          path="/"
-          element={(
-            <PrivateRoute>
-              <Layout />
-            </PrivateRoute>
-          )}
-        >
-          <Route index element={<ChatHomePage />} />
-          <Route path="workspace/:workspaceId" element={<ChatPage />} />
-          <Route path="chat/:chatId" element={<ChatPage />} />
-          <Route path="appearance" element={<Navigate to="/profile/appearance" replace />} />
-          <Route path="profile" element={<ProfileLayout />}>
-            <Route index element={<Navigate to="/profile/appearance" replace />} />
-            <Route path="appearance" element={<AppearancePage />} />
-            <Route path="password" element={<PasswordPage />} />
-          </Route>
-          <Route path="models" element={<Navigate to="/admin/models" replace />} />
-          <Route path="users" element={<Navigate to="/admin/users" replace />} />
-          <Route path="backups" element={<Navigate to="/admin/backups" replace />} />
+    <ErrorBoundary>
+      <Suspense fallback={<RouteFallback />}>
+        <Routes>
           <Route
-            path="admin"
+            path="/login"
+            element={isAuthenticated ? <Navigate to="/" replace /> : <LoginPage />}
+          />
+          <Route path="/register" element={<RegisterRoute />} />
+          <Route
+            path="/"
             element={(
-              <CuratorOrAdminRoute>
-                <AdminLayout />
-              </CuratorOrAdminRoute>
+              <PrivateRoute>
+                <Layout />
+              </PrivateRoute>
             )}
           >
-            <Route index element={<AdminIndexRedirect />} />
-            <Route path="dashboard" element={<AdminRoute><DashboardPage /></AdminRoute>} />
-            <Route path="workspaces" element={<WorkspacesPage />} />
-            <Route path="telegram-bots" element={<AdminRoute><TelegramBotsPage /></AdminRoute>} />
-            <Route path="chats" element={<WorkspaceChatsPage />} />
-            <Route path="models" element={<AdminRoute><ModelsPage /></AdminRoute>} />
-            <Route path="users" element={<AdminRoute><UsersPage /></AdminRoute>} />
-            <Route path="backups" element={<AdminRoute><BackupPage /></AdminRoute>} />
+            <Route index element={<ChatHomePage />} />
+            <Route path="workspace/:workspaceId" element={<ChatPage />} />
+            <Route path="chat/:chatId" element={<ChatPage />} />
+            <Route path="appearance" element={<Navigate to="/profile/appearance" replace />} />
+            <Route path="profile" element={<ProfileLayout />}>
+              <Route index element={<Navigate to="/profile/appearance" replace />} />
+              <Route path="appearance" element={<AppearancePage />} />
+              <Route path="password" element={<PasswordPage />} />
+            </Route>
+            <Route path="models" element={<Navigate to="/admin/models" replace />} />
+            <Route path="users" element={<Navigate to="/admin/users" replace />} />
+            <Route path="backups" element={<Navigate to="/admin/backups" replace />} />
+            <Route
+              path="admin"
+              element={(
+                <CuratorOrAdminRoute>
+                  <AdminLayout />
+                </CuratorOrAdminRoute>
+              )}
+            >
+              <Route index element={<AdminIndexRedirect />} />
+              <Route path="dashboard" element={<AdminRoute><DashboardPage /></AdminRoute>} />
+              <Route path="workspaces" element={<WorkspacesPage />} />
+              <Route path="telegram-bots" element={<AdminRoute><TelegramBotsPage /></AdminRoute>} />
+              <Route path="chats" element={<WorkspaceChatsPage />} />
+              <Route path="models" element={<AdminRoute><ModelsPage /></AdminRoute>} />
+              <Route path="users" element={<AdminRoute><UsersPage /></AdminRoute>} />
+              <Route path="backups" element={<AdminRoute><BackupPage /></AdminRoute>} />
+            </Route>
           </Route>
-        </Route>
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
-    </Suspense>
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </Suspense>
+    </ErrorBoundary>
   );
 }
 

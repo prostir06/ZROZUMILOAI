@@ -11,7 +11,7 @@ fi
 
 ROLE="${APP_ROLE:-web}"
 
-# Спільна ініціалізація БД лише для web; worker пропускає collectstatic/ensure_admin.
+# Спільна ініціалізація БД лише для web; worker пропускає migrate/ensure_admin.
 if [ "$ROLE" = "web" ]; then
   if [ "${FORCE_DB_RESTORE:-0}" = "1" ]; then
     echo "FORCE_DB_RESTORE=1 — перевірка теки backup..."
@@ -19,7 +19,6 @@ if [ "$ROLE" = "web" ]; then
   fi
   python manage.py migrate --noinput
   python manage.py ensure_admin
-  python manage.py collectstatic --noinput
 elif [ "$ROLE" = "worker" ] || [ "$ROLE" = "poller" ]; then
   # Worker та poller стартують після готовності web (service_healthy) і не запускають міграції,
   # що виключає гонку створення таблиць у Postgres (pg_type_typname_nsp_index).

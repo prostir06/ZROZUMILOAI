@@ -6,6 +6,7 @@ import { useChats } from '../context/ChatContext';
 import { useOptionalHandoff } from '../context/HandoffContext';
 import { useWorkspaces } from '../context/WorkspaceContext';
 import { useChatScroll } from '../hooks/useChatScroll';
+import { useChatSession } from '../hooks/useChatSession';
 import { useChatStream } from '../hooks/useChatStream';
 import ChatEmptyState from '../components/chat/ChatEmptyState';
 import ChatExportMenu from '../components/chat/ChatExportMenu';
@@ -30,74 +31,38 @@ function ChatPage() {
   const [messages, setMessages] = useState([]);
   const [title, setTitle] = useState('Новий чат');
   const [input, setInput] = useState('');
-  const [loadingChat, setLoadingChat] = useState(!!chatId);
 
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
   const messagesEndRef = useRef(null);
   const messagesContainerRef = useRef(null);
-  const skipSaveRef = useRef(false);
-  // Tracks newly created chat ID to skip redundant getChat refetch right after navigate.
-  const localChatIdRef = useRef(null);
   // Preserves explicit "Без workspace" selection or workspace: null saved chat from auto-select override.
   const manualNoWorkspaceRef = useRef(false);
   // Monotonic stream session ID so switching chats mid-stream ignores stale chunks/callbacks.
   const streamSessionRef = useRef(0);
 
-  const activeSidebarChat = useMemo(
-    () => (chatId ? chats.find((item) => String(item.id) === String(chatId)) : null),
-    [chats, chatId],
-  );
-  const titleRef = useRef(title);
-  titleRef.current = title;
-  // Title applied from sidebar rename; suppresses one redundant autosave pass.
-  const syncedTitleRef = useRef(null);
-  // Ensures an already-queued autosave is not cancelled by an external sidebar rename.
-  const hasPendingAutosaveRef = useRef(false);
-  const prevChatIdRef = useRef(chatId);
-  const prevSidebarTitleRef = useRef(activeSidebarChat?.title ?? null);
-  // Buffers a sidebar rename arriving while getChat is in flight so it applies after load.
-  const sidebarRenamedDuringLoadRef = useRef(null);
-
-  useEffect(() => {
-    if (prevChatIdRef.current !== chatId) {
-      prevChatIdRef.current = chatId;
-      prevSidebarTitleRef.current = activeSidebarChat?.title ?? null;
-      syncedTitleRef.current = null;
-      hasPendingAutosaveRef.current = false;
-      sidebarRenamedDuringLoadRef.current = null;
-      return;
-    }
-
-    const nextSidebarTitle = activeSidebarChat?.title ?? null;
-    if (!chatId || !nextSidebarTitle) {
-      prevSidebarTitleRef.current = nextSidebarTitle;
-      return;
-    }
-
-    if (loadingChat) {
-      if (prevSidebarTitleRef.current !== null && prevSidebarTitleRef.current !== nextSidebarTitle) {
-        sidebarRenamedDuringLoadRef.current = nextSidebarTitle;
-      }
-      prevSidebarTitleRef.current = nextSidebarTitle;
-      return;
-    }
-
-    const pendingLoadRename = sidebarRenamedDuringLoadRef.current;
-    sidebarRenamedDuringLoadRef.current = null;
-
-    const sidebarChanged =
-      prevSidebarTitleRef.current !== null && prevSidebarTitleRef.current !== nextSidebarTitle;
-    const candidateTitle = pendingLoadRename || (sidebarChanged ? nextSidebarTitle : null);
-
-    if (candidateTitle && candidateTitle !== titleRef.current) {
-      syncedTitleRef.current = candidateTitle;
-      setTitle(candidateTitle);
-    }
-    prevSidebarTitleRef.current = nextSidebarTitle;
-  }, [chatId, loadingChat, activeSidebarChat?.title]);
-
   const workspaceLocked = !isAdmin;
 
   const { streaming, loading, startStream, abortStream } = useChatStream();
+
+  const { loadingChat, skipSaveRef, localChatIdRef } = useChatSession({
+    chatId,
+    routeWorkspaceId,
+    chats,
+    messages,
+    title,
+    selectedModel,
+    selectedWorkspaceId,
+    streaming,
+    setMessages,
+    setTitle,
+    setSelectedModel,
+    setSelectedWorkspaceId,
+    manualNoWorkspaceRef,
+    streamSessionRef,
+    abortStream,
+    navigate,
+  });
 
   const { isAtBottomRef, showScrollButton, scrollToBottom } = useChatScroll({
     containerRef: messagesContainerRef,
@@ -197,103 +162,6 @@ function ChatPage() {
       setSelectedModel(availableModels[0].name);
     }
   }, [availableModels, selectedModel]);
-
-  useEffect(() => {
-    if (chatId && String(localChatIdRef.current) === chatId) {
-      localChatIdRef.current = null;
-      setLoadingChat(false);
-      return undefined;
-    }
-
-    streamSessionRef.current += 1;
-    abortStream();
-
-    if (!chatId) {
-      setMessages([]);
-      setTitle('Новий чат');
-      if (!routeWorkspaceId) {
-        setSelectedWorkspaceId('');
-      }
-      setLoadingChat(false);
-      skipSaveRef.current = true;
-      localChatIdRef.current = null;
-      return undefined;
-    }
-
-    setLoadingChat(true);
-    skipSaveRef.current = true;
-
-    // Ignore stale responses/rejections if chatId changes or component unmounts mid-request.
-    let cancelled = false;
-    let skipSaveTimer = null;
-
-    api.getChat(chatId)
-      .then((data) => {
-        if (cancelled) return;
-        setMessages(data.messages || []);
-        setTitle(data.title || 'Новий чат');
-        if (data.model) {
-          setSelectedModel(data.model);
-        }
-        manualNoWorkspaceRef.current = !data.workspace;
-        setSelectedWorkspaceId(data.workspace ? String(data.workspace) : '');
-      })
-      .catch((err) => {
-        if (cancelled) return;
-        console.error('Failed to load chat history:', err);
-        navigate('/', { replace: true });
-      })
-      .finally(() => {
-        if (cancelled) return;
-        setLoadingChat(false);
-        skipSaveTimer = setTimeout(() => {
-          skipSaveRef.current = false;
-        }, 0);
-      });
-
-    return () => {
-      cancelled = true;
-      if (skipSaveTimer) {
-        clearTimeout(skipSaveTimer);
-      }
-    };
-  }, [chatId, navigate, routeWorkspaceId, abortStream]);
-
-  useEffect(() => {
-    if (syncedTitleRef.current !== null && syncedTitleRef.current === title) {
-      syncedTitleRef.current = null;
-      if (!hasPendingAutosaveRef.current) {
-        return undefined;
-      }
-    }
-    if (!chatId || loadingChat || streaming || skipSaveRef.current) return undefined;
-    if (messages.length === 0) return undefined;
-
-    hasPendingAutosaveRef.current = true;
-    const timer = setTimeout(() => {
-      hasPendingAutosaveRef.current = false;
-      // P0: do not refresh sidebar on each autosave — persist chat payload only.
-      api.updateChat(chatId, {
-        title,
-        model: selectedModel,
-        workspace: selectedWorkspaceId ? Number(selectedWorkspaceId) : null,
-        messages,
-      }).catch((err) => {
-        // Warning level: will retry naturally on next message/state debounce
-        console.warn('Autosave chat failed (will retry on next debounce):', err);
-      });
-    }, 500);
-
-    return () => clearTimeout(timer);
-  }, [
-    chatId,
-    messages,
-    title,
-    selectedModel,
-    selectedWorkspaceId,
-    loadingChat,
-    streaming,
-  ]);
 
   const handleSelectWorkspace = useCallback((value) => {
     manualNoWorkspaceRef.current = !value;
@@ -404,11 +272,13 @@ function ChatPage() {
   }, [
     chatId,
     isAtBottomRef,
+    localChatIdRef,
     navigate,
     refreshChats,
     scrollToBottom,
     selectedModel,
     selectedWorkspaceId,
+    skipSaveRef,
     startStream,
   ]);
 
@@ -441,13 +311,12 @@ function ChatPage() {
       return;
     }
 
-    const baseMessages = messages.slice(0, lastUserIndex + 1);
+    const baseMessages = messagesRef.current.slice(0, lastUserIndex + 1);
     setMessages([...baseMessages, { role: 'assistant', content: '' }]);
     await runAssistantStream(baseMessages, { chatTitle: title });
   }, [
     lastUserIndex,
     loading,
-    messages,
     runAssistantStream,
     selectedModel,
     selectedWorkspaceId,
@@ -466,7 +335,7 @@ function ChatPage() {
     }
 
     const baseMessages = [
-      ...messages.slice(0, lastUserIndex),
+      ...messagesRef.current.slice(0, lastUserIndex),
       { role: 'user', content: trimmed },
     ];
     setMessages([...baseMessages, { role: 'assistant', content: '' }]);
@@ -474,7 +343,6 @@ function ChatPage() {
   }, [
     lastUserIndex,
     loading,
-    messages,
     runAssistantStream,
     selectedModel,
     selectedWorkspaceId,
@@ -495,7 +363,7 @@ function ChatPage() {
   const handleStopGeneration = useCallback(() => {
     abortStream();
     skipSaveRef.current = false;
-  }, [abortStream]);
+  }, [abortStream, skipSaveRef]);
 
   const handleFeedback = useCallback(async (msg, feedback) => {
     if (!msg?.logId) return;

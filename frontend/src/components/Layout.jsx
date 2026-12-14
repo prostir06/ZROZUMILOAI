@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useChats } from '../context/ChatContext';
 import { formatHandoffBadgeCount, useOptionalHandoff } from '../context/HandoffContext';
 import { useWorkspaces } from '../context/WorkspaceContext';
 import { useTour } from '../context/TourContext';
+import { useDialogFocusTrap } from '../hooks/useDialogFocusTrap';
 import { filterSidebarChats } from '../utils/sidebarChats';
 import SettingsIcon from './icons/SettingsIcon';
 import ProfileIcon from './icons/ProfileIcon';
@@ -39,6 +40,7 @@ function Layout() {
   const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const sidebarRef = useRef(null);
   const isAdminSection = location.pathname.startsWith('/admin');
   const isProfileSection = location.pathname.startsWith('/profile');
 
@@ -49,6 +51,12 @@ function Layout() {
   }, [chats.length]);
 
   const closeMenu = useCallback(() => setMenuOpen(false), []);
+
+  useDialogFocusTrap({
+    isOpen: menuOpen,
+    containerRef: sidebarRef,
+    onClose: closeMenu,
+  });
 
   const handleDeleteChat = useCallback(async (chat) => {
     await deleteChat(chat.id);
@@ -139,6 +147,7 @@ function Layout() {
 
       <div className="layout__body">
         <nav
+          ref={sidebarRef}
           className={`sidebar ${menuOpen ? 'sidebar--open' : ''}`}
           aria-label="Головна навігація"
           data-tour="sidebar-nav"

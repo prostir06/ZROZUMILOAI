@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import MarkdownMessage from './MarkdownMessage';
 import SourceCitations from './SourceCitations';
 import { copyTextToClipboard } from '../../utils/chatExport';
@@ -25,7 +25,7 @@ import { copyTextToClipboard } from '../../utils/chatExport';
  * @param {() => void|Promise<void>} [props.onRegenerate]
  * @param {(nextText: string) => void|Promise<void>} [props.onEditMessage]
  */
-export default function ChatMessage({
+const ChatMessage = memo(function ChatMessage({
   message,
   onFeedback,
   onRequestHandoff,
@@ -388,4 +388,6 @@ export default function ChatMessage({
       </div>
     </div>
   );
-}
+});
+
+export default ChatMessage;

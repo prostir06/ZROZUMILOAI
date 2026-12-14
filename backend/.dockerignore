@@ -5,3 +5,9 @@ __pycache__/
 .venv/
 db.sqlite3
 staticfiles/
+cache/
+media/
+.pytest_cache/
+.ruff_cache/
+*.log
+*.sqlite3*

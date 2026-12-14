@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client';
+import { useWorkspaceDocuments } from './useWorkspaceDocuments';
 
 export const emptyForm = {
   name: '',
@@ -71,9 +72,20 @@ export function useWorkspacesAdmin({
   const [newWidgetToken, setNewWidgetToken] = useState('');
   const [widgetTokenLabel, setWidgetTokenLabel] = useState('');
   const [widgetTokenCourseId, setWidgetTokenCourseId] = useState('');
-  const [documents, setDocuments] = useState([]);
-  const [uploadingDocument, setUploadingDocument] = useState(false);
-  const [ragStats, setRagStats] = useState(null);
+
+  const {
+    documents,
+    setDocuments,
+    uploadingDocument,
+    ragStats,
+    setRagStats,
+    loadDocuments,
+    loadRagStats,
+    handleUploadDocument,
+    handleDeleteDocument,
+    handleRetryDocument,
+    handleReindexFailed,
+  } = useWorkspaceDocuments({ editingId, setError });
 
   const providerModels = models.filter(
     (model) => (model.provider || 'ollama') === 'ollama',
@@ -140,40 +152,6 @@ export function useWorkspacesAdmin({
       setWidgetTokens([]);
     }
   };
-
-  const loadDocuments = async (workspaceId) => {
-    try {
-      const [docs, stats] = await Promise.all([
-        api.getWorkspaceDocuments(workspaceId),
-        api.getWorkspaceRagStats(workspaceId).catch((err) => {
-          console.error('Failed to load RAG stats:', err);
-          return null;
-        }),
-      ]);
-      setDocuments(docs);
-      setRagStats(stats);
-    } catch (err) {
-      console.error('Failed to load workspace documents:', err);
-      setError(err.message || 'Не вдалося завантажити документи');
-      setDocuments([]);
-      setRagStats(null);
-    }
-  };
-
-  // Polling processing status after async ingest
-  useEffect(() => {
-    if (!editingId) {
-      return undefined;
-    }
-    const hasProcessing = documents.some((doc) => doc.status === 'processing');
-    if (!hasProcessing) {
-      return undefined;
-    }
-    const timer = setInterval(() => {
-      loadDocuments(editingId);
-    }, 2500);
-    return () => clearInterval(timer);
-  }, [editingId, documents]);
 
   const openCreateForm = () => {
     if (!isAdmin) {
@@ -378,65 +356,6 @@ export function useWorkspacesAdmin({
     }
   };
 
-  const handleDocumentUpload = async (event) => {
-    const file = event?.target?.files?.[0];
-    if (!file || !editingId) return;
-
-    setError('');
-    setUploadingDocument(true);
-    try {
-      await api.uploadWorkspaceDocument(editingId, file);
-      await loadDocuments(editingId);
-    } catch (err) {
-      console.error('Failed to upload workspace document:', err);
-      setError(err.message || 'Помилка завантаження документа');
-    } finally {
-      setUploadingDocument(false);
-      if (event?.target) {
-        event.target.value = '';
-      }
-    }
-  };
-
-  const handleDeleteDocument = async (documentId, filename) => {
-    if (!editingId) return;
-    if (typeof window !== 'undefined' && window.confirm && !window.confirm(`Видалити документ "${filename}"?`)) {
-      return;
-    }
-    setError('');
-    try {
-      await api.deleteWorkspaceDocument(editingId, documentId);
-      loadDocuments(editingId);
-    } catch (err) {
-      console.error('Failed to delete workspace document:', err);
-      setError(err.message || 'Помилка видалення документа');
-    }
-  };
-
-  const handleRetryDocument = async (documentId) => {
-    if (!editingId) return;
-    setError('');
-    try {
-      await api.retryWorkspaceDocument(editingId, documentId);
-      await loadDocuments(editingId);
-    } catch (err) {
-      console.error('Failed to retry document index:', err);
-      setError(err.message || 'Помилка повторної індексації');
-    }
-  };
-
-  const handleReindexFailed = async () => {
-    if (!editingId) return;
-    setError('');
-    try {
-      await api.reindexFailedWorkspaceDocuments(editingId);
-      await loadDocuments(editingId);
-    } catch (err) {
-      console.error('Failed to reindex failed documents:', err);
-      setError(err.message || 'Помилка reindex');
-    }
-  };
-
   const handleUploadMaterial = () => {
     if (typeof document !== 'undefined') {
       const section = document.getElementById('documents-rag-section');
@@ -497,6 +416,7 @@ export function useWorkspacesAdmin({
     loadData,
     loadWidgetTokens,
     loadDocuments,
+    loadRagStats,
     resetForm,
     closeForm: resetForm,
     openCreate: openCreateForm,
@@ -516,7 +436,8 @@ export function useWorkspacesAdmin({
     handleModelChange,
     handleCreateWidgetToken,
     handleDeleteWidgetToken,
-    handleDocumentUpload,
+    handleDocumentUpload: handleUploadDocument,
+    handleUploadDocument,
     handleDeleteDocument,
     handleRetryDocument,
     handleReindexFailed,

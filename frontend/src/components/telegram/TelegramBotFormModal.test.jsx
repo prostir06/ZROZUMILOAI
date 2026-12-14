@@ -94,4 +94,24 @@ describe('TelegramBotFormModal', () => {
     expect(onSubmit).toHaveBeenCalledTimes(1);
     expect(consoleSpy).not.toHaveBeenCalled();
   });
+
+  it('calls onClose when Escape is pressed', () => {
+    const onClose = vi.fn();
+
+    render(
+      <TelegramBotFormModal
+        formMode="create"
+        form={SAMPLE_FORM}
+        workspaces={SAMPLE_WORKSPACES}
+        saving={false}
+        onClose={onClose}
+        onChange={vi.fn()}
+        onSubmit={vi.fn()}
+      />,
+    );
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
 });

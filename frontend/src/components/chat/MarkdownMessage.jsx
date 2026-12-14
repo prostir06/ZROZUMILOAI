@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { compiler } from 'markdown-to-jsx';
 import '../../styles/markdown.css';
 
@@ -123,23 +123,36 @@ const markdownOptions = {
  * MarkdownMessage renders markdown formatted text with safe links, tables,
  * lists, and code blocks with copy-to-clipboard functionality.
  */
-export default function MarkdownMessage({ content, isStreaming = false }) {
-  if (content === null || content === undefined || content === '') {
+const MarkdownMessage = React.memo(function MarkdownMessage({ content, isStreaming = false }) {
+  const isEmpty = content === null || content === undefined || content === '';
+  const text = isEmpty ? '' : (typeof content === 'string' ? content : String(content));
+
+  const compiled = useMemo(() => {
+    if (isEmpty) {
+      return null;
+    }
+    try {
+      return { ok: true, node: compiler(text, markdownOptions) };
+    } catch (_error) {
+      console.error('Failed to parse markdown message:', _error);
+      return { ok: false };
+    }
+  }, [isEmpty, text]);
+
+  if (isEmpty) {
     return null;
   }
 
-  const text = typeof content === 'string' ? content : String(content);
-
-  try {
-    return (
-      <div className={`markdown-body${isStreaming ? ' markdown-body--streaming' : ''}`}>
-        {compiler(text, markdownOptions)}
-      </div>
-    );
-  } catch (_error) {
-    console.error('Failed to parse markdown message:', _error);
+  if (!compiled.ok) {
     return <span className="markdown-fallback">{text}</span>;
   }
-}
 
+  return (
+    <div className={`markdown-body${isStreaming ? ' markdown-body--streaming' : ''}`}>
+      {compiled.node}
+    </div>
+  );
+});
+
+export default MarkdownMessage;
 export { MarkdownMessage, CodeBlock };

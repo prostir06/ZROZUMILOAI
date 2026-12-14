@@ -1,3 +1,6 @@
+import { useRef } from 'react';
+import { useDialogFocusTrap } from '../../hooks/useDialogFocusTrap';
+
 export default function TelegramBotFormModal({
   formMode,
   form,
@@ -7,6 +10,13 @@ export default function TelegramBotFormModal({
   onChange,
   onSubmit,
 }) {
+  const modalRef = useRef(null);
+  useDialogFocusTrap({
+    isOpen: Boolean(formMode),
+    containerRef: modalRef,
+    onClose,
+  });
+
   if (!formMode) return null;
 
   return (
@@ -19,7 +29,7 @@ export default function TelegramBotFormModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="modal">
+      <div className="modal" ref={modalRef}>
         <div className="modal__header">
           <h3 id="bot-modal-title" className="modal__title">
             {formMode === 'edit' ? 'Редагувати бота' : 'Додати телеграм-бота'}

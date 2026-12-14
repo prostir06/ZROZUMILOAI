@@ -16,7 +16,7 @@ KEEP_DAYS="${BACKUP_KEEP_DAYS:-14}"
 
 echo "[$(date -Iseconds)] backup start"
 # create_backup outputs a complete .tar.gz archive containing database dump, media/, and manifest.json
-FILENAME="$("${COMPOSE[@]}" exec -T backend python manage.py create_backup)"
+FILENAME="$("${COMPOSE[@]}" exec -T -u appuser backend python manage.py create_backup)"
 echo "[$(date -Iseconds)] created: ${FILENAME}"
 
 if [ -n "${BACKUP_OFFBOX_CMD:-}" ]; then

@@ -4,6 +4,7 @@ import { useOptionalHandoff } from '../../context/HandoffContext';
 import KpiCards from '../../components/analytics/KpiCards';
 import KnowledgeGapsTable from '../../components/analytics/KnowledgeGapsTable';
 import TimelineChart from '../../components/analytics/TimelineChart';
+import '../../styles/analytics.css';
 
 const RANGE_OPTIONS = [
   { id: 'today', label: 'Сьогодні' },
