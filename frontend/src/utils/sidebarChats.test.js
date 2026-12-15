@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { filterSidebarChats } from './sidebarChats';
+import { filterSidebarChats, sortSidebarChats } from './sidebarChats';
 
 const WORKSPACES = [
   { id: 1, name: 'Фізика 101' },
@@ -59,5 +59,45 @@ describe('filterSidebarChats', () => {
     expect(emptySearch.isFiltering).toBe(true);
     expect(emptySearch.filteredChats).toEqual([]);
     expect(emptySearch.matchingWorkspaceIds.size).toBe(0);
+  });
+
+  it('keeps pinned chats first in both unfiltered and filtered results', () => {
+    const pinnedChats = [
+      { id: 1, title: 'Звичайний новий', workspace: 1, is_pinned: false, updated_at: '2026-12-02T10:00:00Z' },
+      { id: 2, title: 'Закріплений старий', workspace: 1, is_pinned: true, updated_at: '2026-12-01T10:00:00Z' },
+      { id: 3, title: 'Закріплений новіший', workspace: 1, is_pinned: true, updated_at: '2026-12-03T10:00:00Z' },
+    ];
+
+    const unfiltered = filterSidebarChats(pinnedChats, WORKSPACES, '');
+    expect(unfiltered.filteredChats.map((c) => c.id)).toEqual([3, 2, 1]);
+
+    const filtered = filterSidebarChats(pinnedChats, WORKSPACES, 'фізика');
+    expect(filtered.filteredChats.map((c) => c.id)).toEqual([3, 2, 1]);
+  });
+});
+
+describe('sortSidebarChats', () => {
+  it('places pinned chats before unpinned and sorts by updated_at descending', () => {
+    const input = [
+      { id: 1, title: 'A', is_pinned: false, updated_at: '2026-12-03T10:00:00Z' },
+      { id: 2, title: 'B', is_pinned: true, updated_at: '2026-12-01T10:00:00Z' },
+      { id: 3, title: 'C', is_pinned: false, updated_at: '2026-12-04T10:00:00Z' },
+      { id: 4, title: 'D', is_pinned: true, updated_at: '2026-12-02T10:00:00Z' },
+    ];
+
+    const sorted = sortSidebarChats(input);
+    expect(sorted.map((c) => c.id)).toEqual([4, 2, 3, 1]);
+    expect(input.map((c) => c.id)).toEqual([1, 2, 3, 4]);
+  });
+
+  it('preserves original relative order when timestamps are equal or missing', () => {
+    const input = [
+      { id: 10, title: 'First' },
+      { id: 11, title: 'Second' },
+      { id: 12, title: 'Pinned', is_pinned: true },
+    ];
+
+    const sorted = sortSidebarChats(input);
+    expect(sorted.map((c) => c.id)).toEqual([12, 10, 11]);
   });
 });

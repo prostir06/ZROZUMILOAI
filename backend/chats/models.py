@@ -21,15 +21,16 @@ class Chat(models.Model):
     title = models.CharField(max_length=200, default='Новий чат')
     model = models.CharField(max_length=120, blank=True, default='')
     messages = models.JSONField(default=list, blank=True)
+    is_pinned = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        ordering = ('-updated_at',)
+        ordering = ('-is_pinned', '-updated_at')
         verbose_name = 'Чат'
         verbose_name_plural = 'Чати'
         indexes = [
-            models.Index(fields=['user', '-updated_at']),
+            models.Index(fields=['user', '-is_pinned', '-updated_at']),
         ]
 
     def __str__(self):

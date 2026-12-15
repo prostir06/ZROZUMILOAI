@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { api } from '../api/client';
+import { sortSidebarChats } from '../utils/sidebarChats';
 import { useAuth } from './AuthContext';
 
 const ChatContext = createContext(null);
@@ -21,7 +22,7 @@ export function ChatProvider({ children }) {
     setError('');
     try {
       const data = await api.getChats();
-      setChats(data);
+      setChats(sortSidebarChats(Array.isArray(data) ? data : []));
     } catch (err) {
       console.error('Failed to load user chats:', err);
       setError(err.message || 'Не вдалося завантажити чати');
@@ -51,6 +52,22 @@ export function ChatProvider({ children }) {
     return updated || { id: chatId, title: nextTitle };
   }, []);
 
+  const togglePinChat = useCallback(async (chatId, nextPinned) => {
+    const targetPinned = Boolean(nextPinned);
+    const updated = await api.updateChat(chatId, { is_pinned: targetPinned });
+    const resolvedPinned = Boolean(updated?.is_pinned ?? targetPinned);
+    setChats((prev) => sortSidebarChats(prev.map((chat) => (
+      String(chat.id) === String(chatId)
+        ? {
+            ...chat,
+            is_pinned: resolvedPinned,
+            updated_at: updated?.updated_at ?? chat.updated_at,
+          }
+        : chat
+    ))));
+    return updated || { id: chatId, is_pinned: resolvedPinned };
+  }, []);
+
   const deleteChat = useCallback(async (chatId) => {
     await api.deleteChat(chatId);
     setChats((prev) => prev.filter((chat) => String(chat.id) !== String(chatId)));
@@ -62,8 +79,8 @@ export function ChatProvider({ children }) {
   }, [refreshChats]);
 
   const value = useMemo(
-    () => ({ chats, loading, error, refreshChats, renameChat, deleteChat }),
-    [chats, loading, error, refreshChats, renameChat, deleteChat],
+    () => ({ chats, loading, error, refreshChats, renameChat, togglePinChat, deleteChat }),
+    [chats, loading, error, refreshChats, renameChat, togglePinChat, deleteChat],
   );
 
   return (

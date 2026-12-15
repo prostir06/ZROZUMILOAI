@@ -1,9 +1,34 @@
+function toTimestamp(value) {
+  if (!value) return null;
+  const ms = Date.parse(value);
+  return Number.isNaN(ms) ? null : ms;
+}
+
+/**
+ * Sort sidebar chats with pinned chats first, then by updated_at descending,
+ * preserving original relative order when timestamps are equal or missing.
+ */
+export function sortSidebarChats(chats = []) {
+  const safeChats = Array.isArray(chats) ? chats : [];
+  return [...safeChats].sort((a, b) => {
+    const pinDiff = Boolean(b?.is_pinned) - Boolean(a?.is_pinned);
+    if (pinDiff !== 0) return pinDiff;
+
+    const timeA = toTimestamp(a?.updated_at);
+    const timeB = toTimestamp(b?.updated_at);
+    if (timeA !== null && timeB !== null && timeA !== timeB) {
+      return timeB - timeA;
+    }
+    return 0;
+  });
+}
+
 /**
  * Client-side case-insensitive search across saved chats and their workspaces.
  * If a query matches a workspace name, all chats inside that workspace stay visible.
  */
 export function filterSidebarChats(chats = [], workspaces = [], rawQuery = '') {
-  const safeChats = Array.isArray(chats) ? chats : [];
+  const safeChats = sortSidebarChats(Array.isArray(chats) ? chats : []);
   const safeWorkspaces = Array.isArray(workspaces) ? workspaces : [];
   const normalizedQuery = String(rawQuery || '').trim().toLowerCase();
   if (!normalizedQuery) {

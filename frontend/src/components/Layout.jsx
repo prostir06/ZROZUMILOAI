@@ -33,6 +33,7 @@ function Layout() {
     chats,
     loading: chatsLoading,
     renameChat,
+    togglePinChat,
     deleteChat,
   } = useChats();
   const { workspaces, loading: workspacesLoading } = useWorkspaces();
@@ -57,6 +58,13 @@ function Layout() {
     containerRef: sidebarRef,
     onClose: closeMenu,
   });
+
+  const handleTogglePinChat = useCallback((chat) => {
+    if (!togglePinChat) return Promise.resolve();
+    return togglePinChat(chat.id, !chat.is_pinned).catch((err) => {
+      console.error('Failed to toggle chat pin:', err);
+    });
+  }, [togglePinChat]);
 
   const handleDeleteChat = useCallback(async (chat) => {
     await deleteChat(chat.id);
@@ -220,6 +228,7 @@ function Layout() {
                       asListItem={false}
                       onSelect={closeMenu}
                       onRename={renameChat}
+                      onTogglePin={handleTogglePinChat}
                       onDelete={handleDeleteChat}
                     />
                   ))}
@@ -257,6 +266,7 @@ function Layout() {
                           asListItem={false}
                           onSelect={closeMenu}
                           onRename={renameChat}
+                          onTogglePin={handleTogglePinChat}
                           onDelete={handleDeleteChat}
                         />
                       ))}
@@ -277,6 +287,7 @@ function Layout() {
                     chat={chat}
                     onSelect={closeMenu}
                     onRename={renameChat}
+                    onTogglePin={handleTogglePinChat}
                     onDelete={handleDeleteChat}
                   />
                 ))}
@@ -294,6 +305,7 @@ function Layout() {
                     chat={chat}
                     onSelect={closeMenu}
                     onRename={renameChat}
+                    onTogglePin={handleTogglePinChat}
                     onDelete={handleDeleteChat}
                   />
                 ))}

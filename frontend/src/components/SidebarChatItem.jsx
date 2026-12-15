@@ -7,6 +7,7 @@ function SidebarChatItem({
   nested = false,
   onSelect,
   onRename,
+  onTogglePin,
   onDelete,
   asListItem = true,
 }) {
@@ -95,7 +96,7 @@ function SidebarChatItem({
   };
 
   const Wrapper = asListItem ? 'li' : 'div';
-  const rowClass = `sidebar__chat-row${nested ? ' sidebar__chat-row--nested' : ''}`;
+  const rowClass = `sidebar__chat-row${nested ? ' sidebar__chat-row--nested' : ''}${chat.is_pinned ? ' sidebar__chat-row--pinned' : ''}`;
 
   const content = (
     <>
@@ -191,6 +192,22 @@ function SidebarChatItem({
             </span>
           </NavLink>
           <div className="sidebar__chat-actions">
+            {onTogglePin && (
+              <button
+                type="button"
+                className={`sidebar__chat-action-btn${chat.is_pinned ? ' sidebar__chat-action-btn--pinned' : ''}`}
+                aria-label={chat.is_pinned ? 'Відкріпити чат' : 'Закріпити чат'}
+                aria-pressed={Boolean(chat.is_pinned)}
+                title={chat.is_pinned ? 'Відкріпити' : 'Закріпити'}
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onTogglePin(chat);
+                }}
+              >
+                📌
+              </button>
+            )}
             <button
               ref={renameBtnRef}
               type="button"

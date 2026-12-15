@@ -13,7 +13,7 @@ class ChatListSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Chat
-        fields = ('id', 'title', 'model', 'workspace', 'updated_at')
+        fields = ('id', 'title', 'model', 'workspace', 'is_pinned', 'updated_at')
         read_only_fields = fields
 
 
@@ -28,6 +28,7 @@ class ChatSerializer(serializers.ModelSerializer):
             'model',
             'workspace',
             'messages',
+            'is_pinned',
             'created_at',
             'updated_at',
         )

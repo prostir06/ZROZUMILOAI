@@ -177,4 +177,46 @@ describe('SidebarChatItem', () => {
     resolveDelete(true);
     await waitFor(() => expect(pendingConfirmBtn).not.toBeDisabled());
   });
+
+  it('renders pin toggle button with aria-pressed and calls onTogglePin(chat)', () => {
+    const onTogglePin = vi.fn();
+    const onSelect = vi.fn();
+    const { rerender } = render(
+      <MemoryRouter initialEntries={['/']}>
+        <ul>
+          <SidebarChatItem
+            chat={{ ...SAMPLE_CHAT, is_pinned: false }}
+            onSelect={onSelect}
+            onRename={vi.fn().mockResolvedValue({})}
+            onTogglePin={onTogglePin}
+            onDelete={vi.fn().mockResolvedValue(true)}
+          />
+        </ul>
+      </MemoryRouter>,
+    );
+
+    const pinBtn = screen.getByRole('button', { name: 'Закріпити чат' });
+    expect(pinBtn).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(pinBtn);
+    expect(onTogglePin).toHaveBeenCalledWith({ ...SAMPLE_CHAT, is_pinned: false });
+    expect(onSelect).not.toHaveBeenCalled();
+
+    rerender(
+      <MemoryRouter initialEntries={['/']}>
+        <ul>
+          <SidebarChatItem
+            chat={{ ...SAMPLE_CHAT, is_pinned: true }}
+            onSelect={onSelect}
+            onRename={vi.fn().mockResolvedValue({})}
+            onTogglePin={onTogglePin}
+            onDelete={vi.fn().mockResolvedValue(true)}
+          />
+        </ul>
+      </MemoryRouter>,
+    );
+
+    const unpinBtn = screen.getByRole('button', { name: 'Відкріпити чат' });
+    expect(unpinBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(unpinBtn.closest('.sidebar__chat-row')).toHaveClass('sidebar__chat-row--pinned');
+  });
 });

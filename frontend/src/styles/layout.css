@@ -353,7 +353,8 @@
 }
 
 .sidebar__chat-row:hover .sidebar__chat-actions,
-.sidebar__chat-row:focus-within .sidebar__chat-actions {
+.sidebar__chat-row:focus-within .sidebar__chat-actions,
+.sidebar__chat-row--pinned .sidebar__chat-actions {
   opacity: 1;
 }
 
@@ -382,6 +383,11 @@
 .sidebar__chat-action-btn:hover:not(:disabled) {
   color: var(--color-text);
   background: var(--btn-ghost-hover);
+}
+
+.sidebar__chat-action-btn--pinned,
+.sidebar__chat-action-btn--pinned:hover:not(:disabled) {
+  color: var(--color-primary);
 }
 
 .sidebar__chat-action-btn--danger:hover:not(:disabled) {

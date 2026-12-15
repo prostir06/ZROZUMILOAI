@@ -146,4 +146,55 @@ describe('ChatContext renameChat and deleteChat', () => {
     expect(screen.getByText('Другий чат')).toBeInTheDocument();
     expect(screen.getByText('Перший чат')).toBeInTheDocument();
   });
+
+  it('toggles pin via api.updateChat and reorders chats with pinned first', async () => {
+    const updateSpy = vi.spyOn(api, 'updateChat')
+      .mockResolvedValueOnce({
+        id: 2,
+        is_pinned: true,
+        updated_at: '2026-11-26T09:00:00Z',
+      })
+      .mockResolvedValueOnce({
+        id: 2,
+        is_pinned: false,
+        updated_at: '2026-11-26T09:00:00Z',
+      });
+
+    let latestCtx;
+    render(
+      <ChatProvider>
+        <TestConsumer onReady={(ctx) => { latestCtx = ctx; }} />
+      </ChatProvider>,
+    );
+
+    expect(await screen.findByText('Другий чат')).toBeInTheDocument();
+    expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'Перший чат',
+      'Другий чат',
+    ]);
+
+    await act(async () => {
+      await latestCtx.togglePinChat(2, true);
+    });
+
+    expect(updateSpy).toHaveBeenNthCalledWith(1, 2, { is_pinned: true });
+    await waitFor(() => {
+      expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+        'Другий чат',
+        'Перший чат',
+      ]);
+    });
+
+    await act(async () => {
+      await latestCtx.togglePinChat(2, false);
+    });
+
+    expect(updateSpy).toHaveBeenNthCalledWith(2, 2, { is_pinned: false });
+    await waitFor(() => {
+      expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+        'Перший чат',
+        'Другий чат',
+      ]);
+    });
+  });
 });

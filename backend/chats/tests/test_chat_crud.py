@@ -142,3 +142,68 @@ class ChatCrudTests(APITestCase):
         )
         self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
         self.assertFalse(Chat.objects.filter(pk=chat.pk).exists())
+
+    def test_new_chat_is_unpinned_by_default(self):
+        self.client.force_authenticate(user=self.user_a)
+        resp = self.client.post(
+            reverse('chat_list_create'),
+            {
+                'title': 'Звичайний чат',
+                'model': 'llama3',
+                'workspace': self.ws_a.pk,
+                'messages': [{'role': 'user', 'content': 'Привіт'}],
+            },
+            format='json',
+        )
+        self.assertEqual(resp.status_code, status.HTTP_201_CREATED)
+        self.assertFalse(resp.data['is_pinned'])
+
+    def test_pin_chat_and_list_ordering(self):
+        older_chat = Chat.objects.create(
+            user=self.user_a,
+            workspace=self.ws_a,
+            title='Старіший чат',
+            model='llama3',
+        )
+        newer_chat = Chat.objects.create(
+            user=self.user_a,
+            workspace=self.ws_a,
+            title='Новіший чат',
+            model='llama3',
+        )
+
+        self.client.force_authenticate(user=self.user_a)
+        patch_resp = self.client.patch(
+            reverse('chat_detail', kwargs={'chat_id': older_chat.pk}),
+            {'is_pinned': True},
+            format='json',
+        )
+        self.assertEqual(patch_resp.status_code, status.HTTP_200_OK)
+        self.assertTrue(patch_resp.data['is_pinned'])
+
+        # Touch newer_chat so its updated_at is strictly newer than older_chat.
+        newer_chat.title = 'Новіший чат (оновлений)'
+        newer_chat.save(update_fields=['title', 'updated_at'])
+
+        list_resp = self.client.get(reverse('chat_list_create'))
+        self.assertEqual(list_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual([item['id'] for item in list_resp.data], [older_chat.pk, newer_chat.pk])
+        self.assertTrue(list_resp.data[0]['is_pinned'])
+        self.assertFalse(list_resp.data[1]['is_pinned'])
+
+    def test_cross_user_pin_returns_404(self):
+        chat_a = Chat.objects.create(
+            user=self.user_a,
+            workspace=self.ws_a,
+            title='Чат користувача A',
+            model='llama3',
+        )
+        self.client.force_authenticate(user=self.user_b)
+        resp = self.client.patch(
+            reverse('chat_detail', kwargs={'chat_id': chat_a.pk}),
+            {'is_pinned': True},
+            format='json',
+        )
+        self.assertEqual(resp.status_code, status.HTTP_404_NOT_FOUND)
+        chat_a.refresh_from_db()
+        self.assertFalse(chat_a.is_pinned)
