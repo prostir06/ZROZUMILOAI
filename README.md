@@ -8,7 +8,7 @@
 - Чат з AI-помічником (streaming) через Ollama
 - Workspaces — ізоляція моделей, system prompt, temperature, LLM-провайдера
 - **RAG** — завантаження документів (**TXT, MD, PDF, DOCX, HTML**); структурний chunking та індексація через Celery/Redis
-- **Гібридний пошук (Hybrid Search)** — RRF (Reciprocal Rank Fusion) об'єднання векторного пошуку (pgvector HNSW) та повнотекстового пошуку PostgreSQL FTS
+- **Гібридний пошук (Hybrid Search)** — RRF (Reciprocal Rank Fusion) об'єднання векторного пошуку (pgvector HNSW), повнотекстового пошуку PostgreSQL FTS та українського нечіткого пошуку `pg_trgm`; регресійна оцінка якості через `python manage.py run_golden_eval`
 - **Аналітика та Knowledge Gaps** — дашборд запитів, відстеження прогалин у знаннях з чергою резолюції для викладачів, експорт у CSV/JSON
 - **Chats Info та розмежування каналів (`Web`, `Telegram`, `Widget`)** — автоматичне тегування джерела повідомлень (`channel`: `web` | `telegram` | `widget`) та відправника (`username/email`, `@username (@bot_username)`, `Widget (<label|prefix>)`), кольорові бейджі в таблиці, фільтрація за джерелом, робочим простором, періодом (`today`, `7d`, `30d`), `needs_handoff`, `feedback` та `is_resolved`, AI-аналіз вибірки та експорт у CSV/JSON/JSONL/Alpaca
 - **Feedback / handoff** — 👍/👎 на відповіді, ескалація при низькій релевантності RAG
@@ -28,7 +28,9 @@
 - Адаптивний інтерфейс (мобільні, планшети, десктоп)
 - Docker Compose: Ollama, PostgreSQL (pgvector), Redis, Celery worker, Django, `telegram_poller`, Caddy
 - **Надійність та моніторинг (Ops)** — fail-closed Redis admission control (`HTTP 503` при недоступному Redis) та fail-closed Redis-блокування у `telegram_poller`, дуальні health-ендпоінти (`/api/health/` і `/api/health/?strict=1`), повні `.tar.gz`-бекапи (дамп БД + `media/` + `manifest.json`)
-- CI: GitHub Actions (`ruff`, `eslint`, `manage.py test`, `npm test` / build, перевірка ліцензій)
+- **OpenAPI 3 документація API** — інтерактивна специфікація через `drf-spectacular` (`/api/schema/`, `/api/docs/`, `/api/redoc/`) та уніфікований формат помилок
+- **Доступні сповіщення та діалоги** — власні `Toast` і `ConfirmDialog` (`role="alertdialog"`) замість нативних `window.alert`/`window.confirm`
+- CI: GitHub Actions (`ruff`, `bandit`, `pip-audit`, `eslint`, `manage.py test` + Postgres/pgvector/Redis, `npm test`/build, Playwright Chromium E2E, Docker Compose smoke-тести, перевірка ліцензій)
 
 ## Структура
 
@@ -106,6 +108,8 @@ python manage.py migrate
 python manage.py runserver
 # Опційно (локальний Telegram Long Polling демон):
 python manage.py run_telegram_bots
+# Регресійна перевірка якості RAG (Golden QA):
+python manage.py run_golden_eval
 ```
 
 Локально без Redis ingest виконується синхронно (`CELERY_TASK_ALWAYS_EAGER=True` за замовчуванням, якщо `REDIS_URL` порожній).
@@ -116,6 +120,9 @@ python manage.py run_telegram_bots
 cd frontend
 npm install
 npm run dev
+# E2E-тести у реальному Chromium (Playwright):
+npm run test:e2e
+npm run test:e2e:ui
 ```
 
 Frontend: http://localhost:5173 (проксі на backend :8000)

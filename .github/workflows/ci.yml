@@ -39,6 +39,10 @@ jobs:
         run: |
           pip install 'pip-licenses>=5.0,<6.0'
           python -m piplicenses --from=mixed --fail-on='GNU General Public License v2 (GPLv2);GNU General Public License v3 (GPLv3);GNU Affero General Public License v3 (AGPLv3);AGPL;GPL'
+      - name: Dependency vulnerability audit (pip-audit)
+        run: |
+          pip install 'pip-audit>=2.7,<3.0'
+          python -m pip_audit -r requirements.txt --progress-spinner=off
       - name: Run tests with coverage
         env:
           USE_SQLITE: 'True'

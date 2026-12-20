@@ -1,7 +1,9 @@
+import { lazy } from 'react';
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useWorkspaces } from '../context/WorkspaceContext';
-import ChatPage from './ChatPage';
+
+const ChatPage = lazy(() => import('./ChatPage'));
 
 function NoWorkspacePage() {
   return (
