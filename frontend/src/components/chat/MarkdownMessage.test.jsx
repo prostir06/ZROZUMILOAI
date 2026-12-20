@@ -154,4 +154,18 @@ describe('MarkdownMessage', () => {
     expect(html).not.toContain('href="//evil.com/phish"');
     expect(html).toContain('href="/docs/help"');
   });
+
+  it('renders streaming markdown and finalizes full content when isStreaming becomes false', () => {
+    const streamingHtml = renderToString(
+      <MarkdownMessage content="Streaming **chunk**" isStreaming />,
+    );
+    expect(streamingHtml).toContain('markdown-body--streaming');
+    expect(streamingHtml).toContain('<strong>chunk</strong>');
+
+    const finalHtml = renderToString(
+      <MarkdownMessage content="Streaming **chunk** done" isStreaming={false} />,
+    );
+    expect(finalHtml).not.toContain('markdown-body--streaming');
+    expect(finalHtml).toContain('done');
+  });
 });

@@ -14,6 +14,22 @@ export default defineConfig({
         main: resolve(__dirname, 'index.html'),
         embed: resolve(__dirname, 'embed.html'),
       },
+      output: {
+        manualChunks(id) {
+          if (
+            id.includes('node_modules/react/')
+            || id.includes('node_modules/react-dom/')
+            || id.includes('node_modules/react-router')
+            || id.includes('node_modules/@remix-run/')
+          ) {
+            return 'react-vendor';
+          }
+          if (id.includes('node_modules/markdown-to-jsx/')) {
+            return 'markdown-vendor';
+          }
+          return undefined;
+        },
+      },
     },
   },
   server: {

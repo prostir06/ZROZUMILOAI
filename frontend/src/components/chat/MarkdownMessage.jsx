@@ -106,6 +106,8 @@ function CodeBlock({ children, ...props }) {
   );
 }
 
+const STREAM_COMPILE_INTERVAL_MS = 80;
+
 const markdownOptions = {
   wrapper: React.Fragment,
   disableParsingRawHTML: true,
@@ -126,25 +128,52 @@ const markdownOptions = {
 const MarkdownMessage = React.memo(function MarkdownMessage({ content, isStreaming = false }) {
   const isEmpty = content === null || content === undefined || content === '';
   const text = isEmpty ? '' : (typeof content === 'string' ? content : String(content));
+  const [throttledText, setThrottledText] = useState(text);
+  const lastCompileAtRef = useRef(0);
+
+  useEffect(() => {
+    if (!isStreaming) {
+      setThrottledText(text);
+      lastCompileAtRef.current = 0;
+      return undefined;
+    }
+
+    const now = Date.now();
+    const elapsed = now - lastCompileAtRef.current;
+    if (lastCompileAtRef.current === 0 || elapsed >= STREAM_COMPILE_INTERVAL_MS) {
+      lastCompileAtRef.current = now;
+      setThrottledText(text);
+      return undefined;
+    }
+
+    const timer = setTimeout(() => {
+      lastCompileAtRef.current = Date.now();
+      setThrottledText(text);
+    }, STREAM_COMPILE_INTERVAL_MS - elapsed);
+
+    return () => clearTimeout(timer);
+  }, [text, isStreaming]);
+
+  const activeText = isStreaming ? throttledText : text;
 
   const compiled = useMemo(() => {
     if (isEmpty) {
       return null;
     }
     try {
-      return { ok: true, node: compiler(text, markdownOptions) };
+      return { ok: true, node: compiler(activeText, markdownOptions) };
     } catch (_error) {
       console.error('Failed to parse markdown message:', _error);
       return { ok: false };
     }
-  }, [isEmpty, text]);
+  }, [isEmpty, activeText]);
 
   if (isEmpty) {
     return null;
   }
 
   if (!compiled.ok) {
-    return <span className="markdown-fallback">{text}</span>;
+    return <span className="markdown-fallback">{activeText}</span>;
   }
 
   return (

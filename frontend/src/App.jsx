@@ -6,11 +6,12 @@ import ErrorBoundary from './components/ErrorBoundary';
 import LoginPage from './pages/LoginPage';
 import RegisterPage from './pages/RegisterPage';
 import ChatHomePage from './pages/ChatHomePage';
-import ChatPage from './pages/ChatPage';
-import AppearancePage from './pages/AppearancePage';
 import AdminLayout from './components/AdminLayout';
 import ProfileLayout from './components/ProfileLayout';
-import PasswordPage from './pages/PasswordPage';
+
+const ChatPage = lazy(() => import('./pages/ChatPage'));
+const AppearancePage = lazy(() => import('./pages/AppearancePage'));
+const PasswordPage = lazy(() => import('./pages/PasswordPage'));
 
 // P1: admin-сторінки в окремих chunk для меншого initial bundle.
 const UsersPage = lazy(() => import('./pages/UsersPage'));

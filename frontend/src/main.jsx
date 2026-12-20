@@ -2,18 +2,31 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import App from './App';
-import TourOverlay from './components/tour/TourOverlay';
 import { AuthProvider } from './context/AuthContext';
 import { ChatProvider } from './context/ChatContext';
 import { HandoffProvider } from './context/HandoffContext';
 import { ThemeProvider } from './context/ThemeContext';
-import { TourProvider } from './context/TourContext';
+import { TourProvider, useTour } from './context/TourContext';
 import { WorkspaceProvider } from './context/WorkspaceContext';
 import { applyThemeVars, loadThemeState, resolveThemeVars } from './themes/presets';
 import './styles/index.css';
 import './styles/chat.css';
 import './styles/markdown.css';
 import './styles/tour.css';
+
+const TourOverlay = React.lazy(() => import('./components/tour/TourOverlay'));
+
+function LazyTourOverlay() {
+  const { isOpen } = useTour();
+  if (!isOpen) {
+    return null;
+  }
+  return (
+    <React.Suspense fallback={null}>
+      <TourOverlay />
+    </React.Suspense>
+  );
+}
 
 applyThemeVars(resolveThemeVars(loadThemeState()));
 
@@ -27,7 +40,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(
               <ChatProvider>
                 <TourProvider>
                   <App />
-                  <TourOverlay />
+                  <LazyTourOverlay />
                 </TourProvider>
               </ChatProvider>
             </WorkspaceProvider>
