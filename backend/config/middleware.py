@@ -8,9 +8,12 @@ HTTP middleware для кореляції запитів у логах.
 """
 import json
 import logging
+import re
 import threading
 import uuid
 from datetime import datetime, timezone
+
+_REQUEST_ID_RE = re.compile(r'^[A-Za-z0-9._-]{1,64}$')
 
 # Thread-local сховище request_id для поточного запиту.
 _request_context = threading.local()
@@ -70,7 +73,7 @@ class RequestIdMiddleware:
 
         try:
             incoming = (request.META.get(self.HEADER) or '').strip()
-            request_id = incoming or str(uuid.uuid4())
+            request_id = incoming if _REQUEST_ID_RE.match(incoming) else str(uuid.uuid4())
         except Exception as exc:
             logger.debug('Failed to extract request ID from header: %s', exc)
             request_id = str(uuid.uuid4())

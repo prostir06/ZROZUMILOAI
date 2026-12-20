@@ -136,7 +136,31 @@ class GoldenEvalServiceTests(APITestCase):
         self.assertEqual(summary['hit_rate'], 0.0)
         self.assertEqual(summary['mrr'], 0.0)
         self.assertEqual(summary['avg_top_score'], 0.0)
+        self.assertEqual(summary['vector_skipped_count'], 0)
         self.assertEqual(summary['cases'], [])
+
+    @patch('workspaces.rag.search_context.search_with_fulltext')
+    @patch('workspaces.rag.search_context.cached_query_embedding', return_value=None)
+    def test_run_golden_eval_reports_vector_skipped_when_embedding_busy(
+        self,
+        _mock_embed,
+        mock_fts,
+    ):
+        case = RagGoldenCase.objects.create(
+            workspace=self.workspace,
+            question='Питання під час зайнятої Ollama',
+            expected_keyword='відповідь',
+        )
+        mock_fts.return_value = [
+            {'document_name': 'fts.md', 'score': 0.7, 'content': 'Тут є відповідь'},
+        ]
+
+        summary = run_golden_eval(self.workspace, [case], top_k=5)
+
+        self.assertEqual(summary['total'], 1)
+        self.assertEqual(summary['passed'], 1)
+        self.assertEqual(summary['vector_skipped_count'], 1)
+        self.assertTrue(summary['cases'][0]['vector_skipped'])
 
 
 class RagGoldenApiTests(APITestCase):
@@ -327,7 +351,12 @@ class RagGoldenApiTests(APITestCase):
         self.assertEqual(resp.data['top_k'], 20)
         self.assertEqual(resp.data['total'], 1)
         self.assertEqual(resp.data['passed'], 1)
-        mock_search.assert_called_once_with(self.ws_own, 'Що таке Python?', top_k=20)
+        mock_search.assert_called_once_with(
+            self.ws_own,
+            'Що таке Python?',
+            top_k=20,
+            diagnostics={},
+        )
 
     def test_run_endpoint_invalid_top_k_returns_400(self):
         self.client.force_authenticate(user=self.admin)

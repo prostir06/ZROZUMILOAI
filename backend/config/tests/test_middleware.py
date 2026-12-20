@@ -54,6 +54,18 @@ class RequestIdMiddlewareTests(SimpleTestCase):
         self.assertEqual(response['X-Request-ID'], 'client-corr-123')
         self.assertEqual(request.request_id, 'client-corr-123')
 
+    def test_replaces_invalid_or_oversized_incoming_request_id(self):
+        """Невалідний або занадто довгий X-Request-ID замінюється на UUID4."""
+        def view(request):
+            return HttpResponse('ok')
+
+        middleware = RequestIdMiddleware(view)
+        for bad_id in ('bad id with spaces', 'line1\r\nline2', 'a' * 65):
+            request = self.factory.get('/api/health/', HTTP_X_REQUEST_ID=bad_id)
+            response = middleware(request)
+            self.assertNotEqual(response['X-Request-ID'], bad_id)
+            self.assertEqual(len(response['X-Request-ID']), 36)
+
     def test_clears_context_after_request(self):
         """Наступний запит починається з чистого контексту, потім новий id."""
         def view(request):

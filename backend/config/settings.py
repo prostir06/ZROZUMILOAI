@@ -5,6 +5,7 @@ import sys
 from datetime import timedelta
 from pathlib import Path
 
+from celery.schedules import crontab
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -298,6 +299,12 @@ CELERY_ACCEPT_CONTENT = ['json']
 CELERY_TASK_SERIALIZER = 'json'
 CELERY_RESULT_SERIALIZER = 'json'
 CELERY_TIMEZONE = TIME_ZONE
+CELERY_BEAT_SCHEDULE = {
+    'flush-expired-jwt-tokens-daily': {
+        'task': 'accounts.tasks.flush_expired_tokens',
+        'schedule': crontab(hour=3, minute=30),
+    },
+}
 
 # Довіряти X-Forwarded-For лише за reverse-proxy (Caddy/nginx).
 TRUST_X_FORWARDED_FOR = os.getenv(

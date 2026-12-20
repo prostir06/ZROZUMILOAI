@@ -60,6 +60,8 @@ class OllamaProxyErrorLoggingTests(TestCase):
         with self.assertLogs('ollama_proxy.views', level='WARNING') as captured:
             response = self.client.get(reverse('ollama_models'))
         self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.data['error'], 'Не вдалося підключитися до Ollama')
+        self.assertNotIn('ollama unreachable', response.data['error'])
         self.assertTrue(
             any('Failed to fetch Ollama model list' in msg for msg in captured.output),
         )
@@ -76,6 +78,8 @@ class OllamaProxyErrorLoggingTests(TestCase):
                 format='json',
             )
         self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.data['error'], 'Не вдалося видалити модель в Ollama')
+        self.assertNotIn('delete timeout', response.data['error'])
         self.assertTrue(
             any('Failed to delete Ollama model llama3' in msg for msg in captured.output),
         )
@@ -92,7 +96,10 @@ class OllamaProxyErrorLoggingTests(TestCase):
         )
         with self.assertLogs('ollama_proxy.views', level='WARNING') as captured:
             body = b''.join(response.streaming_content).decode('utf-8')
-        self.assertIn('pull connection reset', body)
+        import json
+        payload = json.loads(body.split('data: ', 1)[1].strip())
+        self.assertEqual(payload['error'], 'Не вдалося завантажити модель з Ollama')
+        self.assertNotIn('pull connection reset', body)
         self.assertTrue(
             any('Ollama model pull stream failed for llama3' in msg for msg in captured.output),
         )
@@ -134,3 +141,22 @@ class OllamaProxyErrorLoggingTests(TestCase):
             any('Unexpected error in Ollama model pull stream for llama3' in msg for msg in captured.output),
         )
         mock_resp.close.assert_called_once()
+
+    @patch('ollama_proxy.views.resolve_workspace_for_chat', return_value=None)
+    @patch('ollama_proxy.views.run_chat')
+    def test_chat_view_treats_string_false_stream_as_false(self, mock_run_chat, _mock_ws):
+        from rest_framework.response import Response as DrfResponse
+        mock_run_chat.return_value = DrfResponse({'ok': True})
+
+        response = self.client.post(
+            reverse('ollama_chat'),
+            {
+                'model': 'llama3',
+                'messages': [{'role': 'user', 'content': 'Hi'}],
+                'stream': 'false',
+            },
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(mock_run_chat.call_args.kwargs['stream'])

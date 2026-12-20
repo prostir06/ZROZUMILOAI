@@ -2,12 +2,27 @@
 import logging
 
 from django.conf import settings
-from django.db import DatabaseError, connection
+from django.db import DatabaseError, connection, transaction
 from pgvector.django import CosineDistance
 
 from ..models import DocumentChunk, WorkspaceDocument
 
 logger = logging.getLogger(__name__)
+
+
+def _configure_hnsw_session(cursor, top_k):
+    """Налаштувати HNSW iterative_scan (pgvector >= 0.8) і ef_search для multi-tenant recall."""
+    ef_search = max(100, int(top_k) * 10)
+    try:
+        with transaction.atomic():
+            cursor.execute("SET LOCAL hnsw.iterative_scan = 'relaxed_order'")
+    except DatabaseError as exc:
+        logger.debug('hnsw.iterative_scan unsupported: %s', exc)
+    try:
+        with transaction.atomic():
+            cursor.execute('SET LOCAL hnsw.ef_search = %s', [ef_search])
+    except DatabaseError as exc:
+        logger.debug('hnsw.ef_search unsupported: %s', exc)
 
 
 def uses_pgvector():
@@ -25,8 +40,7 @@ def search_with_pgvector(workspace, query_vector, top_k):
     :return: список dict з content, score, document_name
     """
     try:
-        # Django QuerySets are lazy and execute SQL on iteration.
-        chunks = list(
+        queryset = (
             DocumentChunk.objects.filter(
                 workspace=workspace,
                 document__status=WorkspaceDocument.Status.READY,
@@ -36,6 +50,14 @@ def search_with_pgvector(workspace, query_vector, top_k):
             .order_by('distance')
             .select_related('document')[:top_k]
         )
+        if uses_pgvector():
+            with transaction.atomic():
+                with connection.cursor() as cursor:
+                    _configure_hnsw_session(cursor, top_k)
+                chunks = list(queryset)
+        else:
+            # Django QuerySets are lazy and execute SQL on iteration.
+            chunks = list(queryset)
     except DatabaseError as exc:
         logger.error('pgvector RAG search failed: %s', exc)
         return []

@@ -1,7 +1,11 @@
 """Serializers for workspace documents."""
+import zipfile
+
 from rest_framework import serializers
 
 from .models import WorkspaceDocument
+
+MAX_DOCX_UNCOMPRESSED_SIZE = 50 * 1024 * 1024  # 50 MB zip-bomb guard
 
 
 class WorkspaceDocumentSerializer(serializers.ModelSerializer):
@@ -41,5 +45,27 @@ class WorkspaceDocumentUploadSerializer(serializers.Serializer):
             raise serializers.ValidationError(
                 f'Непідтримуваний тип файлу. Дозволено: {allowed}',
             )
+
+        if suffix == 'pdf':
+            uploaded_file.seek(0)
+            header = uploaded_file.read(5)
+            uploaded_file.seek(0)
+            if header != b'%PDF-':
+                raise serializers.ValidationError('Файл не є коректним PDF-документом')
+        elif suffix == 'docx':
+            try:
+                uploaded_file.seek(0)
+                with zipfile.ZipFile(uploaded_file) as zf:
+                    if 'word/document.xml' not in zf.namelist():
+                        raise serializers.ValidationError('Файл не є коректним DOCX-документом')
+                    total_uncompressed = sum(info.file_size for info in zf.infolist())
+                    if total_uncompressed > MAX_DOCX_UNCOMPRESSED_SIZE:
+                        raise serializers.ValidationError(
+                            'Розпакований вміст DOCX перевищує допустимий ліміт',
+                        )
+            except (zipfile.BadZipFile, OSError) as exc:
+                raise serializers.ValidationError('Файл не є коректним DOCX-документом') from exc
+            finally:
+                uploaded_file.seek(0)
 
         return uploaded_file

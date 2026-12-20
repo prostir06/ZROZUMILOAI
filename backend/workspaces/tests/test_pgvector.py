@@ -8,7 +8,11 @@ from django.test import SimpleTestCase, TestCase, override_settings
 from pgvector.django import HnswIndex
 
 from workspaces.models import DocumentChunk, _document_chunk_indexes
-from workspaces.rag.vector_search import search_with_pgvector, uses_pgvector
+from workspaces.rag.vector_search import (
+    _configure_hnsw_session,
+    search_with_pgvector,
+    uses_pgvector,
+)
 
 
 class DocumentChunkIndexTests(SimpleTestCase):
@@ -191,3 +195,75 @@ class PgvectorSearchTests(SimpleTestCase):
             results = search_with_pgvector(workspace=MagicMock(), query_vector=[0.1] * 768, top_k=3)
 
         self.assertEqual(results, [])
+
+    @patch('workspaces.rag.vector_search.transaction')
+    def test_configure_hnsw_session_runs_iterative_scan_and_ef_search(self, mock_tx):
+        mock_tx.atomic.return_value.__enter__ = MagicMock()
+        mock_tx.atomic.return_value.__exit__ = MagicMock(return_value=False)
+        cursor = MagicMock()
+
+        _configure_hnsw_session(cursor, top_k=5)
+
+        self.assertEqual(cursor.execute.call_count, 2)
+        self.assertEqual(
+            cursor.execute.call_args_list[0].args,
+            ("SET LOCAL hnsw.iterative_scan = 'relaxed_order'",),
+        )
+        self.assertEqual(
+            cursor.execute.call_args_list[1].args,
+            ('SET LOCAL hnsw.ef_search = %s', [100]),
+        )
+
+    @patch('workspaces.rag.vector_search.transaction')
+    def test_configure_hnsw_session_falls_back_when_iterative_scan_unsupported(self, mock_tx):
+        mock_tx.atomic.return_value.__enter__ = MagicMock()
+        mock_tx.atomic.return_value.__exit__ = MagicMock(return_value=False)
+        cursor = MagicMock()
+        cursor.execute.side_effect = [DatabaseError('unrecognized parameter'), None]
+
+        _configure_hnsw_session(cursor, top_k=15)
+
+        self.assertEqual(cursor.execute.call_count, 2)
+        self.assertEqual(
+            cursor.execute.call_args_list[1].args,
+            ('SET LOCAL hnsw.ef_search = %s', [150]),
+        )
+
+    @patch('workspaces.rag.vector_search._configure_hnsw_session')
+    @patch('workspaces.rag.vector_search.connection')
+    @patch('workspaces.rag.vector_search.transaction')
+    @patch('workspaces.rag.vector_search.uses_pgvector', return_value=True)
+    @patch('workspaces.rag.vector_search.DocumentChunk')
+    def test_search_with_pgvector_configures_hnsw_when_pgvector_active(
+        self,
+        mock_chunk_model,
+        _mock_uses_pgvector,
+        mock_tx,
+        mock_connection,
+        mock_configure,
+    ):
+        mock_tx.atomic.return_value.__enter__ = MagicMock()
+        mock_tx.atomic.return_value.__exit__ = MagicMock(return_value=False)
+        mock_cursor = MagicMock()
+        mock_connection.cursor.return_value.__enter__ = MagicMock(return_value=mock_cursor)
+        mock_connection.cursor.return_value.__exit__ = MagicMock(return_value=False)
+
+        chunk = MagicMock()
+        chunk.pk = 1
+        chunk.chunk_index = 0
+        chunk.content = 'Tenant chunk'
+        chunk.distance = 0.1
+        chunk.document.original_filename = 'tenant.pdf'
+
+        queryset = MagicMock()
+        queryset.annotate.return_value = queryset
+        queryset.order_by.return_value = queryset
+        queryset.select_related.return_value = queryset
+        queryset.__getitem__.return_value = [chunk]
+        mock_chunk_model.objects.filter.return_value = queryset
+
+        results = search_with_pgvector(workspace=MagicMock(), query_vector=[0.1] * 768, top_k=4)
+
+        mock_configure.assert_called_once_with(mock_cursor, 4)
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]['document_name'], 'tenant.pdf')

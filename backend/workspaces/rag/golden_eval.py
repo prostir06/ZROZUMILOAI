@@ -65,18 +65,31 @@ def run_golden_eval(workspace, cases, top_k=5):
 
     evaluated_cases = []
     passed_count = 0
+    vector_skipped_count = 0
     mrr_sum = 0.0
     top_score_sum = 0.0
 
     for case in case_list:
         case_started = time.perf_counter()
-        results = search_workspace_context(workspace, case.question, top_k=top_k) or []
+        case_diag = {}
+        try:
+            results = search_workspace_context(
+                workspace,
+                case.question,
+                top_k=top_k,
+                diagnostics=case_diag,
+            ) or []
+        except TypeError:
+            results = search_workspace_context(workspace, case.question, top_k=top_k) or []
         case_elapsed_ms = int(round((time.perf_counter() - case_started) * 1000))
 
         item = evaluate_golden_case(case, results)
         item['elapsed_ms'] = case_elapsed_ms
+        item['vector_skipped'] = bool(case_diag.get('vector_skipped', False))
         evaluated_cases.append(item)
 
+        if item['vector_skipped']:
+            vector_skipped_count += 1
         if item['passed']:
             passed_count += 1
             mrr_sum += 1.0 / item['matched_rank']
@@ -91,6 +104,7 @@ def run_golden_eval(workspace, cases, top_k=5):
     return {
         'total': total,
         'passed': passed_count,
+        'vector_skipped_count': vector_skipped_count,
         'hit_rate': hit_rate,
         'mrr': mrr,
         'avg_top_score': avg_top_score,

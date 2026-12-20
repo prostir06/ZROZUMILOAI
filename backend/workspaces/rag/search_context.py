@@ -17,7 +17,7 @@ from .vector_search import search_with_pgvector, uses_pgvector
 logger = logging.getLogger(__name__)
 
 
-def search_workspace_context(workspace, query, top_k=None, course_id=None):
+def search_workspace_context(workspace, query, top_k=None, course_id=None, diagnostics=None):
     """
     Зібрати контекст з локального RAG та/або Meilisearch Open edX.
 
@@ -38,12 +38,25 @@ def search_workspace_context(workspace, query, top_k=None, course_id=None):
     )
 
     if use_internal and use_meili:
-        internal, meili = _search_hybrid_lists(workspace, query, top_k, course_id)
+        internal, meili = _search_hybrid_lists(
+            workspace,
+            query,
+            top_k,
+            course_id,
+            diagnostics=diagnostics,
+        )
         return reciprocal_rank_fusion([internal, meili], top_k=top_k)
 
     chunks = []
     if use_internal:
-        chunks.extend(search_workspace_documents(workspace, query, top_k=top_k))
+        chunks.extend(
+            search_workspace_documents(
+                workspace,
+                query,
+                top_k=top_k,
+                diagnostics=diagnostics,
+            ),
+        )
     if use_meili:
         from .meilisearch_search import search_openedx_meilisearch
 
@@ -63,14 +76,22 @@ def search_workspace_context(workspace, query, top_k=None, course_id=None):
     return chunks[:top_k]
 
 
-def _search_hybrid_lists(workspace, query, top_k, course_id):
+def _search_hybrid_lists(workspace, query, top_k, course_id, diagnostics=None):
     """Послідовно отримати internal + Meili (для RRF; без ThreadPool під gevent)."""
     from .meilisearch_search import search_openedx_meilisearch
 
     internal = []
     meili = []
     try:
-        internal = search_workspace_documents(workspace, query, top_k=top_k) or []
+        internal = (
+            search_workspace_documents(
+                workspace,
+                query,
+                top_k=top_k,
+                diagnostics=diagnostics,
+            )
+            or []
+        )
     except Exception as exc:
         logger.error('Hybrid internal search failed: %s', exc)
     try:
@@ -85,7 +106,7 @@ def _search_hybrid_lists(workspace, query, top_k, course_id):
     return internal, meili
 
 
-def search_workspace_documents(workspace, query, top_k=None):
+def search_workspace_documents(workspace, query, top_k=None, diagnostics=None):
     """
     Знайти найрелевантніші фрагменти документів workspace.
 
@@ -109,9 +130,13 @@ def search_workspace_documents(workspace, query, top_k=None):
                 vector_results = search_with_pgvector(workspace, query_vector, top_k) or []
             else:
                 vector_results = search_with_python(workspace, query_vector, top_k) or []
+        elif isinstance(diagnostics, dict):
+            diagnostics['vector_skipped'] = True
     except Exception as exc:
         logger.error('RAG vector search failed: %s', exc)
         vector_results = []
+        if isinstance(diagnostics, dict):
+            diagnostics['vector_skipped'] = True
 
     text_results = []
     try:

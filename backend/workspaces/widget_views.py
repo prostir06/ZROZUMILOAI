@@ -105,7 +105,7 @@ class WidgetChatView(APIView):
             )
 
         messages = request.data.get('messages', [])
-        stream = request.data.get('stream', False)
+        stream = request.data.get('stream', False) is True
 
         try:
             validate_chat_messages(messages)

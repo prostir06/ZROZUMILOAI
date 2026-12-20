@@ -66,7 +66,7 @@ class ModelListView(APIView):
         except requests.RequestException as exc:
             logger.warning('Failed to fetch Ollama model list: %s', exc)
             return Response(
-                {'error': f'Не вдалося підключитися до Ollama: {exc}'},
+                {'error': 'Не вдалося підключитися до Ollama'},
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
 
@@ -102,7 +102,7 @@ class ModelPullView(APIView):
                 yield 'data: {"status":"done"}\n\n'
             except requests.RequestException as exc:
                 logger.warning('Ollama model pull stream failed for %s: %s', name, exc)
-                payload = json.dumps({'error': str(exc)})
+                payload = json.dumps({'error': 'Не вдалося завантажити модель з Ollama'})
                 yield f'data: {payload}\n\n'
             except Exception as exc:
                 logger.exception('Unexpected error in Ollama model pull stream for %s: %s', name, exc)
@@ -147,7 +147,7 @@ class ModelDeleteView(APIView):
         except requests.RequestException as exc:
             logger.warning('Failed to delete Ollama model %s: %s', name, exc)
             return Response(
-                {'error': str(exc)},
+                {'error': 'Не вдалося видалити модель в Ollama'},
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
 
@@ -162,7 +162,7 @@ class ChatView(APIView):
     def post(self, request):
         model = (request.data.get('model') or '').strip()
         messages = request.data.get('messages', [])
-        stream = request.data.get('stream', False)
+        stream = request.data.get('stream', False) is True
         workspace_id = request.data.get('workspace_id')
 
         if not model:
