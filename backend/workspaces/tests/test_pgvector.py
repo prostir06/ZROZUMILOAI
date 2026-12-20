@@ -335,11 +335,14 @@ class PostgresTrgmSearchTests(TestCase):
             status=WorkspaceDocument.Status.READY,
             file_size=64,
         )
+        from django.conf import settings
+
         DocumentChunk.objects.create(
             document=doc,
             workspace=ws,
             chunk_index=0,
             content='Порядок реєстрації студента на онлайн-курс',
+            embedding=[0.0] * settings.RAG_EMBED_DIMENSIONS,
         )
 
         results = search_with_fulltext(ws, 'реєстрації студентів', top_k=3)
