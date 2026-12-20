@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api/client.js';
+import { useNotifications } from '../context/NotificationContext.jsx';
 import TelegramBotFormModal from '../components/telegram/TelegramBotFormModal.jsx';
 import TelegramBotsTable from '../components/telegram/TelegramBotsTable.jsx';
 
@@ -17,6 +18,7 @@ export function useTelegramBots({
   initialEditingBotId = null,
   initialForm = null,
 } = {}) {
+  const { confirm } = useNotifications();
   const [bots, setBots] = useState(initialBots || []);
   const [workspaces, setWorkspaces] = useState(initialWorkspaces || []);
   const [loading, setLoading] = useState(initialBots === null);
@@ -169,9 +171,12 @@ export function useTelegramBots({
   };
 
   const handleDelete = async (botId, botName) => {
-    const confirmed = typeof window !== 'undefined' && window.confirm
-      ? window.confirm(`Видалити телеграм-бота "${botName}"?`)
-      : true;
+    const confirmed = await confirm({
+      title: 'Видалити телеграм-бота',
+      message: `Видалити телеграм-бота "${botName}"?`,
+      confirmLabel: 'Видалити',
+      danger: true,
+    });
 
     if (!confirmed) return false;
 

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import { useNotifications } from '../context/NotificationContext';
 
 const emptyForm = {
   username: '',
@@ -13,6 +14,7 @@ const emptyForm = {
 
 function UsersPage() {
   const { user: currentUser } = useAuth();
+  const { confirm } = useNotifications();
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [formMode, setFormMode] = useState(null);
@@ -106,7 +108,13 @@ function UsersPage() {
   };
 
   const handleDelete = async (userId, username) => {
-    if (!window.confirm(`Видалити користувача "${username}"?`)) return;
+    const confirmed = await confirm({
+      title: 'Видалити користувача',
+      message: `Видалити користувача "${username}"?`,
+      confirmLabel: 'Видалити',
+      danger: true,
+    });
+    if (!confirmed) return;
 
     setError('');
     try {

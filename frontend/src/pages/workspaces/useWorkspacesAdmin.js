@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client';
+import { useNotifications } from '../../context/NotificationContext';
 import { useWorkspaceDocuments } from './useWorkspaceDocuments';
 
 export const emptyForm = {
@@ -38,6 +39,7 @@ export function useWorkspacesAdmin({
   onWorkspacesChange = null,
   isAdmin = true,
 } = {}) {
+  const { confirm } = useNotifications();
   const [workspaces, setWorkspaces] = useState(initialWorkspaces);
   const [users, setUsers] = useState(initialUsers);
   const [models, setModels] = useState(initialModels);
@@ -303,7 +305,13 @@ export function useWorkspacesAdmin({
     if (!isAdmin) {
       return;
     }
-    if (typeof window !== 'undefined' && window.confirm && !window.confirm(`Видалити workspace "${name}"?`)) {
+    const confirmed = await confirm({
+      title: 'Видалити workspace',
+      message: `Видалити workspace "${name}"?`,
+      confirmLabel: 'Видалити',
+      danger: true,
+    });
+    if (!confirmed) {
       return;
     }
 
@@ -343,7 +351,13 @@ export function useWorkspacesAdmin({
 
   const handleDeleteWidgetToken = async (tokenId) => {
     if (!editingId) return;
-    if (typeof window !== 'undefined' && window.confirm && !window.confirm('Видалити widget token? Віджет на сайті перестане працювати.')) {
+    const confirmed = await confirm({
+      title: 'Видалити widget token',
+      message: 'Видалити widget token? Віджет на сайті перестане працювати.',
+      confirmLabel: 'Видалити',
+      danger: true,
+    });
+    if (!confirmed) {
       return;
     }
     setError('');

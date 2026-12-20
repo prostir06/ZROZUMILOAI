@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api/client';
 import { useOptionalHandoff } from '../context/HandoffContext';
+import { useNotifications } from '../context/NotificationContext';
 import { formatChatError } from '../utils/chatError.js';
 
 export const EXPORT_FORMATS = [
@@ -19,6 +20,7 @@ export const PAGE_SIZE = 50;
  */
 export function useWorkspaceChats({ initialWorkspaces = [] } = {}) {
   const { refreshHandoffCount } = useOptionalHandoff();
+  const { confirm } = useNotifications();
   const [logs, setLogs] = useState([]);
   const [total, setTotal] = useState(0);
   const [offset, setOffset] = useState(0);
@@ -119,7 +121,13 @@ export function useWorkspaceChats({ initialWorkspaces = [] } = {}) {
   }, []);
 
   const handleDelete = async (logId) => {
-    if (!window.confirm('Видалити цей запис чату?')) return;
+    const confirmed = await confirm({
+      title: 'Видалити запис',
+      message: 'Видалити цей запис чату?',
+      confirmLabel: 'Видалити',
+      danger: true,
+    });
+    if (!confirmed) return;
 
     setError('');
     try {
@@ -173,7 +181,13 @@ export function useWorkspaceChats({ initialWorkspaces = [] } = {}) {
   };
 
   const handleClear = async () => {
-    if (!window.confirm('Очистити всі записи Chats Info?')) return;
+    const confirmed = await confirm({
+      title: 'Очистити Chats Info',
+      message: 'Очистити всі записи Chats Info?',
+      confirmLabel: 'Очистити',
+      danger: true,
+    });
+    if (!confirmed) return;
 
     setError('');
     try {

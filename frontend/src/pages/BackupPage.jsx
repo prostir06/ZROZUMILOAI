@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api/client';
+import { useNotifications } from '../context/NotificationContext';
 
 function formatBytes(bytes) {
   if (!bytes) return '—';
@@ -14,6 +15,7 @@ function formatBytes(bytes) {
 }
 
 function BackupPage() {
+  const { confirm } = useNotifications();
   const [backups, setBackups] = useState([]);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
@@ -64,7 +66,13 @@ function BackupPage() {
   };
 
   const handleDelete = async (filename) => {
-    if (!window.confirm(`Видалити резервну копію "${filename}"?`)) return;
+    const confirmed = await confirm({
+      title: 'Видалити резервну копію',
+      message: `Видалити резервну копію "${filename}"?`,
+      confirmLabel: 'Видалити',
+      danger: true,
+    });
+    if (!confirmed) return;
 
     try {
       await api.deleteBackup(filename);

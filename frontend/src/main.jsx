@@ -5,6 +5,7 @@ import App from './App';
 import { AuthProvider } from './context/AuthContext';
 import { ChatProvider } from './context/ChatContext';
 import { HandoffProvider } from './context/HandoffContext';
+import { NotificationProvider } from './context/NotificationContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { TourProvider, useTour } from './context/TourContext';
 import { WorkspaceProvider } from './context/WorkspaceContext';
@@ -34,18 +35,20 @@ ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <BrowserRouter>
       <ThemeProvider>
-        <AuthProvider>
-          <HandoffProvider>
-            <WorkspaceProvider>
-              <ChatProvider>
-                <TourProvider>
-                  <App />
-                  <LazyTourOverlay />
-                </TourProvider>
-              </ChatProvider>
-            </WorkspaceProvider>
-          </HandoffProvider>
-        </AuthProvider>
+        <NotificationProvider>
+          <AuthProvider>
+            <HandoffProvider>
+              <WorkspaceProvider>
+                <ChatProvider>
+                  <TourProvider>
+                    <App />
+                    <LazyTourOverlay />
+                  </TourProvider>
+                </ChatProvider>
+              </WorkspaceProvider>
+            </HandoffProvider>
+          </AuthProvider>
+        </NotificationProvider>
       </ThemeProvider>
     </BrowserRouter>
   </React.StrictMode>,

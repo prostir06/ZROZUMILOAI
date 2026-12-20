@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api/client';
+import { useNotifications } from '../context/NotificationContext';
 import {
   isModelInstalled,
   REQUIRED_CHAT_MODEL,
@@ -20,6 +21,7 @@ function formatBytes(bytes) {
 }
 
 function ModelsPage() {
+  const { confirm } = useNotifications();
   const [models, setModels] = useState([]);
   const [loading, setLoading] = useState(true);
   const [pullName, setPullName] = useState('');
@@ -86,7 +88,13 @@ function ModelsPage() {
   };
 
   const handleDelete = async (name) => {
-    if (!window.confirm(`Видалити модель "${name}"?`)) return;
+    const confirmed = await confirm({
+      title: 'Видалити модель',
+      message: `Видалити модель "${name}"?`,
+      confirmLabel: 'Видалити',
+      danger: true,
+    });
+    if (!confirmed) return;
 
     try {
       await api.deleteModel(name);

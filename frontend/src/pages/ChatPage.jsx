@@ -4,6 +4,7 @@ import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useChats } from '../context/ChatContext';
 import { useOptionalHandoff } from '../context/HandoffContext';
+import { useNotifications } from '../context/NotificationContext';
 import { useWorkspaces } from '../context/WorkspaceContext';
 import { useChatScroll } from '../hooks/useChatScroll';
 import { useChatSession } from '../hooks/useChatSession';
@@ -24,6 +25,7 @@ function ChatPage() {
   const { isAdmin } = useAuth();
   const { chats = [], refreshChats } = useChats();
   const { refreshHandoffCount } = useOptionalHandoff();
+  const { confirm, notify } = useNotifications();
   const { workspaces } = useWorkspaces();
 
   const [selectedModel, setSelectedModel] = useState('');
@@ -284,9 +286,9 @@ function ChatPage() {
       )));
     } catch (err) {
       console.error('Failed to submit chat feedback:', err);
-      window.alert(err.message || 'Не вдалося зберегти відгук');
+      notify.error(err.message || 'Не вдалося зберегти відгук');
     }
-  }, []);
+  }, [notify]);
 
   const handleRequestHandoff = useCallback(async (msg) => {
     if (!msg?.logId) return;
@@ -298,13 +300,19 @@ function ChatPage() {
       refreshHandoffCount();
     } catch (err) {
       console.error('Failed to request handoff:', err);
-      window.alert(err.message || 'Не вдалося надіслати запит до підтримки');
+      notify.error(err.message || 'Не вдалося надіслати запит до підтримки');
     }
-  }, [refreshHandoffCount]);
+  }, [notify, refreshHandoffCount]);
 
   const handleClear = useCallback(async () => {
     if (chatId) {
-      if (!window.confirm('Видалити цей збережений чат?')) return;
+      const confirmed = await confirm({
+        title: 'Видалити чат',
+        message: 'Видалити цей збережений чат?',
+        confirmLabel: 'Видалити',
+        danger: true,
+      });
+      if (!confirmed) return;
       try {
         await api.deleteChat(chatId);
         refreshChats();
@@ -315,13 +323,13 @@ function ChatPage() {
         }
       } catch (err) {
         console.error('Failed to delete chat:', err);
-        window.alert(err?.message || 'Не вдалося видалити чат');
+        notify.error(err?.message || 'Не вдалося видалити чат');
       }
       return;
     }
     setMessages([]);
     setTitle('Новий чат');
-  }, [chatId, navigate, refreshChats, selectedWorkspaceId]);
+  }, [chatId, confirm, navigate, notify, refreshChats, selectedWorkspaceId]);
 
   if (loadingChat) {
     return (

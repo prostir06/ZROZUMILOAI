@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client';
+import { useNotifications } from '../../context/NotificationContext';
 
 /**
  * Manages workspace RAG documents, stats, upload/delete/retry/reindex actions,
  * and visibility-aware polling for documents in `processing` state.
  */
 export function useWorkspaceDocuments({ editingId, setError }) {
+  const { confirm } = useNotifications();
   const [documents, setDocuments] = useState([]);
   const [uploadingDocument, setUploadingDocument] = useState(false);
   const [ragStats, setRagStats] = useState(null);
@@ -96,7 +98,13 @@ export function useWorkspaceDocuments({ editingId, setError }) {
 
   const handleDeleteDocument = useCallback(async (documentId, filename) => {
     if (!editingId) return;
-    if (typeof window !== 'undefined' && window.confirm && !window.confirm(`Видалити документ "${filename}"?`)) {
+    const confirmed = await confirm({
+      title: 'Видалити документ',
+      message: `Видалити документ "${filename}"?`,
+      confirmLabel: 'Видалити',
+      danger: true,
+    });
+    if (!confirmed) {
       return;
     }
     setError?.('');
@@ -107,7 +115,7 @@ export function useWorkspaceDocuments({ editingId, setError }) {
       console.error('Failed to delete workspace document:', err);
       setError?.(err.message || 'Помилка видалення документа');
     }
-  }, [editingId, loadDocuments, setError]);
+  }, [confirm, editingId, loadDocuments, setError]);
 
   const handleRetryDocument = useCallback(async (documentId) => {
     if (!editingId) return;
