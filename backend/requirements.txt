@@ -1,17 +1,17 @@
 # Exact pins are kept directly in requirements.txt so Docker, CI, and Dependabot
 # always test and install the same versions (no separate requirements.lock drift).
-Django==5.2.15
-djangorestframework==3.17.1
+Django==5.2.20
+djangorestframework==3.18.3
 djangorestframework-simplejwt==5.5.1
 django-cors-headers==4.9.0
-requests==2.32.4
-cryptography==45.0.7
+requests==2.33.1
+cryptography==50.0.2
 gunicorn==22.0.0
 gevent==24.11.1
 psycogreen==1.0.2
 psycopg2-binary==2.9.10
-python-dotenv==1.1.1
-pypdf==5.4.0
+python-dotenv==1.2.4
+pypdf==6.21.4
 python-docx==1.2.0
 beautifulsoup4==4.15.0
 pgvector==0.3.6
