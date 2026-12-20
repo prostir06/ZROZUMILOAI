@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
@@ -8,6 +8,7 @@ import { useWorkspaces } from '../context/WorkspaceContext';
 import { useChatScroll } from '../hooks/useChatScroll';
 import { useChatSession } from '../hooks/useChatSession';
 import { useChatStream } from '../hooks/useChatStream';
+import { useChatWorkspaceModel } from '../hooks/useChatWorkspaceModel';
 import ChatEmptyState from '../components/chat/ChatEmptyState';
 import ChatExportMenu from '../components/chat/ChatExportMenu';
 import ChatInput from '../components/chat/ChatInput';
@@ -25,7 +26,6 @@ function ChatPage() {
   const { refreshHandoffCount } = useOptionalHandoff();
   const { workspaces } = useWorkspaces();
 
-  const [models, setModels] = useState([]);
   const [selectedModel, setSelectedModel] = useState('');
   const [selectedWorkspaceId, setSelectedWorkspaceId] = useState('');
   const [messages, setMessages] = useState([]);
@@ -40,8 +40,6 @@ function ChatPage() {
   const manualNoWorkspaceRef = useRef(false);
   // Monotonic stream session ID so switching chats mid-stream ignores stale chunks/callbacks.
   const streamSessionRef = useRef(0);
-
-  const workspaceLocked = !isAdmin;
 
   const { streaming, loading, startStream, abortStream } = useChatStream();
 
@@ -71,111 +69,23 @@ function ChatPage() {
     isStreaming: streaming,
   });
 
-  const activeWorkspace = useMemo(
-    () => workspaces.find((ws) => String(ws.id) === String(selectedWorkspaceId)),
-    [workspaces, selectedWorkspaceId],
-  );
-
-  const workspaceModels = useMemo(
-    () => activeWorkspace?.model_names || [],
-    [activeWorkspace],
-  );
-
-  const availableModels = useMemo(() => {
-    if (isAdmin) {
-      return models;
-    }
-    if (!activeWorkspace) {
-      return [];
-    }
-    const provider = activeWorkspace.llm_provider || 'ollama';
-    return models.filter(
-      (model) => workspaceModels.includes(model.name)
-        && (model.provider || 'ollama') === provider,
-    );
-  }, [models, activeWorkspace, isAdmin, workspaceModels]);
-
-  useEffect(() => {
-    let cancelled = false;
-    api.getModels().catch((err) => {
-      console.error('Failed to load models for chat:', err);
-      return { models: [] };
-    }).then((modelsData) => {
-      if (!cancelled) {
-        setModels(modelsData?.models || []);
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!routeWorkspaceId || isAdmin || workspaces.length === 0) {
-      return;
-    }
-    const allowed = workspaces.some(
-      (workspace) => String(workspace.id) === String(routeWorkspaceId),
-    );
-    if (!allowed) {
-      navigate(`/workspace/${workspaces[0].id}`, { replace: true });
-    }
-  }, [routeWorkspaceId, workspaces, isAdmin, navigate]);
-
-  useEffect(() => {
-    if (routeWorkspaceId) {
-      manualNoWorkspaceRef.current = false;
-      setSelectedWorkspaceId(routeWorkspaceId);
-      return;
-    }
-    if (!chatId && !isAdmin) {
-      setSelectedWorkspaceId('');
-    }
-  }, [routeWorkspaceId, chatId, isAdmin]);
-
-  useEffect(() => {
-    if (!workspaceLocked || !activeWorkspace || workspaceModels.length === 0) {
-      return;
-    }
-    if (workspaceModels.includes(selectedModel)) {
-      return;
-    }
-    setSelectedModel(workspaceModels[0]);
-  }, [workspaceLocked, activeWorkspace, workspaceModels, selectedModel]);
-
-  useEffect(() => {
-    if (workspaceLocked || !selectedModel || selectedWorkspaceId || manualNoWorkspaceRef.current) {
-      return;
-    }
-    const matches = workspaces.filter((ws) => ws.model_names?.includes(selectedModel));
-    if (matches.length === 1) {
-      setSelectedWorkspaceId(String(matches[0].id));
-    }
-  }, [selectedModel, workspaces, selectedWorkspaceId, workspaceLocked]);
-
-  useEffect(() => {
-    if (availableModels.length === 0) {
-      return;
-    }
-    const isCurrentAvailable = availableModels.some((model) => model.name === selectedModel);
-    if (!isCurrentAvailable) {
-      setSelectedModel(availableModels[0].name);
-    }
-  }, [availableModels, selectedModel]);
-
-  const handleSelectWorkspace = useCallback((value) => {
-    manualNoWorkspaceRef.current = !value;
-    setSelectedWorkspaceId(value);
-    if (value) {
-      navigate(`/workspace/${value}`, { replace: true });
-      const ws = workspaces.find((w) => String(w.id) === String(value));
-      if (ws?.model_names?.[0]) {
-        setSelectedModel(ws.model_names[0]);
-      }
-    } else {
-      navigate('/', { replace: true });
-    }
-  }, [navigate, workspaces]);
+  const {
+    models,
+    workspaceLocked,
+    activeWorkspace,
+    handleSelectWorkspace,
+  } = useChatWorkspaceModel({
+    chatId,
+    routeWorkspaceId,
+    isAdmin,
+    workspaces,
+    selectedModel,
+    setSelectedModel,
+    selectedWorkspaceId,
+    setSelectedWorkspaceId,
+    manualNoWorkspaceRef,
+    navigate,
+  });
 
   const lastUserIndex = useMemo(() => {
     for (let i = messages.length - 1; i >= 0; i -= 1) {
