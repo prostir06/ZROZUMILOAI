@@ -159,8 +159,9 @@ class PgvectorSearchTests(SimpleTestCase):
     def test_uses_pgvector_false_on_sqlite(self):
         self.assertFalse(uses_pgvector())
 
+    @patch('workspaces.rag.vector_search.uses_pgvector', return_value=False)
     @patch('workspaces.rag.vector_search.DocumentChunk')
-    def test_search_with_pgvector_returns_scored_results(self, mock_chunk_model):
+    def test_search_with_pgvector_returns_scored_results(self, mock_chunk_model, _mock_uses_pgvector):
         chunk = MagicMock()
         chunk.content = 'FAQ текст'
         chunk.distance = 0.2
@@ -179,8 +180,9 @@ class PgvectorSearchTests(SimpleTestCase):
         self.assertEqual(results[0]['content'], 'FAQ текст')
         self.assertAlmostEqual(results[0]['score'], 0.8)
 
+    @patch('workspaces.rag.vector_search.uses_pgvector', return_value=False)
     @patch('workspaces.rag.vector_search.DocumentChunk')
-    def test_search_with_pgvector_catches_database_error_on_evaluation(self, mock_chunk_model):
+    def test_search_with_pgvector_catches_database_error_on_evaluation(self, mock_chunk_model, _mock_uses_pgvector):
         lazy_qs = MagicMock()
         lazy_qs.__iter__.side_effect = DatabaseError('pgvector query failed')
 
