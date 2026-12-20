@@ -12,12 +12,7 @@ RUN python -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
 
 COPY requirements.txt .
-COPY requirements.lock* ./
-RUN if [ -f requirements.lock ]; then \
-      pip install --no-cache-dir -r requirements.lock; \
-    else \
-      pip install --no-cache-dir -r requirements.txt; \
-    fi
+RUN pip install --no-cache-dir -r requirements.txt
 
 # Runtime stage
 FROM python:3.12-slim

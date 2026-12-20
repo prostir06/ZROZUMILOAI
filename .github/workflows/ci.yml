@@ -19,22 +19,17 @@ jobs:
       run:
         working-directory: backend
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
           cache: pip
           cache-dependency-path: |
             backend/requirements.txt
-            backend/requirements.lock
             backend/requirements-dev.txt
       - name: Install dependencies
         run: |
-          if [ -f requirements.lock ]; then
-            pip install -r requirements.lock
-          else
-            pip install -r requirements.txt
-          fi
+          pip install -r requirements.txt
           pip install -r requirements-dev.txt
       - name: Lint with ruff
         run: ruff check .
@@ -95,21 +90,16 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
           cache: pip
           cache-dependency-path: |
             backend/requirements.txt
-            backend/requirements.lock
       - name: Install dependencies
         run: |
-          if [ -f requirements.lock ]; then
-            pip install -r requirements.lock
-          else
-            pip install -r requirements.txt
-          fi
+          pip install -r requirements.txt
       - name: Check pending migrations
         run: python manage.py makemigrations --check --dry-run
       - name: Migrate and run full test suite on Postgres+Redis
@@ -123,8 +113,8 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
         with:
           node-version: '20'
           cache: npm
@@ -145,7 +135,7 @@ jobs:
   compose:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Prepare .env for compose validation
         run: cp .env.example .env
       - name: Validate docker compose config
@@ -166,7 +156,7 @@ jobs:
       - name: Health route exists
         run: grep -q "api/health" backend/config/urls.py
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
       - name: Build core images
         run: docker compose build backend worker telegram_poller frontend
       - name: Start core services without pulling ollama
