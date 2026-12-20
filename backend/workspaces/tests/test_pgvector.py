@@ -1,4 +1,5 @@
-"""Unit-тести pgvector RAG-пошуку та HnswIndex."""
+"""Unit-тести pgvector RAG-пошуку, HnswIndex та pg_trgm GIN індексу."""
+import unittest
 from unittest.mock import MagicMock, patch
 
 from django.contrib.postgres.indexes import GinIndex
@@ -27,7 +28,7 @@ class DocumentChunkIndexTests(SimpleTestCase):
 
     def test_document_chunk_indexes_on_postgresql(self):
         indexes = _document_chunk_indexes(engine='django.db.backends.postgresql')
-        self.assertEqual(len(indexes), 3)
+        self.assertEqual(len(indexes), 4)
         self.assertEqual(indexes[0].fields, ['workspace'])
 
         hnsw_idx = indexes[1]
@@ -41,6 +42,12 @@ class DocumentChunkIndexTests(SimpleTestCase):
         gin_idx = indexes[2]
         self.assertIsInstance(gin_idx, GinIndex)
         self.assertEqual(gin_idx.name, 'chunk_content_fts_gin_idx')
+
+        trgm_idx = indexes[3]
+        self.assertIsInstance(trgm_idx, GinIndex)
+        self.assertEqual(trgm_idx.name, 'chunk_content_trgm_gin_idx')
+        self.assertEqual(trgm_idx.fields, ['content'])
+        self.assertEqual(trgm_idx.opclasses, ['gin_trgm_ops'])
 
     def test_active_environment_model_indexes_compat(self):
         """В активному тестовому середовищі (SQLite) індекси не повинні містити HnswIndex."""
@@ -152,6 +159,48 @@ class DocumentChunkMigrationTests(TestCase):
         mod.drop_fts_gin_index(None, pg_editor)
         rollback_sqls = [call.args[0] for call in pg_editor.execute.call_args_list]
         self.assertTrue(any('DROP INDEX IF EXISTS chunk_content_fts_gin_idx' in sql for sql in rollback_sqls))
+
+    def test_migration_0019_trgm_gin_index_declared_and_executes(self):
+        import importlib
+        loader = MigrationLoader(connection)
+        self.assertIn(
+            ('workspaces', '0019_documentchunk_trgm_gin_index'),
+            loader.disk_migrations,
+            'Міграція 0019 повинна існувати на диску',
+        )
+        migration = loader.disk_migrations[('workspaces', '0019_documentchunk_trgm_gin_index')]
+        self.assertIn(('workspaces', '0018_rag_golden_case'), migration.dependencies)
+
+        sep_op = migration.operations[0]
+        self.assertIsInstance(sep_op, migrations.SeparateDatabaseAndState)
+        add_index_op = sep_op.state_operations[0]
+        self.assertIsInstance(add_index_op, migrations.AddIndex)
+        self.assertEqual(add_index_op.model_name, 'documentchunk')
+        self.assertIsInstance(add_index_op.index, GinIndex)
+        self.assertEqual(add_index_op.index.name, 'chunk_content_trgm_gin_idx')
+        self.assertEqual(add_index_op.index.opclasses, ['gin_trgm_ops'])
+
+        mod = importlib.import_module('workspaces.migrations.0019_documentchunk_trgm_gin_index')
+
+        sqlite_editor = MagicMock()
+        sqlite_editor.connection.vendor = 'sqlite'
+        mod.create_trgm_gin_index(None, sqlite_editor)
+        sqlite_editor.execute.assert_not_called()
+        mod.drop_trgm_gin_index(None, sqlite_editor)
+        sqlite_editor.execute.assert_not_called()
+
+        pg_editor = MagicMock()
+        pg_editor.connection.vendor = 'postgresql'
+        mod.create_trgm_gin_index(None, pg_editor)
+        executed_sqls = [call.args[0] for call in pg_editor.execute.call_args_list]
+        self.assertTrue(any('CREATE EXTENSION IF NOT EXISTS pg_trgm' in sql for sql in executed_sqls))
+        self.assertTrue(any('CREATE INDEX IF NOT EXISTS chunk_content_trgm_gin_idx' in sql for sql in executed_sqls))
+        self.assertTrue(any('gin_trgm_ops' in sql for sql in executed_sqls))
+
+        pg_editor.reset_mock()
+        mod.drop_trgm_gin_index(None, pg_editor)
+        rollback_sqls = [call.args[0] for call in pg_editor.execute.call_args_list]
+        self.assertTrue(any('DROP INDEX IF EXISTS chunk_content_trgm_gin_idx' in sql for sql in rollback_sqls))
 
 
 class PgvectorSearchTests(SimpleTestCase):
@@ -269,3 +318,31 @@ class PgvectorSearchTests(SimpleTestCase):
         mock_configure.assert_called_once_with(mock_cursor, 4)
         self.assertEqual(len(results), 1)
         self.assertEqual(results[0]['document_name'], 'tenant.pdf')
+
+
+class PostgresTrgmSearchTests(TestCase):
+    """Інтеграційний тест українського нечіткого пошуку pg_trgm на PostgreSQL."""
+
+    @unittest.skipUnless(connection.vendor == 'postgresql', 'PostgreSQL pg_trgm only')
+    def test_ukrainian_inflected_query_matches_via_pg_trgm(self):
+        from workspaces.models import Workspace, WorkspaceDocument
+        from workspaces.rag.text_search import search_with_fulltext
+
+        ws = Workspace.objects.create(name='UkrTrgmWS', model_names=['llama3'])
+        doc = WorkspaceDocument.objects.create(
+            workspace=ws,
+            original_filename='enrollment.txt',
+            status=WorkspaceDocument.Status.READY,
+            file_size=64,
+        )
+        DocumentChunk.objects.create(
+            document=doc,
+            workspace=ws,
+            chunk_index=0,
+            content='Порядок реєстрації студента на онлайн-курс',
+        )
+
+        results = search_with_fulltext(ws, 'реєстрації студентів', top_k=3)
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]['document_name'], 'enrollment.txt')
+        self.assertGreater(results[0]['score'], 0.0)

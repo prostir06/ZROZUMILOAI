@@ -3,6 +3,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
+from django.test import TestCase
 from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APITestCase
@@ -373,3 +374,80 @@ class RagGoldenApiTests(APITestCase):
         self.client.force_authenticate(user=self.admin)
         resp = self.client.post(self._run_url(self.ws_own.id), {}, format='json')
         self.assertEqual(resp.status_code, status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+class RunGoldenEvalCommandTests(TestCase):
+    """Тести management-команди run_golden_eval."""
+
+    def setUp(self):
+        self.workspace = Workspace.objects.create(name='GoldenCLI', model_names=['llama3'])
+        self.case = RagGoldenCase.objects.create(
+            workspace=self.workspace,
+            question='Що таке RAG?',
+            expected_document='rag.pdf',
+        )
+
+    @patch('workspaces.management.commands.run_golden_eval.run_golden_eval')
+    def test_command_outputs_json_and_passes_thresholds(self, mock_eval):
+        import io
+        import json
+
+        from django.core.management import call_command
+
+        mock_eval.return_value = {
+            'total': 1,
+            'passed': 1,
+            'vector_skipped_count': 0,
+            'hit_rate': 1.0,
+            'mrr': 1.0,
+            'avg_top_score': 0.9,
+            'top_k': 5,
+            'elapsed_ms': 12,
+            'cases': [],
+        }
+
+        out = io.StringIO()
+        call_command(
+            'run_golden_eval',
+            workspace=self.workspace.id,
+            min_hit_rate=0.8,
+            min_mrr=0.5,
+            fail_on_vector_skipped=True,
+            json=True,
+            stdout=out,
+        )
+        data = json.loads(out.getvalue())
+        self.assertEqual(len(data['workspaces']), 1)
+        self.assertEqual(data['workspaces'][0]['workspace_id'], self.workspace.id)
+        self.assertEqual(data['workspaces'][0]['hit_rate'], 1.0)
+
+    @patch('workspaces.management.commands.run_golden_eval.run_golden_eval')
+    def test_command_fails_when_thresholds_or_vector_skipped_violated(self, mock_eval):
+        import io
+
+        from django.core.management import CommandError, call_command
+
+        mock_eval.return_value = {
+            'total': 2,
+            'passed': 1,
+            'vector_skipped_count': 1,
+            'hit_rate': 0.5,
+            'mrr': 0.25,
+            'avg_top_score': 0.4,
+            'top_k': 5,
+            'elapsed_ms': 15,
+            'cases': [],
+        }
+
+        with self.assertRaises(CommandError):
+            call_command('run_golden_eval', min_hit_rate=0.8, stdout=io.StringIO())
+        with self.assertRaises(CommandError):
+            call_command('run_golden_eval', min_mrr=0.5, stdout=io.StringIO())
+        with self.assertRaises(CommandError):
+            call_command('run_golden_eval', fail_on_vector_skipped=True, stdout=io.StringIO())
+
+    def test_command_raises_for_missing_workspace(self):
+        from django.core.management import CommandError, call_command
+
+        with self.assertRaises(CommandError):
+            call_command('run_golden_eval', workspace=999999)

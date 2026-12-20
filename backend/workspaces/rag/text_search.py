@@ -3,12 +3,26 @@ import logging
 import re
 
 from django.conf import settings
-from django.db import connection
+from django.db import DatabaseError, connection, transaction
 from django.db.models import Q
 
 from ..models import DocumentChunk, WorkspaceDocument
 
 logger = logging.getLogger(__name__)
+
+
+def _chunk_to_result(chunk, score):
+    return {
+        'content': chunk.content,
+        'score': min(1.0, max(0.0, float(score))),
+        'document_name': (
+            chunk.document.original_filename
+            if chunk.document
+            else ''
+        ),
+        'id': chunk.pk,
+        'chunk_index': chunk.chunk_index,
+    }
 
 
 def search_with_fulltext(workspace, query, top_k=None):
@@ -39,6 +53,7 @@ def search_with_fulltext(workspace, query, top_k=None):
                 SearchQuery,
                 SearchRank,
                 SearchVector,
+                TrigramWordSimilarity,
             )
 
             search_query = SearchQuery(query_str, config='simple')
@@ -57,25 +72,43 @@ def search_with_fulltext(workspace, query, top_k=None):
                 .select_related('document')[:top_k]
             )
 
-            results = []
+            results_by_id = {}
             for chunk in chunks:
                 try:
-                    rank_val = float(chunk.rank)
-                    score = min(1.0, max(0.0, rank_val))
-                    results.append({
-                        'content': chunk.content,
-                        'score': score,
-                        'document_name': (
-                            chunk.document.original_filename
-                            if chunk.document
-                            else ''
-                        ),
-                        'id': chunk.pk,
-                        'chunk_index': chunk.chunk_index,
-                    })
+                    results_by_id[chunk.pk] = _chunk_to_result(chunk, float(chunk.rank))
                 except (TypeError, ValueError) as exc:
                     logger.warning('Skip fulltext chunk %s: %s', chunk.pk, exc)
-            return results
+
+            if not results_by_id and len(query_str) >= 3:
+                min_sim = float(getattr(settings, 'RAG_TRGM_MIN_SIMILARITY', 0.3))
+                try:
+                    with transaction.atomic():
+                        trgm_chunks = list(
+                            DocumentChunk.objects.filter(
+                                workspace=workspace,
+                                document__status=WorkspaceDocument.Status.READY,
+                            )
+                            .annotate(trgm_score=TrigramWordSimilarity(query_str, 'content'))
+                            .filter(trgm_score__gte=min_sim)
+                            .order_by('-trgm_score')
+                            .select_related('document')[:top_k]
+                        )
+                except DatabaseError as exc:
+                    logger.debug('pg_trgm search unavailable: %s', exc)
+                    trgm_chunks = []
+
+                for chunk in trgm_chunks:
+                    try:
+                        results_by_id[chunk.pk] = _chunk_to_result(chunk, float(chunk.trgm_score))
+                    except (TypeError, ValueError) as exc:
+                        logger.warning('Skip pg_trgm chunk %s: %s', chunk.pk, exc)
+
+            results = sorted(
+                results_by_id.values(),
+                key=lambda item: item['score'],
+                reverse=True,
+            )
+            return results[:top_k]
 
         # SQLite / non-PostgreSQL fallback
         raw_tokens = list(dict.fromkeys(re.findall(r'\w+', query_str)))

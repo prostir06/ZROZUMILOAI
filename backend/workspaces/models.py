@@ -196,6 +196,13 @@ def _document_chunk_indexes(engine=None):
             name='chunk_content_fts_gin_idx',
         ),
     )
+    indexes.append(
+        GinIndex(
+            fields=['content'],
+            opclasses=['gin_trgm_ops'],
+            name='chunk_content_trgm_gin_idx',
+        ),
+    )
     return indexes
 
 

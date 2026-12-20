@@ -314,6 +314,7 @@ TRUST_X_FORWARDED_FOR = os.getenv(
 
 # RAG: мінімальний score для «знаю»; нижче — підказка ескалації.
 RAG_MIN_SCORE = float(os.getenv('RAG_MIN_SCORE', '0.25'))
+RAG_TRGM_MIN_SIMILARITY = float(os.getenv('RAG_TRGM_MIN_SIMILARITY', '0.3'))
 RAG_EMBED_CONCURRENCY = int(os.getenv('RAG_EMBED_CONCURRENCY', '4'))
 RAG_EMBED_BATCH_SIZE = int(os.getenv('RAG_EMBED_BATCH_SIZE', '16'))
 RAG_EMBED_BATCH_PAUSE_SECONDS = float(os.getenv('RAG_EMBED_BATCH_PAUSE_SECONDS', '0.05'))
