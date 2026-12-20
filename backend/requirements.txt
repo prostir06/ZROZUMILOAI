@@ -5,7 +5,7 @@ djangorestframework==3.17.1
 djangorestframework-simplejwt==5.5.1
 django-cors-headers==4.9.0
 requests==2.32.4
-cryptography==45.0.7
+cryptography==51.0.1
 gunicorn==22.0.0
 gevent==24.11.1
 psycogreen==1.0.2
