@@ -64,6 +64,33 @@ class WorkspaceApiTests(APITestCase):
         self.assertEqual(deleted.status_code, status.HTTP_204_NO_CONTENT)
         self.assertFalse(Workspace.objects.filter(pk=workspace.pk).exists())
 
+    def test_workspace_list_avoids_n_plus_one_for_telegram_bots(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        from workspaces.models import TelegramBot
+
+        ws = Workspace.objects.create(name='BotWS', model_names=['llama3'])
+        self.client.force_authenticate(user=self.admin)
+        list_url = reverse('workspace_list_create')
+
+        TelegramBot.objects.create(workspace=ws, name='Bot1', bot_username='bot1_test', is_active=False)
+        with CaptureQueriesContext(connection) as ctx_one:
+            res1 = self.client.get(list_url)
+        self.assertEqual(res1.status_code, status.HTTP_200_OK)
+
+        for idx in range(2, 5):
+            TelegramBot.objects.create(
+                workspace=ws,
+                name=f'Bot{idx}',
+                bot_username=f'bot{idx}_test',
+                is_active=False,
+            )
+        with CaptureQueriesContext(connection) as ctx_four:
+            res4 = self.client.get(list_url)
+        self.assertEqual(res4.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(ctx_one), len(ctx_four))
+
 
 class DocumentUploadPathTests(APITestCase):
     """UUID-префікс у шляху файлу уникає overwrite."""

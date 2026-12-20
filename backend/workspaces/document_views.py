@@ -4,6 +4,7 @@ import math
 import time
 
 from django.conf import settings
+from django.db import transaction
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.parsers import FormParser, MultiPartParser
@@ -124,17 +125,7 @@ class WorkspaceDocumentDeleteView(APIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
-        if document.file:
-            try:
-                document.file.delete(save=False)
-            except Exception as exc:
-                logger.warning(
-                    'Could not delete storage file for document %s: %s',
-                    document_id,
-                    exc,
-                    exc_info=True,
-                )
-
+        file_field = document.file if document.file else None
         try:
             document.delete()
         except Exception as exc:
@@ -143,6 +134,21 @@ class WorkspaceDocumentDeleteView(APIView):
                 {'error': 'Не вдалося видалити документ'},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
+
+        if file_field:
+            def _cleanup_storage_file():
+                try:
+                    file_field.delete(save=False)
+                except Exception as exc:
+                    logger.warning(
+                        'Could not delete storage file for document %s: %s',
+                        document_id,
+                        exc,
+                        exc_info=True,
+                    )
+
+            transaction.on_commit(_cleanup_storage_file)
+
         return Response({'deleted': document_id})
 
 

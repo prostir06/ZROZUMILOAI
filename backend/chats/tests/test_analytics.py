@@ -212,6 +212,44 @@ class WorkspaceAnalyticsServiceTests(APITestCase):
         )
         self.assertEqual(all_data['total_queries'], 4)
 
+    def test_today_date_range_uses_local_timezone(self):
+        """Діапазон 'today' рахує початок доби в локальній таймзоні (Europe/Kyiv), а не UTC."""
+        from datetime import datetime
+        from datetime import timezone as dt_timezone
+        from unittest.mock import patch
+
+        from django.test import override_settings
+
+        # 2026-12-20 22:30 UTC == 2026-12-21 00:30 Europe/Kyiv (UTC+2)
+        # 2026-12-20 21:30 UTC == 2026-12-20 23:30 Europe/Kyiv (попередня доба)
+        kyiv_today_log = WorkspaceChatLog.objects.create(
+            workspace=self.workspace,
+            sent_by='student',
+            prompt='Після півночі за Києвом',
+        )
+        WorkspaceChatLog.objects.filter(pk=kyiv_today_log.pk).update(
+            created_at=datetime(2026, 12, 20, 22, 30, tzinfo=dt_timezone.utc),
+        )
+        kyiv_yesterday_log = WorkspaceChatLog.objects.create(
+            workspace=self.workspace,
+            sent_by='student',
+            prompt='До півночі за Києвом',
+        )
+        WorkspaceChatLog.objects.filter(pk=kyiv_yesterday_log.pk).update(
+            created_at=datetime(2026, 12, 20, 21, 30, tzinfo=dt_timezone.utc),
+        )
+
+        fake_now = datetime(2026, 12, 20, 23, 0, tzinfo=dt_timezone.utc)
+        with override_settings(TIME_ZONE='Europe/Kyiv'):
+            timezone.activate('Europe/Kyiv')
+            try:
+                with patch('chats.analytics_service.timezone.now', return_value=fake_now):
+                    today_data = get_workspace_analytics(self.workspace, date_range='today')
+            finally:
+                timezone.deactivate()
+
+        self.assertEqual(today_data['total_queries'], 1)
+
     def test_timeline_day_groupings(self):
         """Агрегація за днями в таймлайн."""
         # Day 1: 2 queries, 1 handoff

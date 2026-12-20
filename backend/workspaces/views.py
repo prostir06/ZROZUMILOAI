@@ -1,11 +1,12 @@
 """API views for workspaces."""
+from django.db.models import Prefetch
 from rest_framework import generics, permissions
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from config.pagination import OptionalLimitOffsetPagination
 
-from .models import Workspace
+from .models import TelegramBot, Workspace
 from .permissions import (
     IsAdminOrCurator,
     IsAdminOrWorkspaceCurator,
@@ -49,7 +50,11 @@ class WorkspaceListCreateView(generics.ListCreateAPIView):
     def get_queryset(self):
         return (
             get_manageable_workspaces(self.request.user)
-            .prefetch_related('users', 'curators', 'telegram_bots')
+            .prefetch_related(
+                'users',
+                'curators',
+                Prefetch('telegram_bots', queryset=TelegramBot.objects.select_related('workspace')),
+            )
         )
 
 
@@ -69,4 +74,8 @@ class WorkspaceDetailView(generics.RetrieveUpdateDestroyAPIView):
         return CuratorWorkspaceSerializer
 
     def get_queryset(self):
-        return Workspace.objects.prefetch_related('users', 'curators', 'telegram_bots').all()
+        return Workspace.objects.prefetch_related(
+            'users',
+            'curators',
+            Prefetch('telegram_bots', queryset=TelegramBot.objects.select_related('workspace')),
+        ).all()

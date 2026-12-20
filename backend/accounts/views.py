@@ -64,7 +64,17 @@ class CurrentUserView(APIView):
     """Return authenticated user profile."""
 
     def get(self, request):
-        serializer = UserSerializer(request.user)
+        user = (
+            User.objects.select_related('api_key')
+            .annotate(
+                is_curator_annotated=Exists(
+                    Workspace.curators.through.objects.filter(user_id=OuterRef('pk')),
+                ),
+            )
+            .filter(pk=request.user.pk)
+            .first()
+        ) or request.user
+        serializer = UserSerializer(user)
         return Response(serializer.data)
 
 

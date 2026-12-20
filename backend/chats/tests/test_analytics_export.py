@@ -249,7 +249,9 @@ class AnalyticsCsvExportApiTests(APITestCase):
             response['Content-Disposition'],
         )
 
-        content = response.content.decode('utf-8')
+        from django.http import StreamingHttpResponse
+        self.assertIsInstance(response, StreamingHttpResponse)
+        content = b''.join(response.streaming_content).decode('utf-8')
         self.assertTrue(content.startswith('\ufeff'))
         self.assertIn('Тестове питання', content)
 
@@ -302,8 +304,9 @@ class AnalyticsCsvExportApiTests(APITestCase):
             'analytics_physics-101_30d_telegram.csv',
             response['Content-Disposition'],
         )
+        content = b''.join(response.streaming_content).decode('utf-8')
         rows = list(
-            csv.reader(io.StringIO(response.content.decode('utf-8').lstrip('\ufeff'))),
+            csv.reader(io.StringIO(content.lstrip('\ufeff'))),
         )[1:]
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0][3], 'TG log')

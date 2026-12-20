@@ -116,10 +116,13 @@ class ModelPullView(APIView):
                         logger.debug('Error closing pull stream response: %s', exc)
 
         from django.http import StreamingHttpResponse
-        return StreamingHttpResponse(
+        response = StreamingHttpResponse(
             event_stream(),
             content_type='text/event-stream',
         )
+        response['Cache-Control'] = 'no-cache'
+        response['X-Accel-Buffering'] = 'no'
+        return response
 
 
 class ModelDeleteView(APIView):

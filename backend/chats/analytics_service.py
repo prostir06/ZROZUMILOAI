@@ -1,6 +1,5 @@
 """Workspace analytics aggregation service."""
 import csv
-import io
 from datetime import timedelta
 from typing import Any, Dict
 
@@ -16,7 +15,8 @@ def filter_logs_by_date_range(qs, date_range: str):
     """Filter chat logs queryset by standard date ranges."""
     now = timezone.now()
     if date_range == 'today':
-        start_of_day = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        local_now = timezone.localtime(now)
+        start_of_day = local_now.replace(hour=0, minute=0, second=0, microsecond=0)
         return qs.filter(created_at__gte=start_of_day)
     elif date_range == '7d':
         return qs.filter(created_at__gte=now - timedelta(days=7))
@@ -165,35 +165,24 @@ CHANNEL_LABELS = {
 ALLOWED_EXPORT_CHANNELS = tuple(CHANNEL_LABELS.keys())
 
 
-def build_analytics_csv(
-    workspace,
-    date_range: str = '30d',
-    channel: str | None = None,
-) -> str:
-    """
-    Generate Cyrillic-compatible CSV text for workspace analytics audit.
+class _Echo:
+    """Псевдо-буфер для потокового запису csv.writer."""
 
-    Uses UTF-8 BOM (\\ufeff) for compatibility with MS Excel.
+    def write(self, value):
+        return value
 
-    Args:
-        workspace: Workspace instance.
-        date_range: 'today', '7d', '30d', or 'all'. Defaults to '30d'.
-        channel: Optional channel filter ('web', 'telegram', or 'widget').
 
-    Returns:
-        CSV content string starting with UTF-8 BOM.
-    """
+def iter_analytics_csv(workspace, date_range: str = '30d', channel: Any = None):
+    """Stream CSV rows with BOM for Excel compatibility."""
     qs = WorkspaceChatLog.objects.filter(workspace=workspace)
     qs = _filter_logs_by_date_range(qs, date_range)
     if channel in ALLOWED_EXPORT_CHANNELS:
         qs = qs.filter(channel=channel)
     qs = qs.order_by('-created_at')
 
-    output = io.StringIO()
-    output.write('\ufeff')
-    writer = csv.writer(output, quoting=csv.QUOTE_MINIMAL)
-
-    writer.writerow([
+    writer = csv.writer(_Echo(), quoting=csv.QUOTE_MINIMAL)
+    yield '\ufeff'
+    yield writer.writerow([
         'ID',
         'Дата/Час',
         'Користувач',
@@ -223,7 +212,7 @@ def build_analytics_csv(
         resolved_str = 'Так' if log.is_resolved else 'Ні'
         response_snippet = (log.response or '')[:200]
 
-        writer.writerow([
+        yield writer.writerow([
             log.id,
             created_str,
             sanitize_csv_cell(log.sent_by or ''),
@@ -235,4 +224,12 @@ def build_analytics_csv(
             resolved_str,
         ])
 
-    return output.getvalue()
+
+def build_analytics_csv(workspace, date_range: str = '30d', channel: Any = None) -> str:
+    """
+    Build CSV string with BOM for Excel compatibility.
+
+    Returns UTF-8 string containing analytics rows for the requested date_range
+    and optional channel filter.
+    """
+    return ''.join(iter_analytics_csv(workspace, date_range=date_range, channel=channel))

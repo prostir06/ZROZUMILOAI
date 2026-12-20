@@ -116,6 +116,8 @@ class OllamaProxyErrorLoggingTests(TestCase):
             {'name': 'llama3'},
             format='json',
         )
+        self.assertEqual(response['Cache-Control'], 'no-cache')
+        self.assertEqual(response['X-Accel-Buffering'], 'no')
         body = b''.join(response.streaming_content).decode('utf-8')
         self.assertIn('{"status":"pulling"}', body)
         self.assertIn('{"status":"done"}', body)

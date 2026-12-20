@@ -174,8 +174,30 @@ class WorkspaceDocumentApiTests(TestCase):
 
         with patch.object(document.file, 'delete', side_effect=Exception('Storage unavailable')):
             with patch('workspaces.models.WorkspaceDocument.objects.get', return_value=document):
-                response = self.client.delete(
-                    f'/api/workspaces/{self.workspace.pk}/documents/{document.pk}/',
-                )
+                with self.captureOnCommitCallbacks(execute=True):
+                    response = self.client.delete(
+                        f'/api/workspaces/{self.workspace.pk}/documents/{document.pk}/',
+                    )
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertFalse(WorkspaceDocument.objects.filter(pk=document.pk).exists())
+
+    def test_delete_document_does_not_delete_file_if_db_delete_fails(self):
+        """Якщо document.delete() падає, файл у сховищі не видаляється."""
+        self.client.force_authenticate(user=self.admin)
+        document = WorkspaceDocument.objects.create(
+            workspace=self.workspace,
+            original_filename='keep_file.txt',
+            file=SimpleUploadedFile('keep_file.txt', b'data'),
+            file_size=4,
+            status=WorkspaceDocument.Status.READY,
+        )
+
+        with patch.object(document.file, 'delete') as mock_file_delete:
+            with patch.object(document, 'delete', side_effect=RuntimeError('DB failure')):
+                with patch('workspaces.models.WorkspaceDocument.objects.get', return_value=document):
+                    with self.captureOnCommitCallbacks(execute=True):
+                        response = self.client.delete(
+                            f'/api/workspaces/{self.workspace.pk}/documents/{document.pk}/',
+                        )
+        self.assertEqual(response.status_code, status.HTTP_500_INTERNAL_SERVER_ERROR)
+        mock_file_delete.assert_not_called()
