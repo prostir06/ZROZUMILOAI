@@ -1,3 +1,5 @@
+import { copyTextToClipboard as baseCopyTextToClipboard } from './clipboard.js';
+
 /**
  * Утиліти клієнтського експорту веб-діалогу в Markdown, текст, буфер обміну та файли.
  */
@@ -205,28 +207,5 @@ export function downloadTextFile(content, filename, mimeType = 'text/plain') {
  * @returns {Promise<void>}
  */
 export async function copyTextToClipboard(text) {
-  if (typeof navigator !== 'undefined' && navigator?.clipboard?.writeText) {
-    await navigator.clipboard.writeText(text);
-    return;
-  }
-
-  if (typeof document === 'undefined' || typeof document.execCommand !== 'function') {
-    throw new Error('Не вдалося скопіювати діалог');
-  }
-
-  const textarea = document.createElement('textarea');
-  textarea.value = text;
-  textarea.setAttribute('readonly', '');
-  textarea.style.position = 'fixed';
-  textarea.style.opacity = '0';
-  document.body.appendChild(textarea);
-  try {
-    textarea.select();
-    const ok = document.execCommand('copy');
-    if (!ok) {
-      throw new Error('Не вдалося скопіювати діалог');
-    }
-  } finally {
-    textarea.remove();
-  }
+  await baseCopyTextToClipboard(text, 'Не вдалося скопіювати діалог');
 }

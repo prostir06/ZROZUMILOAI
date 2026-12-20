@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { createPortal } from 'react-dom';
 import { useLocation } from 'react-router-dom';
 import { useTour } from '../../context/TourContext';
+import { trapFocusWithin } from '../../hooks/useDialogFocusTrap';
 import {
   computePopoverPosition,
   computeSpotlightRect,
@@ -11,14 +12,6 @@ import {
 export const TARGET_WAIT_TIMEOUT_MS = 2500;
 
 const DEFAULT_POPOVER_SIZE = { width: 340, height: 220 };
-const FOCUSABLE_SELECTOR = [
-  'button:not(:disabled)',
-  '[href]',
-  'input:not(:disabled)',
-  'select:not(:disabled)',
-  'textarea:not(:disabled)',
-  '[tabindex]:not([tabindex="-1"])',
-].join(', ');
 
 function getViewportSize() {
   return {
@@ -64,36 +57,6 @@ function isEditableTarget(element) {
     || element.tagName === 'SELECT'
     || element.isContentEditable
   );
-}
-
-function trapDialogFocus(event, container) {
-  if (!container) {
-    return;
-  }
-  const focusables = Array.from(container.querySelectorAll(FOCUSABLE_SELECTOR));
-  if (focusables.length === 0) {
-    event.preventDefault();
-    container.focus({ preventScroll: true });
-    return;
-  }
-  const first = focusables[0];
-  const last = focusables[focusables.length - 1];
-  const active = document.activeElement;
-  const isFocusableInside = active !== container
-    && container.contains(active)
-    && focusables.includes(active);
-
-  if (event.shiftKey) {
-    if (!isFocusableInside || active === first) {
-      event.preventDefault();
-      last.focus({ preventScroll: true });
-    }
-    return;
-  }
-  if (!isFocusableInside || active === last) {
-    event.preventDefault();
-    first.focus({ preventScroll: true });
-  }
 }
 
 function TourOverlay() {
@@ -270,7 +233,7 @@ function TourOverlay() {
         return;
       }
       if (event.key === 'Tab') {
-        trapDialogFocus(event, popoverRef.current);
+        trapFocusWithin(event, popoverRef.current, { preventScroll: true });
         return;
       }
       const target = event.target;

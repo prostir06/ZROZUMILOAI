@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 
-const FOCUSABLE_SELECTOR = [
+export const FOCUSABLE_SELECTOR = [
   'a[href]',
   'button:not([disabled])',
   'input:not([disabled]):not([type="hidden"])',
@@ -9,11 +9,59 @@ const FOCUSABLE_SELECTOR = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(', ');
 
-function getFocusableElements(container) {
+export function getFocusableElements(container) {
   if (!container) return [];
   return Array.from(container.querySelectorAll(FOCUSABLE_SELECTOR)).filter(
     (el) => !el.hasAttribute('disabled') && el.getAttribute('aria-hidden') !== 'true',
   );
+}
+
+/**
+ * Wraps Tab/Shift+Tab focus within `container`, focusing `container` if empty.
+ *
+ * @param {KeyboardEvent} event
+ * @param {HTMLElement | null} container
+ * @param {{ preventScroll?: boolean }} [options]
+ */
+export function trapFocusWithin(event, container, { preventScroll = false } = {}) {
+  if (!container) {
+    return;
+  }
+
+  const elements = getFocusableElements(container);
+  const focusTarget = (el) => {
+    if (preventScroll) {
+      el.focus({ preventScroll: true });
+    } else {
+      el.focus();
+    }
+  };
+
+  if (elements.length === 0) {
+    event.preventDefault();
+    focusTarget(container);
+    return;
+  }
+
+  const first = elements[0];
+  const last = elements[elements.length - 1];
+  const active = document.activeElement;
+  const isFocusableInside = active !== container
+    && container.contains(active)
+    && elements.includes(active);
+
+  if (event.shiftKey) {
+    if (!isFocusableInside || active === first) {
+      event.preventDefault();
+      focusTarget(last);
+    }
+    return;
+  }
+
+  if (!isFocusableInside || active === last) {
+    event.preventDefault();
+    focusTarget(first);
+  }
 }
 
 /**
@@ -63,29 +111,7 @@ export function useDialogFocusTrap({ isOpen, containerRef, onClose }) {
         return;
       }
 
-      const currentContainer = containerRef?.current;
-      if (!currentContainer) {
-        return;
-      }
-
-      const elements = getFocusableElements(currentContainer);
-      if (elements.length === 0) {
-        event.preventDefault();
-        return;
-      }
-
-      const first = elements[0];
-      const last = elements[elements.length - 1];
-
-      if (event.shiftKey) {
-        if (document.activeElement === first || !currentContainer.contains(document.activeElement)) {
-          event.preventDefault();
-          last.focus();
-        }
-      } else if (document.activeElement === last || !currentContainer.contains(document.activeElement)) {
-        event.preventDefault();
-        first.focus();
-      }
+      trapFocusWithin(event, containerRef?.current);
     };
 
     document.addEventListener('keydown', handleKeyDown);

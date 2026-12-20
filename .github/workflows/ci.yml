@@ -48,7 +48,7 @@ jobs:
         run: |
           pip install 'coverage>=7.6,<8.0'
           python -m coverage run manage.py test --verbosity=1
-          python -m coverage report --skip-covered
+          python -m coverage report --skip-covered --fail-under=90
 
   backend-postgres:
     runs-on: ubuntu-latest

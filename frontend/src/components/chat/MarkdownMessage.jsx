@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { compiler } from 'markdown-to-jsx';
+import { safeCopyToClipboard } from '../../utils/clipboard.js';
 import '../../styles/markdown.css';
 
 /**
@@ -37,16 +38,7 @@ function SafeLink({ href = '', children, ...props }) {
  * Safely copy text to clipboard with error logging.
  */
 export async function copyToClipboard(text) {
-  try {
-    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-    return false;
-  } catch (err) {
-    console.error('Failed to copy code to clipboard:', err);
-    return false;
-  }
+  return safeCopyToClipboard(text, 'Failed to copy code to clipboard:');
 }
 
 /**

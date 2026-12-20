@@ -1,0 +1,89 @@
+// @vitest-environment jsdom
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const WIDGET_SCRIPT_PATH = path.resolve(__dirname, '../../public/widget.js');
+const WIDGET_CODE = fs.readFileSync(WIDGET_SCRIPT_PATH, 'utf-8');
+
+function mountWidgetScript(attrs = {}) {
+  const scriptEl = document.createElement('script');
+  scriptEl.src = 'https://chat.example.com/widget.js';
+  const defaults = {
+    'data-widget-token': 'wt_test123',
+    'data-title': 'Тест <script>',
+    'data-color': '#123456',
+    'data-position': 'left',
+  };
+  Object.entries({ ...defaults, ...attrs }).forEach(([key, value]) => {
+    scriptEl.setAttribute(key, value);
+  });
+
+  Object.defineProperty(document, 'currentScript', {
+    configurable: true,
+    get: () => scriptEl,
+  });
+
+  new Function(WIDGET_CODE)();
+}
+
+describe('public/widget.js', () => {
+  afterEach(() => {
+    document.body.innerHTML = '';
+    delete document.currentScript;
+    vi.restoreAllMocks();
+  });
+
+  it('mounts Shadow DOM launcher, lazy-loads iframe, and enforces scriptOrigin on postMessage', () => {
+    mountWidgetScript();
+
+    const host = document.getElementById('zrozumiloai-widget-root');
+    expect(host).not.toBeNull();
+    const shadow = host.shadowRoot;
+    expect(shadow).not.toBeNull();
+
+    const launcher = shadow.querySelector('.launcher');
+    const panel = shadow.querySelector('.panel');
+    expect(launcher).not.toBeNull();
+    expect(panel).not.toBeNull();
+    expect(launcher.getAttribute('aria-expanded')).toBe('false');
+    expect(panel.getAttribute('src')).toBeNull();
+
+    launcher.click();
+    expect(launcher.getAttribute('aria-expanded')).toBe('true');
+    expect(panel.getAttribute('src')).toBe('https://chat.example.com/embed.html');
+
+    const postMessageSpy = vi.fn();
+    Object.defineProperty(panel, 'contentWindow', {
+      configurable: true,
+      value: { postMessage: postMessageSpy },
+    });
+
+    // Untrusted origin must be ignored
+    window.dispatchEvent(new MessageEvent('message', {
+      origin: 'https://evil.example',
+      data: { type: 'zrozumiloai-ready' },
+      source: panel.contentWindow,
+    }));
+    expect(postMessageSpy).not.toHaveBeenCalled();
+
+    // Trusted scriptOrigin triggers sanitized config delivery
+    window.dispatchEvent(new MessageEvent('message', {
+      origin: 'https://chat.example.com',
+      data: { type: 'zrozumiloai-ready' },
+      source: panel.contentWindow,
+    }));
+    expect(postMessageSpy).toHaveBeenCalledTimes(1);
+    const [payload, targetOrigin] = postMessageSpy.mock.calls[0];
+    expect(targetOrigin).toBe('https://chat.example.com');
+    expect(payload.type).toBe('zrozumiloai-config');
+    expect(payload.config).toMatchObject({
+      widgetToken: 'wt_test123',
+      title: 'Тест script',
+      color: '#123456',
+      position: 'left',
+    });
+  });
+});
