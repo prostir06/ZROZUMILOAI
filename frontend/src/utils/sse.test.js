@@ -86,4 +86,31 @@ describe('consumeSSE', () => {
     });
     debugSpy.mockRestore();
   });
+
+  it('кидає AbortError якщо reader.read() повертає done: true після abort', async () => {
+    const controller = new AbortController();
+    let resolveRead;
+    const response = {
+      body: {
+        getReader() {
+          return {
+            read: vi.fn().mockImplementation(
+              () => new Promise((resolve) => {
+                resolveRead = resolve;
+              }),
+            ),
+            cancel: vi.fn().mockImplementation(() => {
+              resolveRead?.({ done: true, value: undefined });
+              return Promise.resolve();
+            }),
+          };
+        },
+      },
+    };
+
+    const promise = consumeSSE(response, () => {}, { signal: controller.signal });
+    controller.abort();
+
+    await expect(promise).rejects.toMatchObject({ name: 'AbortError' });
+  });
 });

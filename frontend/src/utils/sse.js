@@ -57,6 +57,9 @@ export async function consumeSSE(response, onChunk, options = {}) {
         throw new DOMException('Aborted', 'AbortError');
       }
       const { done, value } = await reader.read();
+      if (signal?.aborted) {
+        throw new DOMException('Aborted', 'AbortError');
+      }
       doneReading = done;
       if (done) {
         buffer += decoder.decode();

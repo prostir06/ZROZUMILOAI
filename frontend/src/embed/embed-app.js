@@ -21,6 +21,12 @@ const CONFIG_TIMEOUT_MS = 15000;
 
 const store = createEmbedState();
 let typewriterTimer = null;
+let activeStreamController = null;
+
+/** Перервати активну генерацію відповіді. */
+function handleStop() {
+  activeStreamController?.abort();
+}
 
 /** Зупинити анімацію «друкування» привітання. */
 function stopGreetingTypewriter() {
@@ -135,6 +141,8 @@ function render() {
   const form = root.querySelector('#embed-form');
   const input = root.querySelector('#embed-input');
 
+  root.querySelector('#embed-stop')?.addEventListener('click', handleStop);
+
   form?.addEventListener('submit', (event) => {
     event.preventDefault();
     handleSend(input?.value || '');
@@ -180,6 +188,8 @@ async function handleSend(text) {
   updateMessages();
 
   const container = root?.querySelector('#embed-messages');
+  const controller = new AbortController();
+  activeStreamController = controller;
 
   try {
     await sendChatMessageStream({
@@ -187,6 +197,7 @@ async function handleSend(text) {
       workspace: store.getState().workspace,
       model: store.getState().model,
       messages: chatMessages,
+      signal: controller.signal,
       onChunk: (chunk) => {
         if (chunk.message?.content) {
           store.updateLastAssistantMessage((msg) => ({
@@ -220,12 +231,26 @@ async function handleSend(text) {
       },
     });
   } catch (err) {
+    if (err?.name === 'AbortError') {
+      const lastMsg = store.getState().messages.at(-1);
+      if (lastMsg?.role === 'assistant' && !lastMsg.content.trim()) {
+        store.setState((prev) => ({
+          messages: prev.messages.slice(0, -1),
+        }));
+      }
+      return;
+    }
     console.error('[ZrozumiloAI Embed] Streaming error:', err);
     store.updateLastAssistantMessage({ content: formatChatError(err) });
     updateMessages();
   } finally {
-    store.setState({ isStreaming: false });
-    render();
+    const isCurrentStream = activeStreamController === controller;
+    if (isCurrentStream) {
+      activeStreamController = null;
+      store.setState({ isStreaming: false });
+      render();
+      root?.querySelector('#embed-input')?.focus();
+    }
   }
 }
 
@@ -252,12 +277,15 @@ function normalizeEmbedConfig(nextConfig) {
 /** Застосувати конфіг від батьківського віджета. */
 async function applyConfig(nextConfig) {
   const safeConfig = normalizeEmbedConfig(nextConfig);
+  activeStreamController?.abort();
+  activeStreamController = null;
   stopGreetingTypewriter();
   applyThemeColor(safeConfig.color);
   store.setState({
     config: safeConfig,
     initError: '',
     messages: [],
+    isStreaming: false,
     typedGreeting: '',
   });
 

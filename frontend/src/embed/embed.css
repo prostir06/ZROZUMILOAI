@@ -299,3 +299,22 @@ body {
 .embed__send:not(:disabled):hover {
   filter: brightness(1.05);
 }
+
+.embed__stop {
+  align-self: flex-end;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--color-text);
+  padding: 10px 16px;
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.embed__stop:hover {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+  background: rgba(13, 158, 150, 0.08);
+  background: color-mix(in srgb, var(--color-primary) 8%, transparent);
+}

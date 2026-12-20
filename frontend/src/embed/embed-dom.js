@@ -170,9 +170,16 @@ export function renderEmbedLayout(state) {
             placeholder="Напишіть повідомлення…"
             ${!model || isStreaming ? 'disabled' : ''}
           ></textarea>
-          <button type="submit" class="embed__send" ${!model || isStreaming ? 'disabled' : ''}>
-            Надіслати
-          </button>
+          ${isStreaming
+            ? `<button
+                type="button"
+                id="embed-stop"
+                class="embed__stop"
+                aria-label="Зупинити генерацію відповіді"
+              >Зупинити</button>`
+            : `<button type="submit" class="embed__send" ${!model ? 'disabled' : ''}>
+                Надіслати
+              </button>`}
         </form>
       </div>
     </div>

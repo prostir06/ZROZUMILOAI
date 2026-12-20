@@ -21,6 +21,9 @@ export async function apiRequest(config, path, options = {}) {
     });
     return response;
   } catch (error) {
+    if (error?.name === 'AbortError') {
+      throw error;
+    }
     throw new Error(error.message || 'Помилка мережі');
   }
 }
@@ -93,6 +96,7 @@ export async function sendChatMessageStream({
   model,
   messages,
   onChunk,
+  signal,
 }) {
   if (!workspace?.id && !config?.widgetToken) {
     throw new Error('Workspace не завантажено');
@@ -115,6 +119,7 @@ export async function sendChatMessageStream({
   const response = await apiRequest(config, chatPath, {
     method: 'POST',
     body: JSON.stringify(body),
+    signal,
   });
 
   if (!response.ok) {
@@ -124,7 +129,7 @@ export async function sendChatMessageStream({
     throw err;
   }
 
-  await consumeSSE(response, onChunk);
+  await consumeSSE(response, onChunk, { signal });
 }
 
 /** Надіслати feedback з embed через Widget-Token. */

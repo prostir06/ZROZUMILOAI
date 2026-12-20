@@ -266,6 +266,65 @@ describe('embed-api', () => {
     expect(received[2].log_id).toBe(55);
   });
 
+  it('apiRequest preserves AbortError instead of wrapping it', async () => {
+    const abortErr = new DOMException('Aborted', 'AbortError');
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(abortErr));
+
+    await expect(
+      apiRequest({ apiUrl: 'https://api.example.com' }, '/widget/chat/'),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
+  it('sendChatMessageStream forwards signal to fetch and stops on abort', async () => {
+    const controller = new AbortController();
+    const cancelSpy = vi.fn();
+    let readCount = 0;
+
+    const mockStream = {
+      getReader: () => ({
+        read: () => {
+          readCount += 1;
+          if (readCount === 1) {
+            const encoder = new TextEncoder();
+            return Promise.resolve({
+              done: false,
+              value: encoder.encode('data: {"message":{"content":"Частина"}}\n\n'),
+            });
+          }
+          return new Promise(() => {});
+        },
+        cancel: cancelSpy,
+      }),
+    };
+
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      body: mockStream,
+    });
+    vi.stubGlobal('fetch', mockFetch);
+
+    const received = [];
+    const promise = sendChatMessageStream({
+      config: { apiUrl: 'https://api.example.com', widgetToken: 'token' },
+      workspace: { id: 1 },
+      model: 'test',
+      messages: [{ role: 'user', content: 'hi' }],
+      signal: controller.signal,
+      onChunk: (chunk) => {
+        received.push(chunk);
+        controller.abort();
+      },
+    });
+
+    await expect(promise).rejects.toMatchObject({ name: 'AbortError' });
+    expect(mockFetch).toHaveBeenCalledWith(
+      'https://api.example.com/widget/chat/',
+      expect.objectContaining({ signal: controller.signal }),
+    );
+    expect(received).toHaveLength(1);
+    expect(cancelSpy).toHaveBeenCalled();
+  });
+
   it('sendFeedback sends post request with payload and feedback_token', async () => {
     const mockFetch = vi.fn().mockResolvedValue({
       ok: true,
@@ -420,5 +479,21 @@ describe('embed-dom', () => {
     expect(layout).toContain('embed__status');
     expect(layout).toContain('embed__messages');
     expect(layout).toContain('embed__footer');
+    expect(layout).toContain('class="embed__send"');
+    expect(layout).not.toContain('id="embed-stop"');
+  });
+
+  it('renders stop button instead of send button while streaming', () => {
+    const layout = renderEmbedLayout({
+      config: { title: 'Підтримка клієнтів' },
+      workspace: { name: 'Головний Workspace' },
+      model: 'llama3',
+      isStreaming: true,
+      messages: [{ role: 'user', content: 'Привіт' }],
+    });
+    expect(layout).toContain('id="embed-stop"');
+    expect(layout).toContain('class="embed__stop"');
+    expect(layout).toContain('Зупинити');
+    expect(layout).not.toContain('class="embed__send"');
   });
 });
