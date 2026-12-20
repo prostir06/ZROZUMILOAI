@@ -496,4 +496,20 @@ describe('embed-dom', () => {
     expect(layout).toContain('Зупинити');
     expect(layout).not.toContain('class="embed__send"');
   });
+
+  it('escapes HTML special characters in msg.logId', () => {
+    const html = renderMessages({
+      messages: [
+        {
+          role: 'assistant',
+          content: 'Відповідь',
+          logId: '42" onclick="alert(1)',
+          feedbackToken: 'tok-123',
+        },
+      ],
+      isStreaming: false,
+    });
+    expect(html).toContain('data-log-id="42&quot; onclick=&quot;alert(1)"');
+    expect(html).not.toContain('data-log-id="42" onclick="alert(1)"');
+  });
 });

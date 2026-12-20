@@ -218,4 +218,61 @@ describe('ApiBase error resilience', () => {
     expect(fetchMock.mock.calls[2][1].headers['Content-Type']).toBeUndefined();
     expect(fetchMock.mock.calls[2][1].headers['content-type']).toBe('text/plain');
   });
+
+  it('refreshes expired JWT on protected /auth/me/ 401 and retries with new access token', async () => {
+    const storage = new Map([
+      ['access_token', 'expired-access'],
+      ['refresh_token', 'valid-refresh'],
+    ]);
+    globalThis.localStorage = {
+      getItem: (k) => storage.get(k) ?? null,
+      setItem: (k, v) => storage.set(k, String(v)),
+      removeItem: (k) => storage.delete(k),
+    };
+
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ ok: false, status: 401 })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ access: 'fresh-access', refresh: 'fresh-refresh' }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: 1, username: 'admin' }),
+      });
+    globalThis.fetch = fetchMock;
+
+    const api = new BaseApiClient();
+    const res = await api.request('/auth/me/');
+
+    expect(res.ok).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock.mock.calls[1][0]).toBe('/api/auth/refresh/');
+    expect(fetchMock.mock.calls[2][0]).toBe('/api/auth/me/');
+    expect(fetchMock.mock.calls[2][1].headers.Authorization).toBe('Bearer fresh-access');
+    expect(storage.get('access_token')).toBe('fresh-access');
+    expect(storage.get('refresh_token')).toBe('fresh-refresh');
+  });
+
+  it('does not call /auth/refresh/ on 401 from /auth/login/', async () => {
+    globalThis.localStorage = {
+      getItem: () => 'some-refresh',
+      setItem: () => {},
+      removeItem: () => {},
+    };
+    const fetchMock = vi.fn().mockResolvedValue({ ok: false, status: 401 });
+    globalThis.fetch = fetchMock;
+
+    const api = new BaseApiClient();
+    const res = await api.request('/auth/login/', {
+      method: 'POST',
+      body: JSON.stringify({ username: 'u', password: 'p' }),
+    });
+
+    expect(res.status).toBe(401);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/auth/login/');
+  });
 });

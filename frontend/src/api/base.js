@@ -3,6 +3,13 @@ import { consumeSSE } from '../utils/sse.js';
 
 const API_BASE = import.meta.env.VITE_API_URL || '/api';
 
+const NON_REFRESHABLE_AUTH_PATHS = [
+  '/auth/login/',
+  '/auth/refresh/',
+  '/auth/register/',
+  '/auth/config/',
+];
+
 export class BaseApiClient {
   constructor() {
     this.baseUrl = API_BASE;
@@ -62,6 +69,10 @@ export class BaseApiClient {
     }
   }
 
+  _isNonRefreshableAuthPath(path) {
+    return NON_REFRESHABLE_AUTH_PATHS.some((prefix) => path.startsWith(prefix));
+  }
+
   async _fetchWithAuth(path, options = {}, isRetry = false) {
     const headers = {
       ...options.headers,
@@ -85,7 +96,7 @@ export class BaseApiClient {
       headers,
     });
 
-    if (response.status === 401 && !path.includes('/auth/') && !isRetry) {
+    if (response.status === 401 && !this._isNonRefreshableAuthPath(path) && !isRetry) {
       const refreshed = await this.refreshToken();
       if (refreshed) {
         return this._fetchWithAuth(path, options, true);

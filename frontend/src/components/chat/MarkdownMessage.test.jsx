@@ -144,4 +144,14 @@ describe('MarkdownMessage', () => {
     expect(html).not.toContain('<style');
     expect(html).toContain('&lt;script&gt;');
   });
+
+  it('blocks protocol-relative URLs in SafeLink while keeping relative paths', () => {
+    const html = renderToString(
+      <MarkdownMessage content="[bad](//evil.com/phish) and [ok](/docs/help)" />,
+    );
+
+    expect(html).toContain('href="#"');
+    expect(html).not.toContain('href="//evil.com/phish"');
+    expect(html).toContain('href="/docs/help"');
+  });
 });

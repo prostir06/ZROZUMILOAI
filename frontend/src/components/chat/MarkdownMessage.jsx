@@ -18,7 +18,7 @@ function extractText(node) {
  * Custom link component ensuring safe opening in new tab.
  */
 function SafeLink({ href = '', children, ...props }) {
-  const isSafe = typeof href === 'string' && /^https?:\/\/|^\/|^mailto:|^tel:|^#/i.test(href);
+  const isSafe = typeof href === 'string' && /^https?:\/\/|^\/(?!\/)|^mailto:|^tel:|^#/i.test(href);
   const safeHref = isSafe ? href : '#';
 
   return (
