@@ -2,6 +2,12 @@ import { expect, test } from '@playwright/test';
 
 test.describe('Embed Widget (Shadow DOM + iframe + postMessage)', () => {
   test('mounts launcher, opens iframe, completes config handshake, and streams reply', async ({ page }) => {
+    await page.route('https://fonts.googleapis.com/**', (route) => route.fulfill({
+      status: 200,
+      contentType: 'text/css',
+      body: '',
+    }));
+
     await page.route('**/api/widget/config/', (route) => route.fulfill({
       status: 200,
       contentType: 'application/json',
