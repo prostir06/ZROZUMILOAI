@@ -53,6 +53,7 @@ INSTALLED_APPS = [
     'rest_framework_simplejwt',
     'rest_framework_simplejwt.token_blacklist',
     'corsheaders',
+    'drf_spectacular',
     'accounts',
     'chats',
     'workspaces',
@@ -164,6 +165,8 @@ REST_FRAMEWORK = {
         'rest_framework.permissions.IsAuthenticated',
     ),
     'DEFAULT_PAGINATION_CLASS': None,
+    'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
+    'EXCEPTION_HANDLER': 'config.exceptions.api_exception_handler',
     'DEFAULT_THROTTLE_RATES': {
         'auth_login': os.getenv('AUTH_LOGIN_RATE', '10/minute'),
         'auth_register': os.getenv('AUTH_REGISTER_RATE', '5/minute'),
@@ -171,6 +174,17 @@ REST_FRAMEWORK = {
         'widget_chat': os.getenv('WIDGET_CHAT_RATE', '60/minute'),
         'user_chat': os.getenv('USER_CHAT_RATE', '60/minute'),
     },
+}
+
+SPECTACULAR_SETTINGS = {
+    'TITLE': 'ZROZUMILOAI API',
+    'DESCRIPTION': (
+        'REST API for ZROZUMILOAI AI assistant control panel, '
+        'RAG, Telegram bots, and Open edX widget.'
+    ),
+    'VERSION': '1.0.0',
+    'SERVE_INCLUDE_SCHEMA': False,
+    'SERVE_PERMISSIONS': ['rest_framework.permissions.IsAdminUser'],
 }
 
 if sys.argv[1:2] == ['test']:

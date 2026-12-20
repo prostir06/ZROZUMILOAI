@@ -136,3 +136,17 @@ class TelegramBotAPITests(APITestCase):
         res = self.client.post('/api/telegram-bots/', payload)
         self.assertEqual(res.status_code, status.HTTP_201_CREATED)
         self.assertEqual(res.data['last_error'], 'api down')
+
+    def test_list_bots_supports_optional_limit_offset_pagination(self):
+        TelegramBot.objects.create(workspace=self.workspace, name='Bot A', is_active=False)
+        TelegramBot.objects.create(workspace=self.workspace, name='Bot B', is_active=False)
+
+        plain = self.client.get('/api/telegram-bots/')
+        self.assertEqual(plain.status_code, status.HTTP_200_OK)
+        self.assertIsInstance(plain.data, list)
+        self.assertEqual(len(plain.data), 2)
+
+        paginated = self.client.get('/api/telegram-bots/?limit=1')
+        self.assertEqual(paginated.status_code, status.HTTP_200_OK)
+        self.assertEqual(paginated.data['count'], 2)
+        self.assertEqual(len(paginated.data['results']), 1)

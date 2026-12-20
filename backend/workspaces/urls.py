@@ -100,4 +100,4 @@ urlpatterns = [
         WorkspaceKnowledgeGapResolveView.as_view(),
         name='workspace_gap_resolve',
     ),
-] + router.urls
+]

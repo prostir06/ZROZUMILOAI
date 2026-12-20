@@ -201,3 +201,24 @@ class WorkspaceDocumentApiTests(TestCase):
                         )
         self.assertEqual(response.status_code, status.HTTP_500_INTERNAL_SERVER_ERROR)
         mock_file_delete.assert_not_called()
+
+    def test_list_documents_supports_optional_limit_offset_pagination(self):
+        self.client.force_authenticate(user=self.admin)
+        for idx in range(2):
+            WorkspaceDocument.objects.create(
+                workspace=self.workspace,
+                original_filename=f'doc_{idx}.txt',
+                file=SimpleUploadedFile(f'doc_{idx}.txt', b'data'),
+                file_size=4,
+                status=WorkspaceDocument.Status.READY,
+            )
+
+        plain = self.client.get(f'/api/workspaces/{self.workspace.pk}/documents/')
+        self.assertEqual(plain.status_code, status.HTTP_200_OK)
+        self.assertIsInstance(plain.data, list)
+        self.assertEqual(len(plain.data), 2)
+
+        paginated = self.client.get(f'/api/workspaces/{self.workspace.pk}/documents/?limit=1')
+        self.assertEqual(paginated.status_code, status.HTTP_200_OK)
+        self.assertEqual(paginated.data['count'], 2)
+        self.assertEqual(len(paginated.data['results']), 1)

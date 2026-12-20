@@ -7,6 +7,7 @@ from rest_framework.decorators import action
 from rest_framework.permissions import IsAdminUser, IsAuthenticated
 from rest_framework.response import Response
 
+from config.pagination import OptionalLimitOffsetPagination
 from workspaces.models import TelegramBot
 from workspaces.telegram.client import TelegramClient
 from workspaces.telegram.serializers import TelegramBotSerializer
@@ -18,6 +19,7 @@ class TelegramBotViewSet(viewsets.ModelViewSet):
     queryset = TelegramBot.objects.select_related('workspace').all()
     serializer_class = TelegramBotSerializer
     permission_classes = [IsAuthenticated, IsAdminUser]
+    pagination_class = OptionalLimitOffsetPagination
 
     @action(detail=True, methods=['post'])
     def verify(self, request, pk=None):

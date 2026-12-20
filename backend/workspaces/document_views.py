@@ -11,6 +11,8 @@ from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from config.pagination import OptionalLimitOffsetPagination
+
 from .document_serializers import (
     WorkspaceDocumentSerializer,
     WorkspaceDocumentUploadSerializer,
@@ -66,6 +68,11 @@ class WorkspaceDocumentListCreateView(APIView):
         workspace = self._get_workspace(workspace_id)
         try:
             documents = workspace.documents.all()
+            paginator = OptionalLimitOffsetPagination()
+            page = paginator.paginate_queryset(documents, request, view=self)
+            if page is not None:
+                serializer = WorkspaceDocumentSerializer(page, many=True)
+                return paginator.get_paginated_response(serializer.data)
             serializer = WorkspaceDocumentSerializer(documents, many=True)
             return Response(serializer.data)
         except Exception as exc:

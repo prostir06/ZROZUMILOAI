@@ -1,6 +1,11 @@
 """URL configuration for ZROZUMILOAI."""
 from django.contrib import admin
 from django.urls import include, path
+from drf_spectacular.views import (
+    SpectacularAPIView,
+    SpectacularRedocView,
+    SpectacularSwaggerView,
+)
 
 from config.health import HealthDetailsView, HealthMetricsView, HealthView
 from workspaces.urls import router as workspaces_router
@@ -17,4 +22,7 @@ urlpatterns = [
     path('api/ollama/', include('ollama_proxy.urls')),
     path('api/backups/', include('backups.urls')),
     path('api/', include(workspaces_router.urls)),
+    path('api/schema/', SpectacularAPIView.as_view(), name='api_schema'),
+    path('api/docs/', SpectacularSwaggerView.as_view(url_name='api_schema'), name='api_docs'),
+    path('api/redoc/', SpectacularRedocView.as_view(url_name='api_schema'), name='api_redoc'),
 ]
