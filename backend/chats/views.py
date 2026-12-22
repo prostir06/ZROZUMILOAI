@@ -29,7 +29,10 @@ class ChatListCreateView(generics.ListCreateAPIView):
         return ChatSerializer
 
     def get_queryset(self):
-        return get_user_chat_queryset(self.request.user)
+        qs = get_user_chat_queryset(self.request.user)
+        if self.request.method == 'GET':
+            return qs.defer('messages')
+        return qs
 
     def perform_create(self, serializer):
         serializer.save(user=self.request.user)
@@ -43,4 +46,7 @@ class ChatDetailView(generics.RetrieveUpdateDestroyAPIView):
     lookup_url_kwarg = 'chat_id'
 
     def get_queryset(self):
-        return get_user_chat_queryset(self.request.user)
+        qs = get_user_chat_queryset(self.request.user)
+        if self.request.method == 'GET':
+            return qs.defer('messages')
+        return qs

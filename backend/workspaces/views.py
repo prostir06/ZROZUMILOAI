@@ -1,4 +1,7 @@
 """API views for workspaces."""
+import logging
+
+from django.db import transaction
 from django.db.models import Prefetch
 from rest_framework import generics, permissions
 from rest_framework.response import Response
@@ -19,6 +22,8 @@ from .serializers import (
     WorkspaceSerializer,
 )
 from .services import get_user_workspaces
+
+logger = logging.getLogger(__name__)
 
 
 class MyWorkspacesView(APIView):
@@ -48,13 +53,13 @@ class WorkspaceListCreateView(generics.ListCreateAPIView):
         return CuratorWorkspaceSerializer
 
     def get_queryset(self):
-        return (
-            get_manageable_workspaces(self.request.user)
-            .prefetch_related(
-                'users',
-                'curators',
-                Prefetch('telegram_bots', queryset=TelegramBot.objects.select_related('workspace')),
-            )
+        qs = get_manageable_workspaces(self.request.user)
+        if not is_admin(self.request.user):
+            return qs
+        return qs.prefetch_related(
+            'users',
+            'curators',
+            Prefetch('telegram_bots', queryset=TelegramBot.objects.select_related('workspace')),
         )
 
 
@@ -74,8 +79,33 @@ class WorkspaceDetailView(generics.RetrieveUpdateDestroyAPIView):
         return CuratorWorkspaceSerializer
 
     def get_queryset(self):
-        return Workspace.objects.prefetch_related(
+        qs = Workspace.objects.all()
+        if not is_admin(self.request.user):
+            return qs
+        return qs.prefetch_related(
             'users',
             'curators',
             Prefetch('telegram_bots', queryset=TelegramBot.objects.select_related('workspace')),
-        ).all()
+        )
+
+    def perform_destroy(self, instance):
+        files_to_delete = [
+            (doc.file.storage, doc.file.name)
+            for doc in instance.documents.all()
+            if doc.file and doc.file.name
+        ]
+        instance.delete()
+
+        def _cleanup_files():
+            for storage, file_name in files_to_delete:
+                try:
+                    storage.delete(file_name)
+                except OSError as exc:
+                    logger.warning(
+                        'Failed to delete workspace file %s: %s',
+                        file_name,
+                        exc,
+                    )
+
+        if files_to_delete:
+            transaction.on_commit(_cleanup_files)

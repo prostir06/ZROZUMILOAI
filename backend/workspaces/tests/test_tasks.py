@@ -122,3 +122,14 @@ class IngestDocumentByIdTests(SimpleTestCase):
                 result = ingest_document_by_id(5, reraise_transient=True)
         self.assertFalse(result['ok'])
         self.assertIn('bad pdf', result['error'])
+
+    def test_is_permanent_http_error_distinguishes_4xx_from_5xx(self):
+        import requests
+
+        from workspaces.rag.tasks import _is_permanent_http_error
+
+        err_404 = requests.HTTPError('not found', response=MagicMock(status_code=404))
+        err_503 = requests.HTTPError('unavailable', response=MagicMock(status_code=503))
+        self.assertTrue(_is_permanent_http_error(err_404))
+        self.assertFalse(_is_permanent_http_error(err_503))
+        self.assertFalse(_is_permanent_http_error(ConnectionError('down')))

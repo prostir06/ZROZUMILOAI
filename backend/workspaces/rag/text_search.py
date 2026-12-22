@@ -4,7 +4,7 @@ import re
 
 from django.conf import settings
 from django.db import DatabaseError, connection, transaction
-from django.db.models import Q
+from django.db.models import Q, TextField
 
 from ..models import DocumentChunk, WorkspaceDocument
 
@@ -80,16 +80,27 @@ def search_with_fulltext(workspace, query, top_k=None):
                     logger.warning('Skip fulltext chunk %s: %s', chunk.pk, exc)
 
             if not results_by_id and len(query_str) >= 3:
-                min_sim = float(getattr(settings, 'RAG_TRGM_MIN_SIMILARITY', 0.3))
+                from django.contrib.postgres.search import TrigramWordSimilar
+
+                if TrigramWordSimilar not in TextField.get_lookups().values():
+                    TextField.register_lookup(TrigramWordSimilar)
+
+                raw_sim = float(getattr(settings, 'RAG_TRGM_MIN_SIMILARITY', 0.3))
+                min_sim = min(1.0, max(0.0, raw_sim))
                 try:
                     with transaction.atomic():
+                        with connection.cursor() as cursor:
+                            cursor.execute(
+                                'SET LOCAL pg_trgm.word_similarity_threshold = %s',
+                                [min_sim],
+                            )
                         trgm_chunks = list(
                             DocumentChunk.objects.filter(
                                 workspace=workspace,
                                 document__status=WorkspaceDocument.Status.READY,
+                                content__trigram_word_similar=query_str,
                             )
                             .annotate(trgm_score=TrigramWordSimilarity(query_str, 'content'))
-                            .filter(trgm_score__gte=min_sim)
                             .order_by('-trgm_score')
                             .select_related('document')[:top_k]
                         )

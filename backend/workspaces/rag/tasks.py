@@ -7,6 +7,7 @@
 import logging
 import threading
 
+import requests
 from celery import shared_task
 from django.conf import settings
 from django.db import close_old_connections, transaction
@@ -22,6 +23,30 @@ _TRANSIENT_INGEST_ERRORS = (
     OllamaBusy,
     AdmissionUnavailable,
 )
+
+
+def _is_permanent_http_error(exc):
+    """True для HTTP 4xx (напр. 404 модель не знайдена), які не варто ретраїти."""
+    if not isinstance(exc, requests.HTTPError):
+        return False
+    resp = getattr(exc, 'response', None)
+    status_code = getattr(resp, 'status_code', None)
+    return status_code is not None and 400 <= status_code < 500
+
+
+def _mark_document_failed(document, exc):
+    """Позначити документ як FAILED та очистити його старі чанки."""
+    from workspaces.models import DocumentChunk, WorkspaceDocument
+
+    document.status = WorkspaceDocument.Status.FAILED
+    document.error_message = str(exc)[:2000]
+    document.chunk_count = 0
+    document.save(update_fields=[
+        'status', 'error_message', 'chunk_count', 'updated_at',
+    ])
+    doc_pk = getattr(document, 'pk', None)
+    if isinstance(doc_pk, int):
+        DocumentChunk.objects.filter(document_id=doc_pk).delete()
 
 
 def ingest_document_by_id(document_id, request_id='-', *, reraise_transient=False):
@@ -47,16 +72,21 @@ def ingest_document_by_id(document_id, request_id='-', *, reraise_transient=Fals
             return {'ok': False, 'error': 'not_found'}
 
         try:
-            ingest_workspace_document(document)
+            if reraise_transient:
+                ingest_workspace_document(document, mark_failed_on_error=False)
+            else:
+                ingest_workspace_document(document)
             return {'ok': True, 'document_id': document_id}
         except _TRANSIENT_INGEST_ERRORS as exc:
-            if reraise_transient:
+            if reraise_transient and not _is_permanent_http_error(exc):
                 logger.warning(
                     'Transient ingest error for document %s, scheduling retry: %s',
                     document_id,
                     exc,
                 )
                 raise
+            if reraise_transient:
+                _mark_document_failed(document, exc)
             logger.error(
                 'Background ingest failed for document %s: %s',
                 document_id,
@@ -64,6 +94,8 @@ def ingest_document_by_id(document_id, request_id='-', *, reraise_transient=Fals
             )
             return {'ok': False, 'error': str(exc)[:500]}
         except Exception as exc:
+            if reraise_transient:
+                _mark_document_failed(document, exc)
             logger.error(
                 'Background ingest failed for document %s: %s',
                 document_id,

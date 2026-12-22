@@ -2,9 +2,11 @@
 import logging
 import math
 import time
+from datetime import timedelta
 
 from django.conf import settings
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.parsers import FormParser, MultiPartParser
@@ -181,13 +183,17 @@ class WorkspaceDocumentRetryView(APIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
+        stale_cutoff = timezone.now() - timedelta(minutes=15)
         try:
             updated = (
                 WorkspaceDocument.objects.filter(
                     pk=document.pk,
                     workspace_id=workspace.id,
                 )
-                .exclude(status=WorkspaceDocument.Status.PROCESSING)
+                .filter(
+                    ~Q(status=WorkspaceDocument.Status.PROCESSING)
+                    | Q(updated_at__lt=stale_cutoff),
+                )
                 .update(
                     status=WorkspaceDocument.Status.PROCESSING,
                     error_message='',

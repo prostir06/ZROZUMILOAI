@@ -15,7 +15,7 @@ from .text_extractor import extract_text_from_file
 logger = logging.getLogger(__name__)
 
 
-def ingest_workspace_document(document):
+def ingest_workspace_document(document, *, mark_failed_on_error=True):
     """
     Проіндексувати документ: витяг тексту, chunking, батчеві embeddings.
 
@@ -68,20 +68,21 @@ def ingest_workspace_document(document):
 
     except Exception as exc:
         logger.exception('Document ingest failed for %s', document.pk)
-        try:
-            document.status = WorkspaceDocument.Status.FAILED
-            document.error_message = str(exc)[:2000]
-            document.chunk_count = 0
-            document.save(update_fields=[
-                'status', 'error_message', 'chunk_count', 'updated_at',
-            ])
-            DocumentChunk.objects.filter(document=document).delete()
-        except Exception as cleanup_exc:
-            logger.error(
-                'Failed to mark document %s as failed: %s',
-                document.pk,
-                cleanup_exc,
-            )
+        if mark_failed_on_error:
+            try:
+                document.status = WorkspaceDocument.Status.FAILED
+                document.error_message = str(exc)[:2000]
+                document.chunk_count = 0
+                document.save(update_fields=[
+                    'status', 'error_message', 'chunk_count', 'updated_at',
+                ])
+                DocumentChunk.objects.filter(document=document).delete()
+            except Exception as cleanup_exc:
+                logger.error(
+                    'Failed to mark document %s as failed: %s',
+                    document.pk,
+                    cleanup_exc,
+                )
         raise
 
 

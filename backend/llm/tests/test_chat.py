@@ -407,6 +407,19 @@ class RunChatTests(TestCase):
         mock_log.assert_called_once()
         self.assertTrue(mock_log.call_args.kwargs.get('needs_handoff'))
 
+    def test_zero_hit_rag_handoff_only_when_ready_docs_exist(self):
+        """Якщо у workspace є READY документи, 0 чанків RAG → needs_handoff=True."""
+        from llm.chat import _needs_handoff_from_sources
+        from workspaces.models import WorkspaceDocument
+
+        self.assertFalse(_needs_handoff_from_sources([], workspace=self.workspace))
+        WorkspaceDocument.objects.create(
+            workspace=self.workspace,
+            original_filename='guide.txt',
+            status=WorkspaceDocument.Status.READY,
+        )
+        self.assertTrue(_needs_handoff_from_sources([], workspace=self.workspace))
+
     @patch('llm.chat.resolve_provider')
     @patch('llm.chat._prepare_chat_context')
     def test_prep_failure_continues_without_sources(self, mock_prep, mock_resolve):

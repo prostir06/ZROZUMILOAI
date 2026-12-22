@@ -63,10 +63,14 @@ def _extract_pdf(path):
     try:
         reader = PdfReader(str(path))
         parts = []
+        total_chars = 0
         for page in reader.pages:
             page_text = page.extract_text() or ''
             if page_text.strip():
                 parts.append(page_text)
+                total_chars += len(page_text) + 2
+                if total_chars >= MAX_EXTRACTED_CHARS:
+                    break
         return '\n\n'.join(parts)
     except Exception as exc:
         logger.error('PDF extraction failed: %s', exc)

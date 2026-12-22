@@ -112,13 +112,19 @@ def _safe_score(value):
         return 0.0
 
 
-def _needs_handoff_from_sources(sources):
+def _needs_handoff_from_sources(sources, *, workspace=None):
     """
-    True, якщо найкращий RAG score нижчий за поріг (ескалація до людини).
-
-    Порожні sources не ескалюємо — це може бути чат без RAG або збій пошуку.
+    True, якщо найкращий RAG score нижчий за поріг (ескалація до людини)
+    або у workspace з проіндексованими документами знайдено 0 релевантних чанків.
     """
     if not sources:
+        if workspace is not None and getattr(workspace, 'pk', None) is not None:
+            from workspaces.models import WorkspaceDocument
+
+            return WorkspaceDocument.objects.filter(
+                workspace_id=workspace.pk,
+                status=WorkspaceDocument.Status.READY,
+            ).exists()
         return False
     try:
         min_score = float(getattr(settings, 'RAG_MIN_SCORE', 0.25))
@@ -170,7 +176,7 @@ def run_chat(
         workspace,
         meilisearch_course_id,
     )
-    needs_handoff = _needs_handoff_from_sources(sources)
+    needs_handoff = _needs_handoff_from_sources(sources, workspace=workspace)
     options = get_ollama_options(workspace)
     try:
         provider = resolve_provider(workspace=workspace, model_name=model)
