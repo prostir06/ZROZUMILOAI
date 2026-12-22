@@ -87,7 +87,7 @@ def search_with_fulltext(workspace, query, top_k=None):
                         def as_sql(self, compiler, connection):
                             lhs, lhs_params = self.process_lhs(compiler, connection)
                             rhs, rhs_params = self.process_rhs(compiler, connection)
-                            return f'{lhs} %> {rhs}', [*lhs_params, *rhs_params]
+                            return f'{lhs} %%> {rhs}', [*lhs_params, *rhs_params]
 
                     TextField.register_lookup(_QueryTrigramWordSimilar)
 
@@ -97,8 +97,8 @@ def search_with_fulltext(workspace, query, top_k=None):
                     with transaction.atomic():
                         with connection.cursor() as cursor:
                             cursor.execute(
-                                'SET LOCAL pg_trgm.word_similarity_threshold = %s',
-                                [min_sim],
+                                "SELECT set_config('pg_trgm.word_similarity_threshold', %s, true)",
+                                [str(min_sim)],
                             )
                         trgm_chunks = list(
                             DocumentChunk.objects.filter(
