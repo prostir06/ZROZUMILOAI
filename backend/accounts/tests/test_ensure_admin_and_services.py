@@ -37,6 +37,19 @@ class EnsureAdminCommandTests(TestCase):
         self.assertEqual(user.email, 'rootadmin@test.com')
         self.assertTrue(user.check_password(STRONG_PASSWORD))
         self.assertTrue(ApiKey.objects.filter(user=user).exists())
+        self.assertNotIn('API ключ: zai_', out.getvalue())
+        self.assertIn('API ключ згенеровано', out.getvalue())
+
+    def test_prints_api_key_only_when_explicitly_requested(self):
+        out = io.StringIO()
+        env = {
+            'DJANGO_ADMIN_USERNAME': 'rootadmin2',
+            'DJANGO_ADMIN_PASSWORD': STRONG_PASSWORD,
+            'DJANGO_ADMIN_EMAIL': 'rootadmin2@test.com',
+        }
+        with patch.dict(os.environ, env, clear=False):
+            call_command('ensure_admin', '--print-api-key', stdout=out)
+
         self.assertIn('API ключ: zai_', out.getvalue())
 
     def test_idempotently_skips_when_superuser_already_exists(self):

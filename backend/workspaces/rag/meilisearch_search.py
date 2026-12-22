@@ -1,4 +1,5 @@
 """Пошук у Meilisearch Open edX (Tutor)."""
+import ipaddress
 import logging
 from functools import lru_cache
 from urllib.parse import urlparse
@@ -33,6 +34,30 @@ OPENEDX_CONTENT_TEXT_KEYS = (
 )
 
 
+_LOCAL_DEV_DOMAIN_SUFFIXES = (
+    '.local.openedx.io',
+    '.local.edly.io',
+    '.local.overhang.io',
+)
+
+_INTERNAL_SERVICE_HOSTS = frozenset({
+    'localhost',
+    'backend',
+    'db',
+    'postgres',
+    'redis',
+    'ollama',
+    'worker',
+    'telegram_poller',
+    'frontend',
+    'caddy',
+})
+
+
+def _is_local_tutor_host(host: str) -> bool:
+    return any(host.endswith(suffix) for suffix in _LOCAL_DEV_DOMAIN_SUFFIXES)
+
+
 def normalize_meilisearch_url(url):
     """Додати схему, якщо в URL її немає."""
     value = (url or '').strip()
@@ -43,20 +68,68 @@ def normalize_meilisearch_url(url):
     if parsed.scheme:
         # Локальний Tutor/Open edX зазвичай без TLS на Meilisearch.
         host = (parsed.hostname or '').lower()
-        if (
-            parsed.scheme == 'https'
-            and (host.endswith('.local.openedx.io') or host.endswith('.edly.io'))
-        ):
+        if parsed.scheme == 'https' and _is_local_tutor_host(host):
             port_suffix = f':{parsed.port}' if parsed.port else ''
             path = parsed.path or ''
             query = f'?{parsed.query}' if parsed.query else ''
             return f'http://{host}{port_suffix}{path}{query}'
         return value
 
-    host = value.split('/')[0].lower()
-    if host.endswith('.local.openedx.io') or host.endswith('.edly.io'):
+    host = value.split('/')[0].split(':')[0].lower()
+    if _is_local_tutor_host(host):
         return f'http://{value}'
     return f'https://{value}'
+
+
+def validate_meilisearch_url(url: str) -> str:
+    """
+    Перевірити URL Meilisearch на дозволену схему та захист від SSRF.
+
+    Блокує loopback, private, link-local (metadata), reserved IP та внутрішні
+    Docker-хости, якщо не увімкнено MEILISEARCH_ALLOW_PRIVATE_URLS=True.
+    """
+    normalized = normalize_meilisearch_url(url)
+    if not normalized:
+        return ''
+
+    parsed = urlparse(normalized)
+    if parsed.scheme not in ('http', 'https'):
+        raise ValueError('URL Meilisearch має використовувати http або https')
+
+    host = (parsed.hostname or '').strip().lower()
+    if not host:
+        raise ValueError('Некоректний hostname у URL Meilisearch')
+
+    if getattr(settings, 'MEILISEARCH_ALLOW_PRIVATE_URLS', False):
+        return normalized
+
+    if (
+        host in _INTERNAL_SERVICE_HOSTS
+        or host.endswith('.localhost')
+        or host.endswith('.internal')
+    ):
+        raise ValueError(
+            'Внутрішні або loopback адреси заборонені для URL Meilisearch',
+        )
+
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return normalized
+
+    if (
+        ip.is_private
+        or ip.is_loopback
+        or ip.is_link_local
+        or ip.is_reserved
+        or ip.is_multicast
+        or ip.is_unspecified
+    ):
+        raise ValueError(
+            'Приватні або link-local IP-адреси заборонені для URL Meilisearch',
+        )
+
+    return normalized
 
 
 def resolve_meilisearch_indexes(workspace):

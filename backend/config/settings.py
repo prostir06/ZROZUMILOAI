@@ -31,9 +31,14 @@ if not DEBUG:
         raise ValueError(
             'DJANGO_SECRET_KEY має бути унікальним у продакшені (DEBUG=False).',
         )
-    if not os.getenv('FIELD_ENCRYPTION_KEY', '').strip():
+    field_key = os.getenv('FIELD_ENCRYPTION_KEY', '').strip()
+    if not field_key:
         raise ValueError(
             'FIELD_ENCRYPTION_KEY обовʼязковий у продакшені (DEBUG=False).',
+        )
+    if len(field_key) < 16 or any(m in field_key.lower() for m in _INSECURE_SECRET_MARKERS):
+        raise ValueError(
+            'FIELD_ENCRYPTION_KEY має бути криптостійким у продакшені (DEBUG=False).',
         )
 
 ALLOWED_HOSTS = [
@@ -171,8 +176,14 @@ REST_FRAMEWORK = {
         'auth_login': os.getenv('AUTH_LOGIN_RATE', '10/minute'),
         'auth_register': os.getenv('AUTH_REGISTER_RATE', '5/minute'),
         'auth_refresh': os.getenv('AUTH_REFRESH_RATE', '30/minute'),
+        'auth_password': os.getenv('AUTH_PASSWORD_RATE', '10/hour'),
+        'widget_config': os.getenv('WIDGET_CONFIG_RATE', '120/minute'),
         'widget_chat': os.getenv('WIDGET_CHAT_RATE', '60/minute'),
         'user_chat': os.getenv('USER_CHAT_RATE', '60/minute'),
+        'rag_eval': os.getenv('RAG_EVAL_RATE', '10/minute'),
+        'rag_search': os.getenv('RAG_SEARCH_RATE', '60/minute'),
+        'log_analysis': os.getenv('LOG_ANALYSIS_RATE', '20/minute'),
+        'backup_create': os.getenv('BACKUP_CREATE_RATE', '5/hour'),
     },
 }
 
@@ -257,6 +268,7 @@ FIELD_ENCRYPTION_KEY = os.getenv('FIELD_ENCRYPTION_KEY', '')
 
 MEILISEARCH_URL = os.getenv('MEILISEARCH_URL', '')
 MEILISEARCH_API_KEY = os.getenv('MEILISEARCH_API_KEY', '')
+MEILISEARCH_ALLOW_PRIVATE_URLS = os.getenv('MEILISEARCH_ALLOW_PRIVATE_URLS', 'False').lower() in ('true', '1', 'yes')
 MEILISEARCH_INDEX_PREFIX = os.getenv('MEILISEARCH_INDEX_PREFIX', 'tutor_')
 MEILISEARCH_TIMEOUT_MS = int(os.getenv('MEILISEARCH_TIMEOUT_MS', '5000'))
 MEILISEARCH_MAX_CHUNK_CHARS = int(os.getenv('MEILISEARCH_MAX_CHUNK_CHARS', '1200'))

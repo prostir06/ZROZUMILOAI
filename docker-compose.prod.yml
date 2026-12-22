@@ -114,4 +114,4 @@ services:
       - "443:443"
     environment:
       CADDY_SITE_ADDRESS: ${CADDY_SITE_ADDRESS:?Set CADDY_SITE_ADDRESS e.g. chat.example.com}
-      EMBED_FRAME_ANCESTORS: ${EMBED_FRAME_ANCESTORS:-*}
+      EMBED_FRAME_ANCESTORS: ${EMBED_FRAME_ANCESTORS:?Set EMBED_FRAME_ANCESTORS e.g. 'self' https://lms.example.com}

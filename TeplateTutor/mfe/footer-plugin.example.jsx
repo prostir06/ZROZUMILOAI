@@ -13,13 +13,13 @@ import { useEffect } from 'react';
 const WIDGET_JS_URL = process.env.ZROZUMILOAI_WIDGET_JS_URL || '';
 const WIDGET_TOKEN = process.env.ZROZUMILOAI_WIDGET_TOKEN || '';
 
-export default function ZrozumiloFooterSlot() {
+export default function ZrozumiloFooterSlot({ courseId = '' }) {
   useEffect(() => {
     if (!WIDGET_JS_URL || !WIDGET_TOKEN) {
-      return undefined;
+      return;
     }
     if (document.querySelector('script[data-zrozumilo-widget="1"]')) {
-      return undefined;
+      return;
     }
     const script = document.createElement('script');
     script.src = WIDGET_JS_URL;
@@ -27,11 +27,11 @@ export default function ZrozumiloFooterSlot() {
     script.dataset.zrozumiloWidget = '1';
     script.dataset.widgetToken = WIDGET_TOKEN;
     script.dataset.title = 'Підтримка';
+    if (courseId) {
+      script.dataset.openedxCourseId = courseId;
+    }
     document.body.appendChild(script);
-    return () => {
-      script.remove();
-    };
-  }, []);
+  }, [courseId]);
 
   return null;
 }

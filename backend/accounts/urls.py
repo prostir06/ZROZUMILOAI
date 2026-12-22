@@ -8,6 +8,7 @@ from .views import (
     CustomTokenObtainPairView,
     LogoutView,
     RegisterView,
+    RotateApiKeyView,
     ThrottledTokenRefreshView,
     UserDetailView,
     UserListCreateView,
@@ -21,6 +22,7 @@ urlpatterns = [
     path('refresh/', ThrottledTokenRefreshView.as_view(), name='token_refresh'),
     path('me/', CurrentUserView.as_view(), name='current_user'),
     path('me/change-password/', ChangePasswordView.as_view(), name='change_password'),
+    path('me/api-key/rotate/', RotateApiKeyView.as_view(), name='rotate_api_key'),
     path('users/', UserListCreateView.as_view(), name='user_list_create'),
     path('users/<int:user_id>/', UserDetailView.as_view(), name='user_delete'),
 ]

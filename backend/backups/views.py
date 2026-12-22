@@ -7,6 +7,8 @@ from rest_framework.permissions import IsAdminUser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from accounts.throttling import ClientIPScopedRateThrottle
+
 from .services import BackupService
 
 logger = logging.getLogger(__name__)
@@ -16,6 +18,12 @@ class BackupListCreateView(APIView):
     """List backups or create a new one."""
 
     permission_classes = (IsAdminUser,)
+    throttle_scope = 'backup_create'
+
+    def get_throttles(self):
+        if self.request.method == 'POST':
+            return [ClientIPScopedRateThrottle()]
+        return []
 
     def get(self, request):
         try:

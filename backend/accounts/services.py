@@ -32,6 +32,13 @@ def create_api_key(user):
     return raw_key
 
 
+def rotate_api_key(user):
+    """Replace existing API key for user and return (raw_key, token_prefix)."""
+    ApiKey.objects.filter(user=user).delete()
+    raw_key, api_key = ApiKey.create_for_user(user)
+    return raw_key, api_key.key_prefix
+
+
 def revoke_user_refresh_tokens(user):
     """Blacklist all non-expired refresh tokens for the user."""
     try:

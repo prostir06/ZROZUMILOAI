@@ -1,6 +1,7 @@
 """Спільні HTTP-утиліти для API та зовнішніх сервісів."""
 import json
 import logging
+from collections.abc import Mapping
 
 import requests
 from django.conf import settings
@@ -10,6 +11,27 @@ logger = logging.getLogger(__name__)
 
 # Допустимі ролі повідомлень у чат-запитах.
 CHAT_MESSAGE_ROLES = frozenset({'user', 'assistant', 'system'})
+
+
+def as_dict_payload(data):
+    """Повернути dict-подібний payload або None, якщо тіло запиту не є об'єктом."""
+    if data is None:
+        return {}
+    if isinstance(data, Mapping):
+        return data
+    return None
+
+
+def as_trimmed_str(payload, key):
+    """Безпечно витягти строкове поле з dict payload (None якщо тип не str)."""
+    if not isinstance(payload, Mapping):
+        return ''
+    value = payload.get(key)
+    if value is None:
+        return ''
+    if not isinstance(value, str):
+        return None
+    return value.strip()
 
 
 def safe_response_json(response, service_name='сервісу'):

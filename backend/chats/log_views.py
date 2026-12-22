@@ -229,6 +229,12 @@ class WorkspaceChatLogAnalysisView(APIView):
     """Дашборд: локальна модель аналізує поточну таблицю чатів."""
 
     permission_classes = (IsAdminOrCurator,)
+    throttle_scope = 'log_analysis'
+
+    def get_throttles(self):
+        from accounts.throttling import ClientIPScopedRateThrottle
+
+        return [ClientIPScopedRateThrottle()]
 
     def post(self, request):
         params = request.data if isinstance(request.data, dict) else {}

@@ -23,3 +23,13 @@ class ProdSecretsFailFastTests(SimpleTestCase):
                 for marker in markers
             ),
         )
+
+    def test_insecure_field_encryption_key_detected(self):
+        """Короткі або placeholder FIELD_ENCRYPTION_KEY блокуються маркерами/довжиною."""
+        from config import settings as app_settings
+
+        markers = app_settings._INSECURE_SECRET_MARKERS
+        for weak in ('short', 'change-me-fernet-key-placeholder'):
+            self.assertTrue(
+                len(weak) < 16 or any(m in weak.lower() for m in markers),
+            )

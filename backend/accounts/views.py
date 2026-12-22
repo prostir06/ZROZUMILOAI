@@ -12,6 +12,7 @@ from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
+from config.http_utils import as_dict_payload, as_trimmed_str
 from config.pagination import OptionalLimitOffsetPagination
 from workspaces.models import Workspace
 
@@ -23,6 +24,7 @@ from .serializers import (
     UserCreateResponseSerializer,
     UserSerializer,
 )
+from .services import rotate_api_key
 from .throttling import ClientIPScopedRateThrottle
 
 User = get_user_model()
@@ -82,6 +84,8 @@ class ChangePasswordView(APIView):
     """Change password for the current user."""
 
     permission_classes = (permissions.IsAuthenticated,)
+    throttle_classes = (ClientIPScopedRateThrottle,)
+    throttle_scope = 'auth_password'
 
     def post(self, request):
         serializer = ChangePasswordSerializer(
@@ -92,6 +96,19 @@ class ChangePasswordView(APIView):
         serializer.save()
         logger.info('Password changed: user_id=%s', request.user.pk)
         return Response({'detail': 'Пароль змінено'})
+
+
+class RotateApiKeyView(APIView):
+    """Rotate API key for the current user."""
+
+    permission_classes = (permissions.IsAuthenticated,)
+    throttle_classes = (ClientIPScopedRateThrottle,)
+    throttle_scope = 'auth_password'
+
+    def post(self, request):
+        raw_key, key_prefix = rotate_api_key(request.user)
+        logger.info('API key rotated: user_id=%s', request.user.pk)
+        return Response({'api_key': raw_key, 'api_key_prefix': key_prefix})
 
 
 class UserListCreateView(generics.ListCreateAPIView):
@@ -181,7 +198,9 @@ class CustomTokenObtainPairView(TokenObtainPairView):
     throttle_scope = 'auth_login'
 
     def post(self, request, *args, **kwargs):
-        username = (request.data.get('username') or '').strip()
+        payload = as_dict_payload(request.data)
+        raw_username = as_trimmed_str(payload, 'username') if payload is not None else None
+        username = raw_username or ''
         response = super().post(request, *args, **kwargs)
         if response.status_code == 200:
             logger.info('Login success: user=%s', username or '?')

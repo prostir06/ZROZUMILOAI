@@ -40,3 +40,14 @@ class ClientIPScopedRateThrottle(ScopedRateThrottle):
                 return real_ip.strip()
 
         return super().get_ident(request)
+
+
+class WidgetTokenScopedRateThrottle(ClientIPScopedRateThrottle):
+    """Rate limit keyed by widget token prefix + client IP (campus NAT safe)."""
+
+    def get_ident(self, request):
+        base_ident = super().get_ident(request)
+        token_prefix = getattr(getattr(request, 'auth', None), 'token_prefix', '')
+        if token_prefix:
+            return f'wt:{token_prefix}:{base_ident}'
+        return base_ident

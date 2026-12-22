@@ -14,6 +14,13 @@ class Command(BaseCommand):
         'з DJANGO_ADMIN_* змінних середовища (.env), якщо його немає.'
     )
 
+    def add_arguments(self, parser):
+        parser.add_argument(
+            '--print-api-key',
+            action='store_true',
+            help='Вивести згенерований API-ключ у stdout (не рекомендується в CI/Docker логах).',
+        )
+
     def handle(self, *args, **options):
         if User.objects.filter(is_superuser=True).exists():
             self.stdout.write(
@@ -61,7 +68,12 @@ class Command(BaseCommand):
         user = User.objects.get(username=username)
         raw_key = ensure_api_key(user)
         if raw_key:
-            self.stdout.write(f'API ключ: {raw_key}')
+            if options.get('print_api_key'):
+                self.stdout.write(f'API ключ: {raw_key}')
+            else:
+                self.stdout.write(
+                    'API ключ згенеровано (використайте --print-api-key або ротацію в API).',
+                )
 
         self.stdout.write(
             self.style.SUCCESS(

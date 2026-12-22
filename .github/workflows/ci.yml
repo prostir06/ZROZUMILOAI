@@ -180,6 +180,7 @@ jobs:
           REDIS_PASSWORD=ci-redis-password \
           DJANGO_ADMIN_PASSWORD=ci-admin-password \
           CADDY_SITE_ADDRESS=localhost \
+          EMBED_FRAME_ANCESTORS="'self'" \
           docker compose -f docker-compose.yml -f docker-compose.prod.yml config --quiet
       - name: Frontend Dockerfile uses npm ci
         run: |

@@ -15,9 +15,17 @@ from rest_framework.permissions import IsAdminUser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from accounts.throttling import ClientIPScopedRateThrottle
+from accounts.throttling import (
+    ClientIPScopedRateThrottle,
+    WidgetTokenScopedRateThrottle,
+)
 from chats.services import extract_prompt_from_messages
-from config.http_utils import validate_chat_messages, validation_error_message
+from config.http_utils import (
+    as_dict_payload,
+    as_trimmed_str,
+    validate_chat_messages,
+    validation_error_message,
+)
 from llm.chat import run_chat
 
 from .models import WidgetToken
@@ -41,6 +49,8 @@ class WidgetConfigView(APIView):
 
     authentication_classes = (WidgetTokenAuthentication,)
     permission_classes = (WidgetTokenPermission,)
+    throttle_classes = (WidgetTokenScopedRateThrottle,)
+    throttle_scope = 'widget_config'
 
     def get(self, request):
         try:
@@ -88,10 +98,17 @@ class WidgetChatView(APIView):
 
     authentication_classes = (WidgetTokenAuthentication,)
     permission_classes = (WidgetTokenPermission,)
-    throttle_classes = (ClientIPScopedRateThrottle,)
+    throttle_classes = (WidgetTokenScopedRateThrottle,)
     throttle_scope = 'widget_chat'
 
     def post(self, request):
+        payload = as_dict_payload(request.data)
+        if payload is None:
+            return Response(
+                {'error': 'Некоректний формат запиту'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         widget_token = request.auth
         workspace = widget_token.workspace
         model = (workspace.model_names or [None])[0]
@@ -104,8 +121,8 @@ class WidgetChatView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        messages = request.data.get('messages', [])
-        stream = request.data.get('stream', False) is True
+        messages = payload.get('messages', [])
+        stream = payload.get('stream', False) is True
 
         try:
             validate_chat_messages(messages)
@@ -139,9 +156,13 @@ class WidgetChatView(APIView):
         if locked_course:
             course_id = locked_course
         else:
-            course_id = (
-                (request.data.get('openedx_course_id') or '').strip() or None
-            )
+            raw_course = as_trimmed_str(payload, 'openedx_course_id')
+            if raw_course is None:
+                return Response(
+                    {'error': 'openedx_course_id має бути рядком'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            course_id = raw_course or None
 
         widget_token = getattr(request, 'auth', None)
         token_label = (

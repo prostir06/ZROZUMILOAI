@@ -10,6 +10,7 @@ from workspaces.rag.meilisearch_search import (
     normalize_meilisearch_url,
     resolve_meilisearch_indexes,
     search_openedx_meilisearch,
+    validate_meilisearch_url,
 )
 
 
@@ -31,6 +32,26 @@ class MeilisearchHelperTests(SimpleTestCase):
             normalize_meilisearch_url('https://meilisearch.local.openedx.io'),
             'http://meilisearch.local.openedx.io',
         )
+        self.assertEqual(
+            normalize_meilisearch_url('https://meili.local.edly.io'),
+            'http://meili.local.edly.io',
+        )
+
+    def test_normalize_meilisearch_url_keeps_public_edly_https(self):
+        self.assertEqual(
+            normalize_meilisearch_url('https://lms.edly.io'),
+            'https://lms.edly.io',
+        )
+
+    def test_validate_meilisearch_url_blocks_ssrf_hosts(self):
+        for bad in (
+            'http://127.0.0.1:7700',
+            'http://169.254.169.254/latest/meta-data/',
+            'http://ollama:11434',
+            'ftp://meili.example.com',
+        ):
+            with self.assertRaises(ValueError):
+                validate_meilisearch_url(bad)
 
     def test_resolve_indexes_with_prefix(self):
         workspace = Workspace(

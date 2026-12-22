@@ -292,6 +292,12 @@ class WorkspaceRagSearchView(APIView):
     """Тестовий RAG-пошук по базі знань workspace без запуску LLM."""
 
     permission_classes = (IsAdminOrCurator,)
+    throttle_scope = 'rag_search'
+
+    def get_throttles(self):
+        from accounts.throttling import ClientIPScopedRateThrottle
+
+        return [ClientIPScopedRateThrottle()]
 
     def post(self, request, workspace_id):
         workspace = get_manageable_workspace_or_404(request.user, workspace_id)

@@ -134,6 +134,12 @@ class RagGoldenEvalRunView(APIView):
     """Запуск оцінки якості RAG-пошуку на Golden QA Set workspace."""
 
     permission_classes = (IsAdminOrCurator,)
+    throttle_scope = 'rag_eval'
+
+    def get_throttles(self):
+        from accounts.throttling import ClientIPScopedRateThrottle
+
+        return [ClientIPScopedRateThrottle()]
 
     def post(self, request, workspace_id):
         workspace = get_manageable_workspace_or_404(request.user, workspace_id)

@@ -228,6 +228,17 @@ class WorkspaceSerializer(
                 })
         return attrs
 
+    def validate_meilisearch_url(self, value):
+        cleaned = (value or '').strip()
+        if not cleaned:
+            return ''
+        from .rag.meilisearch_search import validate_meilisearch_url
+
+        try:
+            return validate_meilisearch_url(cleaned)
+        except ValueError as exc:
+            raise serializers.ValidationError(str(exc)) from exc
+
     def _apply_api_key(self, instance, api_key):
         """Зберегти Meilisearch key у зашифрованому вигляді (або очистити)."""
         if api_key is not None:

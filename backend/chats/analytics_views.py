@@ -112,6 +112,12 @@ class WorkspaceKnowledgeGapResolveView(APIView):
             workspace_id=workspace.pk,
         )
 
+        if not isinstance(request.data, dict):
+            return Response(
+                {'error': 'Некоректний формат запиту', 'detail': 'Некоректний формат запиту'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         resolved_val = request.data.get('resolved', True)
         if isinstance(resolved_val, str):
             resolved = resolved_val.strip().lower() in ('true', '1', 'yes')

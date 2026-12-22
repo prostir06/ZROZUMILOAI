@@ -5,7 +5,10 @@ from django.contrib.auth import get_user_model
 from django.test import RequestFactory, SimpleTestCase, override_settings
 from rest_framework.views import APIView
 
-from accounts.throttling import ClientIPScopedRateThrottle
+from accounts.throttling import (
+    ClientIPScopedRateThrottle,
+    WidgetTokenScopedRateThrottle,
+)
 
 User = get_user_model()
 
@@ -72,3 +75,11 @@ class ClientIPScopedRateThrottleTests(SimpleTestCase):
             with self.assertLogs('accounts.throttling', level='WARNING') as captured:
                 self.assertTrue(throttle.allow_request(request, self.view))
         self.assertTrue(any('Throttle cache unavailable' in msg for msg in captured.output))
+
+    def test_widget_token_throttle_includes_token_prefix(self):
+        request = self.factory.post('/api/widget/chat/', REMOTE_ADDR='127.0.0.1')
+        request.user = type('Anon', (), {'is_authenticated': False})()
+        request.auth = type('Token', (), {'token_prefix': 'wt_abc123'})()
+        throttle = WidgetTokenScopedRateThrottle()
+        ident = throttle.get_ident(request)
+        self.assertTrue(ident.startswith('wt:wt_abc123:'))

@@ -12,6 +12,8 @@ from rest_framework.views import APIView
 from accounts.throttling import ClientIPScopedRateThrottle
 from chats.services import decode_stream_line, extract_prompt_from_messages
 from config.http_utils import (
+    as_dict_payload,
+    as_trimmed_str,
     validate_chat_messages,
     validation_error_message,
 )
@@ -77,8 +79,14 @@ class ModelPullView(APIView):
     permission_classes = (IsAdminUser,)
 
     def post(self, request):
-        name = (request.data.get('name') or '').strip()
-        if not name:
+        payload = as_dict_payload(request.data)
+        if payload is None:
+            return Response(
+                {'error': 'Некоректний формат запиту'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        name = as_trimmed_str(payload, 'name')
+        if name is None or not name:
             return Response(
                 {'error': 'Параметр name обов\'язковий'},
                 status=status.HTTP_400_BAD_REQUEST,
@@ -131,8 +139,14 @@ class ModelDeleteView(APIView):
     permission_classes = (IsAdminUser,)
 
     def delete(self, request):
-        name = (request.data.get('name') or '').strip()
-        if not name:
+        payload = as_dict_payload(request.data)
+        if payload is None:
+            return Response(
+                {'error': 'Некоректний формат запиту'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        name = as_trimmed_str(payload, 'name')
+        if name is None or not name:
             return Response(
                 {'error': 'Параметр name обов\'язковий'},
                 status=status.HTTP_400_BAD_REQUEST,
@@ -163,12 +177,18 @@ class ChatView(APIView):
     throttle_scope = 'user_chat'
 
     def post(self, request):
-        model = (request.data.get('model') or '').strip()
-        messages = request.data.get('messages', [])
-        stream = request.data.get('stream', False) is True
-        workspace_id = request.data.get('workspace_id')
+        payload = as_dict_payload(request.data)
+        if payload is None:
+            return Response(
+                {'error': 'Некоректний формат запиту'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        model = as_trimmed_str(payload, 'model')
+        messages = payload.get('messages', [])
+        stream = payload.get('stream', False) is True
+        workspace_id = payload.get('workspace_id')
 
-        if not model:
+        if model is None or not model:
             return Response(
                 {'error': 'Параметр model обов\'язковий'},
                 status=status.HTTP_400_BAD_REQUEST,
