@@ -109,7 +109,7 @@ export default function TelegramBotFormModal({
             </div>
 
             <div className="form__group">
-              <label className="checkbox-label" htmlFor="bot_is_active">
+              <label className="checkbox" htmlFor="bot_is_active">
                 <input
                   id="bot_is_active"
                   name="is_active"

@@ -39,6 +39,7 @@ export function useWorkspaceChats({ initialWorkspaces = [] } = {}) {
   const [analysisLoading, setAnalysisLoading] = useState(false);
   const [analysisError, setAnalysisError] = useState('');
   const exportRef = useRef(null);
+  const logsSeqRef = useRef(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -62,6 +63,7 @@ export function useWorkspaceChats({ initialWorkspaces = [] } = {}) {
 
   const loadLogs = useCallback(
     async (overrides = {}) => {
+      const seq = ++logsSeqRef.current;
       setLoading(true);
       setError('');
       try {
@@ -94,13 +96,17 @@ export function useWorkspaceChats({ initialWorkspaces = [] } = {}) {
         if (activeChannel !== 'all') params.channel = activeChannel;
 
         const data = await api.getWorkspaceChatLogs(params);
+        if (seq !== logsSeqRef.current) return;
         setLogs(data.results || []);
         setTotal(data.count || 0);
       } catch (err) {
+        if (seq !== logsSeqRef.current) return;
         console.error('Failed to load workspace chat logs:', err);
         setError(err.message || 'Не вдалося завантажити чати');
       } finally {
-        setLoading(false);
+        if (seq === logsSeqRef.current) {
+          setLoading(false);
+        }
       }
     },
     [offset, handoffFilter, feedbackFilter, workspaceFilter, rangeFilter, channelFilter],
@@ -116,8 +122,17 @@ export function useWorkspaceChats({ initialWorkspaces = [] } = {}) {
         setExportOpen(false);
       }
     };
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        setExportOpen(false);
+      }
+    };
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
   }, []);
 
   const handleDelete = async (logId) => {

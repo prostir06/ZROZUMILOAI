@@ -166,6 +166,13 @@
     const panel = shadow.querySelector('.panel');
     let isOpen = false;
     let loadTimeoutId = null;
+    const embedOrigin = (function resolveEmbedOrigin() {
+      try {
+        return new URL(config.embedUrl, scriptOrigin).origin;
+      } catch {
+        return scriptOrigin;
+      }
+    }());
 
     function sendConfig() {
       if (!panel.contentWindow) {
@@ -174,7 +181,7 @@
       try {
         panel.contentWindow.postMessage(
           { type: 'zrozumiloai-config', config },
-          scriptOrigin,
+          embedOrigin,
         );
       } catch (error) {
         console.error('[ZrozumiloAI] Не вдалося надіслати конфіг:', error);
@@ -206,6 +213,7 @@
       isOpen = open;
       panel.classList.toggle('panel--open', open);
       launcher.setAttribute('aria-expanded', open ? 'true' : 'false');
+      launcher.setAttribute('aria-label', open ? 'Закрити чат підтримки' : 'Відкрити чат підтримки');
       launcher.innerHTML = open
         ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>'
         : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H5.2L4 17.2V4h16v12z"/></svg>';
@@ -226,12 +234,20 @@
 
     launcher.addEventListener('click', () => setOpen(!isOpen));
 
+    window.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && isOpen) {
+        setOpen(false);
+        launcher.focus();
+      }
+    });
+
     window.addEventListener('message', (event) => {
-      if (event.origin !== scriptOrigin) {
+      if (event.origin !== embedOrigin || event.source !== panel.contentWindow) {
         return;
       }
       if (event.data?.type === 'zrozumiloai-close') {
         setOpen(false);
+        launcher.focus();
       }
       if (event.data?.type === 'zrozumiloai-ready') {
         sendConfig();

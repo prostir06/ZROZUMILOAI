@@ -121,6 +121,7 @@ function ModelsPage() {
             type="text"
             value={pullName}
             onChange={(e) => setPullName(e.target.value)}
+            aria-label="Назва моделі для завантаження"
             placeholder="Назва моделі, напр. llama3.2"
             disabled={pulling}
             className="input"
@@ -136,7 +137,11 @@ function ModelsPage() {
         </div>
 
         {pullProgress && (
-          <div className="progress-bar" role="progressbar">
+          <div
+            className="progress-bar"
+            role="progressbar"
+            aria-label="Прогрес завантаження моделі"
+          >
             <span>{pullProgress}</span>
           </div>
         )}

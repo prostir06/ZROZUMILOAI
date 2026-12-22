@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  computeOnPrimaryColor,
   DEFAULT_PRESET_ID,
   hexToRgba,
   loadThemeState,
@@ -35,6 +36,12 @@ describe('resolveThemeVars', () => {
     expect(fromOpenAI['--color-primary']).toBe(THEME_PRESETS.blue.vars['--color-primary']);
     expect(fromGemini['--color-primary']).toBe(THEME_PRESETS.blue.vars['--color-primary']);
     expect(THEME_PRESETS.blue.name).not.toMatch(/gemini/i);
+  });
+
+  it('обчислює контрастний колір тексту для --color-on-primary', () => {
+    expect(computeOnPrimaryColor('#6EE7B7')).toBe('#0f172a');
+    expect(computeOnPrimaryColor('#1e293b')).toBe('#ffffff');
+    expect(computeOnPrimaryColor('#0D9E96')).toBe('#ffffff');
   });
 });
 

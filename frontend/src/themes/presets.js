@@ -438,9 +438,26 @@ export function buildCustomVars(colors) {
   };
 }
 
+export function computeOnPrimaryColor(hex) {
+  if (typeof hex !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(hex.trim())) {
+    return '#ffffff';
+  }
+  const clean = hex.trim().slice(1);
+  const channels = [0, 2, 4].map((idx) => {
+    const srgb = parseInt(clean.slice(idx, idx + 2), 16) / 255;
+    return srgb <= 0.03928 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+  });
+  const luminance = 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+  return luminance > 0.35 ? '#0f172a' : '#ffffff';
+}
+
 export function applyThemeVars(vars) {
   const root = document.documentElement;
-  Object.entries(vars).forEach(([key, value]) => {
+  const resolved = { ...vars };
+  if (!resolved['--color-on-primary'] && resolved['--color-primary']) {
+    resolved['--color-on-primary'] = computeOnPrimaryColor(resolved['--color-primary']);
+  }
+  Object.entries(resolved).forEach(([key, value]) => {
     root.style.setProperty(key, value);
   });
 }

@@ -204,22 +204,30 @@ function TourOverlay() {
   }, [isOpen, currentStep, targetRect, viewport]);
 
   useEffect(() => {
-    if (isOpen && !wasOpenRef.current) {
-      previousFocusRef.current = document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null;
-      wasOpenRef.current = true;
-      popoverRef.current?.focus({ preventScroll: true });
-      return;
-    }
-    if (!isOpen && wasOpenRef.current) {
+    const restoreFocus = () => {
+      if (!wasOpenRef.current) {
+        return;
+      }
       wasOpenRef.current = false;
       const prevEl = previousFocusRef.current;
       previousFocusRef.current = null;
       if (prevEl && document.body.contains(prevEl) && typeof prevEl.focus === 'function') {
         prevEl.focus({ preventScroll: true });
       }
+    };
+
+    if (isOpen && !wasOpenRef.current) {
+      previousFocusRef.current = document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+      wasOpenRef.current = true;
+      popoverRef.current?.focus({ preventScroll: true });
+      return restoreFocus;
     }
+    if (!isOpen && wasOpenRef.current) {
+      restoreFocus();
+    }
+    return undefined;
   }, [isOpen]);
 
   useEffect(() => {

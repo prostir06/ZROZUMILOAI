@@ -139,11 +139,18 @@ textarea {
 .btn-primary {
   background: linear-gradient(
     135deg,
-    color-mix(in srgb, var(--color-primary) 65%, white) 0%,
-    var(--color-primary) 100%
+    var(--color-primary) 0%,
+    color-mix(in srgb, var(--color-primary) 85%, black) 100%
   );
-  color: #fff;
+  color: var(--color-on-primary, #fff);
   box-shadow: 0 4px 14px color-mix(in srgb, var(--color-primary) 28%, transparent);
+}
+
+.form__help {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.8125rem;
+  color: var(--color-text-muted);
 }
 
 .btn--primary:hover:not(:disabled),

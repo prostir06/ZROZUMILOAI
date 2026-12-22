@@ -3,17 +3,23 @@ import { consumeSSE } from '../utils/sse.js';
 
 const API_BASE = import.meta.env.VITE_API_URL || '/api';
 
-const NON_REFRESHABLE_AUTH_PATHS = [
+const PUBLIC_AUTH_PATHS = [
   '/auth/login/',
   '/auth/refresh/',
   '/auth/register/',
   '/auth/config/',
 ];
 
+const NON_REFRESHABLE_AUTH_PATHS = [
+  ...PUBLIC_AUTH_PATHS,
+  '/auth/logout/',
+];
+
 export class BaseApiClient {
   constructor() {
     this.baseUrl = API_BASE;
     this._refreshPromise = null;
+    this._lastRefreshTransientError = false;
   }
 
   getToken() {
@@ -73,6 +79,10 @@ export class BaseApiClient {
     return NON_REFRESHABLE_AUTH_PATHS.some((prefix) => path.startsWith(prefix));
   }
 
+  _isPublicAuthPath(path) {
+    return PUBLIC_AUTH_PATHS.some((prefix) => path.startsWith(prefix));
+  }
+
   async _fetchWithAuth(path, options = {}, isRetry = false) {
     const headers = {
       ...options.headers,
@@ -87,7 +97,7 @@ export class BaseApiClient {
     }
 
     const token = this.getToken();
-    if (token) {
+    if (token && !this._isPublicAuthPath(path)) {
       headers.Authorization = `Bearer ${token}`;
     }
 
@@ -101,8 +111,10 @@ export class BaseApiClient {
       if (refreshed) {
         return this._fetchWithAuth(path, options, true);
       }
-      this.clearTokens();
-      window.location.href = '/login';
+      if (!this._lastRefreshTransientError) {
+        this.clearTokens();
+        window.location.href = '/login';
+      }
       throw new Error('Unauthorized');
     }
 
@@ -129,6 +141,7 @@ export class BaseApiClient {
   }
 
   async _performRefresh() {
+    this._lastRefreshTransientError = false;
     const refresh = this.getRefreshToken();
     if (!refresh) return false;
 
@@ -139,7 +152,12 @@ export class BaseApiClient {
         body: JSON.stringify({ refresh }),
       });
 
-      if (!response.ok) return false;
+      if (!response.ok) {
+        if (response.status >= 500) {
+          this._lastRefreshTransientError = true;
+        }
+        return false;
+      }
 
       const data = await safeJson(response, null);
       if (!data?.access) return false;
@@ -154,6 +172,7 @@ export class BaseApiClient {
       }
       return true;
     } catch (err) {
+      this._lastRefreshTransientError = true;
       console.error('Token refresh request failed:', err);
       return false;
     }

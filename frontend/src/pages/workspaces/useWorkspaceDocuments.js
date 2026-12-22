@@ -11,6 +11,15 @@ export function useWorkspaceDocuments({ editingId, setError }) {
   const [documents, setDocuments] = useState([]);
   const [uploadingDocument, setUploadingDocument] = useState(false);
   const [ragStats, setRagStats] = useState(null);
+  const requestSeqRef = useRef(0);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const loadRagStats = useCallback(async (workspaceId) => {
     try {
@@ -22,14 +31,21 @@ export function useWorkspaceDocuments({ editingId, setError }) {
   }, []);
 
   const loadDocuments = useCallback(async (workspaceId) => {
+    const seq = ++requestSeqRef.current;
     try {
       const [docs, stats] = await Promise.all([
         api.getWorkspaceDocuments(workspaceId),
         loadRagStats(workspaceId),
       ]);
+      if (!mountedRef.current || seq !== requestSeqRef.current) {
+        return;
+      }
       setDocuments(docs);
       setRagStats(stats);
     } catch (err) {
+      if (!mountedRef.current || seq !== requestSeqRef.current) {
+        return;
+      }
       console.error('Failed to load workspace documents:', err);
       setError?.(err.message || 'Не вдалося завантажити документи');
       setDocuments([]);

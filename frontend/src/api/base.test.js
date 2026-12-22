@@ -274,5 +274,46 @@ describe('ApiBase error resilience', () => {
     expect(res.status).toBe(401);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls[0][0]).toBe('/api/auth/login/');
+    expect(fetchMock.mock.calls[0][1].headers.Authorization).toBeUndefined();
+  });
+
+  it('does not trigger refresh redirect on 401 from /auth/logout/', async () => {
+    const storage = new Map([
+      ['access_token', 'expired-access'],
+      ['refresh_token', 'expired-refresh'],
+    ]);
+    globalThis.localStorage = {
+      getItem: (k) => storage.get(k) ?? null,
+      setItem: (k, v) => storage.set(k, String(v)),
+      removeItem: (k) => storage.delete(k),
+    };
+    const fetchMock = vi.fn().mockResolvedValue({ ok: false, status: 401 });
+    globalThis.fetch = fetchMock;
+
+    const api = new BaseApiClient();
+    await api.logout();
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/auth/logout/');
+    expect(storage.has('refresh_token')).toBe(false);
+  });
+
+  it('preserves refresh_token when /auth/refresh/ fails with transient 503', async () => {
+    const storage = new Map([
+      ['access_token', 'old-access'],
+      ['refresh_token', 'valid-refresh'],
+    ]);
+    globalThis.localStorage = {
+      getItem: (k) => storage.get(k) ?? null,
+      setItem: (k, v) => storage.set(k, String(v)),
+      removeItem: (k) => storage.delete(k),
+    };
+    globalThis.fetch = vi.fn()
+      .mockResolvedValueOnce({ ok: false, status: 401 })
+      .mockResolvedValueOnce({ ok: false, status: 503 });
+
+    const api = new BaseApiClient();
+    await expect(api.request('/auth/me/')).rejects.toThrow('Unauthorized');
+    expect(storage.get('refresh_token')).toBe('valid-refresh');
   });
 });

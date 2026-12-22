@@ -167,6 +167,7 @@ export function renderEmbedLayout(state) {
           <textarea
             id="embed-input"
             rows="1"
+            aria-label="Текст повідомлення"
             placeholder="Напишіть повідомлення…"
             ${!model || isStreaming ? 'disabled' : ''}
           ></textarea>
