@@ -35,7 +35,7 @@ class TelegramClientTests(TestCase):
 
         res = self.client.get_me(self.token)
         self.assertFalse(res.get("ok"))
-        self.assertIn("Connection timeout", res.get("description", ""))
+        self.assertEqual(res.get("description"), "Помилка мережі Telegram")
 
     @patch("requests.Session.get")
     def test_get_updates(self, mock_get):

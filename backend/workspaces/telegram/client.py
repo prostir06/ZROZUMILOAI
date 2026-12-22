@@ -71,7 +71,7 @@ class TelegramClient:
         except Exception as exc:
             safe_err = redact_telegram_token(str(exc), token)
             logger.warning("Failed to call getMe for bot: %s", safe_err)
-            return {"ok": False, "description": safe_err}
+            return {"ok": False, "description": "Помилка мережі Telegram"}
 
     def get_updates(
         self,

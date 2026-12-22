@@ -196,26 +196,33 @@ def build_export_response(rows, export_format, timestamp=None):
     filename = build_export_filename(normalized_format, safe_ts)
 
     if normalized_format == 'csv':
-        stream = _iter_csv(rows)
-        content_type = 'text/csv; charset=utf-8'
-    elif normalized_format == 'jsonl':
-        stream = _iter_jsonl(rows)
-        content_type = 'application/x-ndjson; charset=utf-8'
-    elif normalized_format == 'alpaca':
-        stream = _iter_json_array(
-            rows,
-            transform=lambda row: {
-                'instruction': row['prompt'],
-                'input': '',
-                'output': row['response'],
-            },
+        response = StreamingHttpResponse(
+            _iter_csv(rows),
+            content_type='text/csv; charset=utf-8',
         )
-        content_type = 'application/json; charset=utf-8'
+    elif normalized_format == 'jsonl':
+        response = StreamingHttpResponse(
+            _iter_jsonl(rows),
+            content_type='application/x-ndjson; charset=utf-8',
+        )
+    elif normalized_format == 'alpaca':
+        response = StreamingHttpResponse(
+            _iter_json_array(
+                rows,
+                transform=lambda row: {
+                    'instruction': row['prompt'],
+                    'input': '',
+                    'output': row['response'],
+                },
+            ),
+            content_type='application/json; charset=utf-8',
+        )
     else:
-        stream = _iter_json_array(rows)
-        content_type = 'application/json; charset=utf-8'
+        response = StreamingHttpResponse(
+            _iter_json_array(rows),
+            content_type='application/json; charset=utf-8',
+        )
 
-    response = StreamingHttpResponse(stream, content_type=content_type)
     response['Content-Disposition'] = f'attachment; filename="{filename}"'
     response['X-Content-Type-Options'] = 'nosniff'
     return response
