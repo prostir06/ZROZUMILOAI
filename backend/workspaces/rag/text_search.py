@@ -4,7 +4,7 @@ import re
 
 from django.conf import settings
 from django.db import DatabaseError, connection, transaction
-from django.db.models import Q, TextField
+from django.db.models import Lookup, Q, TextField
 
 from ..models import DocumentChunk, WorkspaceDocument
 
@@ -80,10 +80,16 @@ def search_with_fulltext(workspace, query, top_k=None):
                     logger.warning('Skip fulltext chunk %s: %s', chunk.pk, exc)
 
             if not results_by_id and len(query_str) >= 3:
-                from django.contrib.postgres.search import TrigramWordSimilar
+                if 'query_trigram_word_similar' not in TextField.get_lookups():
+                    class _QueryTrigramWordSimilar(Lookup):
+                        lookup_name = 'query_trigram_word_similar'
 
-                if TrigramWordSimilar not in TextField.get_lookups().values():
-                    TextField.register_lookup(TrigramWordSimilar)
+                        def as_sql(self, compiler, connection):
+                            lhs, lhs_params = self.process_lhs(compiler, connection)
+                            rhs, rhs_params = self.process_rhs(compiler, connection)
+                            return f'{lhs} %> {rhs}', [*lhs_params, *rhs_params]
+
+                    TextField.register_lookup(_QueryTrigramWordSimilar)
 
                 raw_sim = float(getattr(settings, 'RAG_TRGM_MIN_SIMILARITY', 0.3))
                 min_sim = min(1.0, max(0.0, raw_sim))
@@ -98,7 +104,7 @@ def search_with_fulltext(workspace, query, top_k=None):
                             DocumentChunk.objects.filter(
                                 workspace=workspace,
                                 document__status=WorkspaceDocument.Status.READY,
-                                content__trigram_word_similar=query_str,
+                                content__query_trigram_word_similar=query_str,
                             )
                             .annotate(trgm_score=TrigramWordSimilarity(query_str, 'content'))
                             .order_by('-trgm_score')
