@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation } from 'react-router-dom';
+import '../../styles/tour.css';
 import { useTour } from '../../context/TourContext';
 import { trapFocusWithin } from '../../hooks/useDialogFocusTrap';
 import {

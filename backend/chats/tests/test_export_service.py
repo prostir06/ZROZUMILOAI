@@ -8,6 +8,7 @@ from chats.export_service import (
     build_export_timestamp,
     parse_export_format,
     rows_to_alpaca,
+    sanitize_csv_cell,
     serialize_log_row,
     serialize_logs,
 )
@@ -36,6 +37,21 @@ class ParseExportFormatTests(TestCase):
         """Альтернативний параметр type."""
         request = self.factory.get('/api/chats/logs/export/?type=jsonl')
         self.assertEqual(parse_export_format(request), 'jsonl')
+
+
+class SanitizeCsvCellTests(TestCase):
+    """Тести захисту CSV від formula injection."""
+
+    def test_neutralizes_formula_and_leading_whitespace(self):
+        """Формули з пробілами/переносами на початку екрануються одинарною лапкою."""
+        for raw in ('=SUM(A1)', '  =CMD()', '\n+1+1', '\r-2', '\t@evil', ' \t=1'):
+            self.assertEqual(sanitize_csv_cell(raw), f"'{raw}")
+
+    def test_keeps_safe_values_unchanged(self):
+        """Звичайний текст і не-рядкові значення не змінюються."""
+        self.assertEqual(sanitize_csv_cell('Звичайне питання'), 'Звичайне питання')
+        self.assertEqual(sanitize_csv_cell(42), 42)
+        self.assertIsNone(sanitize_csv_cell(None))
 
 
 class SerializeLogRowTests(TestCase):

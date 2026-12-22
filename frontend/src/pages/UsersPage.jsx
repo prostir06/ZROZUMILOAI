@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useNotifications } from '../context/NotificationContext';
+import { copyTextToClipboard } from '../utils/clipboard';
 
 const emptyForm = {
   username: '',
@@ -131,10 +132,7 @@ function UsersPage() {
 
   const handleCopyKey = async (key) => {
     try {
-      if (!navigator?.clipboard?.writeText) {
-        throw new Error('Буфер обміну не підтримується браузером');
-      }
-      await navigator.clipboard.writeText(key);
+      await copyTextToClipboard(key, 'Буфер обміну не підтримується браузером');
     } catch (err) {
       console.error('Failed to copy API key to clipboard:', err);
       setError('Не вдалося скопіювати ключ до буфера обміну');

@@ -41,6 +41,7 @@ export async function copyTextToClipboard(
 
 /**
  * Безпечно копіює текст у буфер обміну, повертаючи boolean без викидання помилок.
+ * Делегує копіювання до `copyTextToClipboard` (разом із fallback через execCommand).
  *
  * @param {string} text
  * @param {string} [logPrefix]
@@ -51,11 +52,8 @@ export async function safeCopyToClipboard(
   logPrefix = 'Failed to copy to clipboard:',
 ) {
   try {
-    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-    return false;
+    await copyTextToClipboard(text);
+    return true;
   } catch (err) {
     console.error(logPrefix, err);
     return false;

@@ -1,18 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api/client';
 import { useNotifications } from '../context/NotificationContext';
-
-function formatBytes(bytes) {
-  if (!bytes) return '—';
-  const units = ['B', 'KB', 'MB', 'GB'];
-  let i = 0;
-  let size = bytes;
-  while (size >= 1024 && i < units.length - 1) {
-    size /= 1024;
-    i += 1;
-  }
-  return `${size.toFixed(1)} ${units[i]}`;
-}
+import { formatBytes } from '../utils/format';
 
 function BackupPage() {
   const { confirm } = useNotifications();

@@ -3,6 +3,7 @@ import hmac
 
 from django.contrib.auth.models import AnonymousUser
 from django.core.signing import BadSignature, SignatureExpired, TimestampSigner
+from drf_spectacular.extensions import OpenApiAuthenticationExtension
 from rest_framework.authentication import BaseAuthentication
 from rest_framework.exceptions import AuthenticationFailed
 from rest_framework.permissions import BasePermission
@@ -67,3 +68,18 @@ class WidgetTokenPermission(BasePermission):
             isinstance(getattr(request, 'auth', None), WidgetToken)
             and request.auth.is_active
         )
+
+
+class WidgetTokenAuthenticationScheme(OpenApiAuthenticationExtension):
+    """OpenAPI 3 security scheme for WidgetTokenAuthentication."""
+
+    target_class = 'workspaces.widget_auth.WidgetTokenAuthentication'
+    name = 'WidgetTokenAuth'
+
+    def get_security_definition(self, auto_schema):
+        return {
+            'type': 'apiKey',
+            'in': 'header',
+            'name': 'Authorization',
+            'description': 'Widget token in format: Widget-Token <token>',
+        }

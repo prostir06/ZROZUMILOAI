@@ -172,6 +172,7 @@ API-ключ генерується автоматично при реєстра
 | POST | `/api/auth/logout/` | auth | Вихід (інвалідація refresh token) |
 | POST | `/api/auth/refresh/` | публічний | Оновлення access token |
 | GET | `/api/auth/me/` | auth | Поточний користувач |
+| POST | `/api/auth/me/api-key/rotate/` | auth | Перевипуск власного API-ключа (новий ключ показується один раз) |
 | POST | `/api/auth/me/change-password/` | auth | Зміна пароля |
 | GET/POST | `/api/auth/users/` | admin | Список / створення користувачів |
 | GET/PATCH/DELETE | `/api/auth/users/<id>/` | admin | Перегляд / редагування / видалення |
@@ -213,14 +214,17 @@ API-ключ генерується автоматично при реєстра
 | GET | `/api/workspaces/<id>/analytics/` | curator/admin | Загальна статистика, тренди, популярні теми |
 | GET | `/api/workspaces/<id>/analytics/export/` | curator/admin | Експорт аналітики у CSV |
 | PATCH | `/api/workspaces/<id>/analytics/gaps/<log_id>/resolve/` | curator/admin | Позначення прогалини знань як опрацьованої |
+| GET/POST | `/api/workspaces/<id>/golden-cases/` | curator/admin | Список / додавання еталонних кейсів Golden QA |
+| DELETE | `/api/workspaces/<id>/golden-cases/<case_id>/` | curator/admin | Видалення еталонного кейсу Golden QA |
+| POST | `/api/workspaces/<id>/golden-eval/` | curator/admin | Запуск Golden QA оцінки якості RAG (`Recall@k`, `MRR`) |
 
 ### Telegram-боти
 
 | Метод | URL | Доступ | Опис |
 |-------|-----|--------|------|
-| GET/POST | `/api/workspaces/telegram-bots/` | admin | Список / створення Telegram-бота (також доступно на `/api/telegram-bots/`) |
-| GET/PATCH/DELETE | `/api/workspaces/telegram-bots/<id>/` | admin | Перегляд / оновлення / видалення бота |
-| POST | `/api/workspaces/telegram-bots/<id>/verify/` | admin | Перевірка токена через Telegram Bot API (`getMe`) |
+| GET/POST | `/api/telegram-bots/` | admin | Список / створення Telegram-бота (також alias `/api/workspaces/telegram-bots/`) |
+| GET/PATCH/DELETE | `/api/telegram-bots/<id>/` | admin | Перегляд / оновлення / видалення бота |
+| POST | `/api/telegram-bots/<id>/verify/` | admin | Перевірка токена через Telegram Bot API (`getMe`) |
 
 **Як працює `telegram_poller`:**
 1. Отримує активних ботів, прив'язаних до workspace, і розшифровує токен (`FIELD_ENCRYPTION_KEY`).
@@ -283,6 +287,7 @@ Workspace може брати контекст з **Meilisearch Tutor/Open edX**
 |-------|-----|--------|------|
 | GET | `/api/health/` | публічний | Liveness-перевірка (та `?strict=1` для перевірки БД і Ollama) |
 | GET | `/api/health/details/` | admin | Детальний статус компонентів системи (БД, Redis, Ollama, Celery) |
+| GET | `/api/health/metrics/` | admin / Bearer | Prometheus text-експорт метрик (чати, токени, RAG, Telegram) |
 
 ### Резервні копії
 

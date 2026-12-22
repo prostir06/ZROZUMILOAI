@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import '../styles/chat.css';
 import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useChats } from '../context/ChatContext';

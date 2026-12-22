@@ -20,12 +20,17 @@ SUPPORTED_EXPORT_FORMATS = frozenset({
 })
 
 EXPORT_FIELDNAMES = ('id', 'sent_by', 'channel', 'workspace', 'prompt', 'response', 'sent_at')
-CSV_FORMULA_PREFIXES = ('=', '+', '-', '@', '\t', '\r')
+CSV_FORMULA_PREFIXES = ('=', '+', '-', '@')
+CSV_LEADING_CONTROL_CHARS = ('\t', '\r', '\n')
 
 
 def sanitize_csv_cell(value):
-    """Захист від CSV/Excel formula injection (префікс одинарною лапкою)."""
-    if isinstance(value, str) and value.startswith(CSV_FORMULA_PREFIXES):
+    """Захист від CSV/Excel formula injection (включно з leading whitespace/newline)."""
+    if not isinstance(value, str):
+        return value
+    if value.startswith(CSV_LEADING_CONTROL_CHARS) or value.lstrip().startswith(
+        CSV_FORMULA_PREFIXES,
+    ):
         return f"'{value}"
     return value
 

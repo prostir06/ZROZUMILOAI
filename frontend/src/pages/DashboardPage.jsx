@@ -6,22 +6,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
-
-/** Людинозрозумілий розмір файлу моделі. */
-function formatBytes(bytes) {
-  const numericBytes = Number(bytes);
-  if (!bytes || !Number.isFinite(numericBytes) || numericBytes < 0) {
-    return '—';
-  }
-  const units = ['B', 'KB', 'MB', 'GB'];
-  let i = 0;
-  let size = numericBytes;
-  while (size >= 1024 && i < units.length - 1) {
-    size /= 1024;
-    i += 1;
-  }
-  return `${size.toFixed(1)} ${units[i]}`;
-}
+import { formatBytes } from '../utils/format';
 
 /** Безпечний JSON з fetch (не кидає при порожньому тілі). */
 async function fetchJsonSafe(url) {

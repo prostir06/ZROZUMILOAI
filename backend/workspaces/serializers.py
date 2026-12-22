@@ -136,7 +136,7 @@ class WorkspaceSerializer(
         )
         read_only_fields = ('id', 'created_at', 'updated_at')
 
-    def get_meilisearch_api_key_set(self, obj):
+    def get_meilisearch_api_key_set(self, obj) -> bool:
         return bool(obj.meilisearch_api_key)
 
     def validate_model_names(self, value):
@@ -354,13 +354,13 @@ class WorkspaceBriefSerializer(serializers.ModelSerializer):
         )
         read_only_fields = fields
 
-    def get_has_system_prompt(self, obj):
+    def get_has_system_prompt(self, obj) -> bool:
         return bool((obj.system_prompt or '').strip())
 
-    def get_embed_greeting(self, obj):
+    def get_embed_greeting(self, obj) -> str:
         return obj.embed_greeting.strip() if isinstance(obj.embed_greeting, str) else ''
 
-    def get_embed_faq_questions(self, obj):
+    def get_embed_faq_questions(self, obj) -> list[str]:
         return normalize_faq_questions(obj.embed_faq_questions)
 
 

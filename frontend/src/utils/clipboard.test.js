@@ -62,4 +62,15 @@ describe('clipboard utilities', () => {
     expect(await safeCopyToClipboard('nope', 'Copy failed:')).toBe(false);
     expect(errorSpy).toHaveBeenCalledWith('Copy failed:', expect.any(Error));
   });
+
+  it('safeCopyToClipboard delegates to execCommand fallback when clipboard API is absent', async () => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: undefined,
+    });
+    document.execCommand = vi.fn().mockReturnValue(true);
+
+    expect(await safeCopyToClipboard('fallback')).toBe(true);
+    expect(document.execCommand).toHaveBeenCalledWith('copy');
+  });
 });

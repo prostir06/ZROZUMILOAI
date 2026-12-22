@@ -1,24 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api/client';
 import { useNotifications } from '../context/NotificationContext';
+import { formatBytes } from '../utils/format';
 import {
   isModelInstalled,
   REQUIRED_CHAT_MODEL,
   REQUIRED_RAG_MODEL,
   shouldShowRequiredModels,
 } from '../utils/models.js';
-
-function formatBytes(bytes) {
-  if (!bytes) return '—';
-  const units = ['B', 'KB', 'MB', 'GB'];
-  let i = 0;
-  let size = bytes;
-  while (size >= 1024 && i < units.length - 1) {
-    size /= 1024;
-    i += 1;
-  }
-  return `${size.toFixed(1)} ${units[i]}`;
-}
 
 function ModelsPage() {
   const { confirm } = useNotifications();

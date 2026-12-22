@@ -29,14 +29,14 @@ class UserSerializer(serializers.ModelSerializer):
         )
         read_only_fields = fields
 
-    def get_api_key_prefix(self, obj):
+    def get_api_key_prefix(self, obj) -> str | None:
         from .models import ApiKey
         try:
             return f'{obj.api_key.key_prefix}...'
         except ApiKey.DoesNotExist:
             return None
 
-    def get_is_curator(self, obj):
+    def get_is_curator(self, obj) -> bool:
         if hasattr(obj, 'is_curator_annotated'):
             return bool(obj.is_curator_annotated)
         return obj.curated_workspaces.exists()
