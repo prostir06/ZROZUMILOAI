@@ -205,7 +205,7 @@ class RunChatTests(TestCase):
         body = b''.join(response.streaming_content).decode('utf-8')
         self.assertTrue(body.startswith('data: '))
         payload = json.loads(body.removeprefix('data: ').strip())
-        self.assertEqual(payload['error'], 'missing config')
+        self.assertEqual(payload['error'], 'Помилка звернення до LLM-сервісу')
 
     @patch('llm.chat.release_ollama_slot')
     @patch('llm.chat.acquire_ollama_slot', return_value='token-1')
@@ -281,7 +281,7 @@ class RunChatTests(TestCase):
         )
 
         self.assertEqual(response.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
-        self.assertIn('connection refused', response.data['error'])
+        self.assertEqual(response.data['error'], 'Помилка звернення до LLM-сервісу')
 
     @patch('llm.chat.resolve_provider')
     @patch('llm.chat.prepare_chat_messages')
@@ -339,7 +339,8 @@ class RunChatTests(TestCase):
         )
 
         body = b''.join(response.streaming_content).decode('utf-8')
-        self.assertIn('stream fail', body)
+        payload = json.loads(body.removeprefix('data: ').strip())
+        self.assertEqual(payload['error'], 'Помилка звернення до LLM-сервісу')
 
     @patch('llm.chat.release_ollama_slot')
     @patch('llm.chat.acquire_ollama_slot', return_value='token-stream-err')
@@ -364,7 +365,8 @@ class RunChatTests(TestCase):
         )
 
         body = b''.join(response.streaming_content).decode('utf-8')
-        self.assertIn('stream init fail', body)
+        payload = json.loads(body.removeprefix('data: ').strip())
+        self.assertEqual(payload['error'], 'Помилка звернення до LLM-сервісу')
         mock_release.assert_called_once_with('token-stream-err')
 
     @override_settings(RAG_MIN_SCORE=0.5)

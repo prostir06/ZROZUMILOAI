@@ -99,7 +99,7 @@ class TelegramBotAPITests(APITestCase):
         res = self.client.post(f'/api/telegram-bots/{bot.id}/verify/')
         self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
         bot.refresh_from_db()
-        self.assertEqual(bot.last_error, 'unexpected error')
+        self.assertEqual(bot.last_error, 'Помилка мережі Telegram')
 
     @patch('workspaces.telegram.client.TelegramClient.get_me', return_value={'ok': True, 'result': None})
     def test_verify_token_handles_malformed_result(self, _mock_get_me):

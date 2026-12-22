@@ -35,7 +35,7 @@ class TelegramBotViewSet(viewsets.ModelViewSet):
             res = TelegramClient().get_me(token)
         except Exception as exc:
             logger.warning('Unexpected error verifying bot %s: %s', bot.id, exc, exc_info=True)
-            res = {'ok': False, 'description': str(exc) or 'Помилка мережі Telegram'}
+            res = {'ok': False, 'description': 'Помилка мережі Telegram'}
 
         if isinstance(res, dict) and res.get('ok') and isinstance(res.get('result'), dict):
             bot.bot_username = res['result'].get('username') or ''

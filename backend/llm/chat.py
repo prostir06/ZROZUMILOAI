@@ -52,8 +52,16 @@ def _ollama_busy_response():
 
 
 def _provider_error_response(exc, *, stream=False):
-    """Уніфікована відповідь API при помилці LLM-провайдера."""
-    message = str(exc)
+    """Уніфікована відповідь API при помилці LLM-провайдера (без витоку деталей винятку)."""
+    if (
+        isinstance(exc, AdmissionUnavailable)
+        or exc == 'Сервіс тимчасово недоступний через збій черги запитів.'
+    ):
+        message = 'Сервіс тимчасово недоступний через збій черги запитів.'
+    elif isinstance(exc, LLMProviderError) and 'Ollama недоступний' in str(exc):
+        message = 'Ollama недоступний'
+    else:
+        message = 'Помилка звернення до LLM-сервісу'
     if stream:
         payload = json.dumps({'error': message})
         return f'data: {payload}\n\n'

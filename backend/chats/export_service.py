@@ -2,6 +2,7 @@
 import csv
 import json
 import logging
+import re
 
 from django.http import StreamingHttpResponse
 from django.utils import timezone
@@ -170,23 +171,37 @@ def _iter_json_array(rows, transform=None):
     yield ']'
 
 
+_EXPORT_FORMAT_WHITELIST = {
+    'csv': 'csv',
+    'json': 'json',
+    'jsonl': 'jsonl',
+    'alpaca': 'alpaca',
+    'json_alpaca': 'alpaca',
+    'json-alpaca': 'alpaca',
+}
+
+
 def build_export_response(rows, export_format, timestamp=None):
     """
     Побудувати StreamingHttpResponse з файлом експорту без накопичення в RAM.
 
     :raises ValueError: якщо формат не підтримується або помилка серіалізації
     """
-    export_format = (export_format or 'json').lower()
-    timestamp = timestamp or timezone.now().strftime('%Y%m%d_%H%M%S')
-    filename = build_export_filename(export_format, timestamp)
+    normalized_format = _EXPORT_FORMAT_WHITELIST.get(
+        str(export_format or 'json').strip().lower(),
+        'json',
+    )
+    raw_ts = timestamp or timezone.now().strftime('%Y%m%d_%H%M%S')
+    safe_ts = re.sub(r'[^0-9A-Za-z_-]', '', str(raw_ts)) or 'export'
+    filename = build_export_filename(normalized_format, safe_ts)
 
-    if export_format == 'csv':
+    if normalized_format == 'csv':
         stream = _iter_csv(rows)
         content_type = 'text/csv; charset=utf-8'
-    elif export_format == 'jsonl':
+    elif normalized_format == 'jsonl':
         stream = _iter_jsonl(rows)
         content_type = 'application/x-ndjson; charset=utf-8'
-    elif export_format in ('alpaca', 'json_alpaca', 'json-alpaca'):
+    elif normalized_format == 'alpaca':
         stream = _iter_json_array(
             rows,
             transform=lambda row: {
@@ -202,4 +217,5 @@ def build_export_response(rows, export_format, timestamp=None):
 
     response = StreamingHttpResponse(stream, content_type=content_type)
     response['Content-Disposition'] = f'attachment; filename="{filename}"'
+    response['X-Content-Type-Options'] = 'nosniff'
     return response

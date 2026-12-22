@@ -3,6 +3,7 @@ import io
 import json
 import logging
 import os
+import re
 import shutil
 import tarfile
 from datetime import datetime
@@ -14,17 +15,28 @@ from django.conf import settings
 logger = logging.getLogger(__name__)
 
 ALLOWED_EXTENSIONS = {'.sql', '.sqlite3', '.db', '.tar.gz'}
+_SAFE_BACKUP_FILENAME_RE = re.compile(r'^[A-Za-z0-9._-]+$')
 
 
 def resolve_safe_path(backup_dir: Union[Path, str], filename: str) -> Path:
     """Перевірити безпечність шляху до backup-файлу та його розширення."""
-    base = Path(backup_dir).resolve()
-    path = (base / filename).resolve()
-    if not (path == base or base in path.parents):
+    if (
+        not isinstance(filename, str)
+        or not filename
+        or os.path.basename(filename) != filename
+        or filename in ('.', '..')
+        or '..' in filename
+        or not _SAFE_BACKUP_FILENAME_RE.fullmatch(filename)
+    ):
         raise ValueError("Недопустиме ім'я файлу")
-    if not any(path.name.endswith(ext) for ext in ALLOWED_EXTENSIONS):
+    if not any(filename.endswith(ext) for ext in ALLOWED_EXTENSIONS):
         raise ValueError('Недопустимий тип файлу')
-    return path
+
+    base_str = os.path.realpath(str(backup_dir))
+    full_str = os.path.normpath(os.path.join(base_str, filename))
+    if not full_str.startswith(base_str + os.sep):
+        raise ValueError("Недопустиме ім'я файлу")
+    return Path(full_str)
 
 
 def read_manifest(filepath: Union[Path, str]) -> Optional[Dict[str, Any]]:

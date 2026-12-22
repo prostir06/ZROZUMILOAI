@@ -61,7 +61,7 @@ class BackupDownloadView(APIView):
             return FileResponse(
                 path.open('rb'),
                 as_attachment=True,
-                filename=filename,
+                filename=path.name,
             )
         except ValueError as exc:
             logger.warning(

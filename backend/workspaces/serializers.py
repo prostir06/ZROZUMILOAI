@@ -237,7 +237,9 @@ class WorkspaceSerializer(
         try:
             return validate_meilisearch_url(cleaned)
         except ValueError as exc:
-            raise serializers.ValidationError(str(exc)) from exc
+            raise serializers.ValidationError(
+                'Некоректний або заборонений URL Meilisearch',
+            ) from exc
 
     def _apply_api_key(self, instance, api_key):
         """Зберегти Meilisearch key у зашифрованому вигляді (або очистити)."""

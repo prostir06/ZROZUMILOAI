@@ -320,8 +320,9 @@ class WorkspaceChatLogExportView(APIView):
             rows = iter_serialized_logs(logs)
             return build_export_response(rows, export_format, timestamp=timestamp)
         except ValueError as exc:
+            logger.warning('Некоректні параметри експорту chat logs: %s', exc)
             return Response(
-                {'error': str(exc)},
+                {'error': 'Некоректні параметри експорту'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
         except Exception as exc:
