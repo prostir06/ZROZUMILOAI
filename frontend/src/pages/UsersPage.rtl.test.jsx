@@ -1,12 +1,55 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../api/client';
 import * as AuthContextModule from '../context/AuthContext';
+import { NotificationProvider } from '../context/NotificationContext';
+import * as clipboardModule from '../utils/clipboard';
 import UsersPage from './UsersPage';
 
-describe('UsersPage role badges', () => {
+const initialUsers = [
+  {
+    id: 1,
+    username: 'admin',
+    email: 'admin@example.com',
+    first_name: 'Адмін',
+    last_name: '',
+    is_staff: true,
+    is_curator: false,
+    api_key_prefix: 'ak_adm',
+  },
+  {
+    id: 2,
+    username: 'curator',
+    email: 'curator@example.com',
+    first_name: 'Куратор',
+    last_name: '',
+    is_staff: false,
+    is_curator: true,
+    api_key_prefix: 'ak_cur',
+  },
+  {
+    id: 3,
+    username: 'student',
+    email: 'student@example.com',
+    first_name: 'Студент',
+    last_name: '',
+    is_staff: false,
+    is_curator: false,
+    api_key_prefix: 'ak_stu',
+  },
+];
+
+function renderUsersPage() {
+  return render(
+    <NotificationProvider>
+      <UsersPage />
+    </NotificationProvider>,
+  );
+}
+
+describe('UsersPage', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
@@ -20,40 +63,9 @@ describe('UsersPage role badges', () => {
   });
 
   it('renders Адмін, Куратор, and Користувач role badges accurately', async () => {
-    vi.spyOn(api, 'getUsers').mockResolvedValue([
-      {
-        id: 1,
-        username: 'admin',
-        email: 'admin@example.com',
-        first_name: 'Адмін',
-        last_name: '',
-        is_staff: true,
-        is_curator: false,
-        api_key_prefix: 'ak_adm',
-      },
-      {
-        id: 2,
-        username: 'curator',
-        email: 'curator@example.com',
-        first_name: 'Куратор',
-        last_name: '',
-        is_staff: false,
-        is_curator: true,
-        api_key_prefix: 'ak_cur',
-      },
-      {
-        id: 3,
-        username: 'student',
-        email: 'student@example.com',
-        first_name: 'Студент',
-        last_name: '',
-        is_staff: false,
-        is_curator: false,
-        api_key_prefix: 'ak_stu',
-      },
-    ]);
+    vi.spyOn(api, 'getUsers').mockResolvedValue(initialUsers);
 
-    render(<UsersPage />);
+    renderUsersPage();
 
     await waitFor(() => {
       expect(screen.getByText('admin')).toBeInTheDocument();
@@ -69,5 +81,100 @@ describe('UsersPage role badges', () => {
     expect(userBadge).toHaveClass('badge');
     expect(userBadge).not.toHaveClass('badge--admin');
     expect(userBadge).not.toHaveClass('badge--curator');
+  });
+
+  it('creates a new user, displays one-time API key, and copies it to clipboard', async () => {
+    const getUsersSpy = vi.spyOn(api, 'getUsers').mockResolvedValue(initialUsers);
+    const createUserSpy = vi.spyOn(api, 'createUser').mockResolvedValue({
+      id: 4,
+      username: 'newuser',
+      email: 'newuser@example.com',
+      api_key: 'zai_secret_one_time_key',
+    });
+    const copySpy = vi.spyOn(clipboardModule, 'copyTextToClipboard').mockResolvedValue(undefined);
+
+    renderUsersPage();
+
+    await waitFor(() => {
+      expect(screen.getByText('admin')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Додати користувача' }));
+
+    fireEvent.change(screen.getByLabelText("Ім'я користувача"), { target: { value: 'newuser' } });
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'newuser@example.com' } });
+    fireEvent.change(screen.getByLabelText('Пароль'), { target: { value: 'StrongPass123!' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Створити' }));
+
+    await waitFor(() => {
+      expect(createUserSpy).toHaveBeenCalledWith({
+        username: 'newuser',
+        email: 'newuser@example.com',
+        password: 'StrongPass123!',
+        first_name: '',
+        last_name: '',
+        is_staff: false,
+      });
+    });
+
+    expect(screen.getByText('zai_secret_one_time_key')).toBeInTheDocument();
+    expect(getUsersSpy).toHaveBeenCalledTimes(2);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Копіювати' }));
+    await waitFor(() => {
+      expect(copySpy).toHaveBeenCalledWith(
+        'zai_secret_one_time_key',
+        'Буфер обміну не підтримується браузером',
+      );
+    });
+  });
+
+  it('prevents self-demotion and self-deletion while allowing editing and deleting other users', async () => {
+    vi.spyOn(api, 'getUsers').mockResolvedValue(initialUsers);
+    const updateUserSpy = vi.spyOn(api, 'updateUser').mockResolvedValue({});
+    const deleteUserSpy = vi.spyOn(api, 'deleteUser').mockResolvedValue({});
+
+    renderUsersPage();
+
+    await waitFor(() => {
+      expect(screen.getByText('admin')).toBeInTheDocument();
+    });
+
+    const adminRow = screen.getByText('admin').closest('tr');
+    expect(within(adminRow).getByRole('button', { name: 'Видалити' })).toBeDisabled();
+
+    fireEvent.click(within(adminRow).getByRole('button', { name: 'Редагувати' }));
+    expect(screen.getByRole('checkbox', { name: 'Адміністратор' })).toBeDisabled();
+
+    const studentRow = screen.getByText('student').closest('tr');
+    fireEvent.click(within(studentRow).getByRole('button', { name: 'Редагувати' }));
+    const staffCheckbox = screen.getByRole('checkbox', { name: 'Адміністратор' });
+    expect(staffCheckbox).toBeEnabled();
+
+    fireEvent.change(screen.getByLabelText("Ім'я"), { target: { value: 'Оновлений' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Зберегти' }));
+
+    await waitFor(() => {
+      expect(updateUserSpy).toHaveBeenCalledWith(3, {
+        username: 'student',
+        email: 'student@example.com',
+        first_name: 'Оновлений',
+        last_name: '',
+        is_staff: false,
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText('student')).toBeInTheDocument();
+    });
+    const refreshedStudentRow = screen.getByText('student').closest('tr');
+    fireEvent.click(within(refreshedStudentRow).getByRole('button', { name: 'Видалити' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(within(dialog).getByText('Видалити користувача "student"?')).toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Видалити' }));
+    await waitFor(() => {
+      expect(deleteUserSpy).toHaveBeenCalledWith(3);
+    });
   });
 });

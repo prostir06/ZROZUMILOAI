@@ -197,17 +197,24 @@ jobs:
           docker compose up -d --wait db redis
           docker compose up -d --no-deps --wait backend
           docker compose up -d --no-deps --wait worker
+          docker compose up -d --no-deps --wait telegram_poller
           docker compose up -d --no-deps --wait frontend
       - name: Verify core services status
         run: |
           docker compose ps
-          for svc in backend worker frontend; do
+          for svc in backend worker telegram_poller frontend; do
             docker compose ps --status running --services | grep -qx "$svc"
           done
       - name: Smoke-probe HTTP endpoints
         run: |
           curl -fsS http://127.0.0.1/api/health/ | python3 -c "import json,sys; d=json.load(sys.stdin); assert d['database']=='ok' and d['cache']=='ok', d"
           curl -fsS http://127.0.0.1/ >/dev/null
+          embed_headers=$(curl -fsSD - http://127.0.0.1/embed.html -o /dev/null)
+          echo "$embed_headers" | grep -qi "^content-security-policy:.*form-action 'self'"
+          if echo "$embed_headers" | grep -qi "fonts\.googleapis\.com"; then
+            echo "Unexpected external Google Fonts directive in /embed.html CSP"
+            exit 1
+          fi
       - name: Dump compose logs on failure
         if: failure()
         run: docker compose logs --tail=50

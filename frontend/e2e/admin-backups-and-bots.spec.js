@@ -29,7 +29,7 @@ async function setupAdminRoutes(page) {
     body: JSON.stringify(adminUser),
   }));
 
-  await page.route('**/api/chats/handoff-count/', (route) => route.fulfill({
+  await page.route('**/api/chats/logs/handoff-count/', (route) => route.fulfill({
     status: 200,
     contentType: 'application/json',
     body: JSON.stringify({ count: 0 }),
