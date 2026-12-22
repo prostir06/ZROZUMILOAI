@@ -220,6 +220,7 @@ def collect_system_health_details(
 
     is_degraded = (
         database != 'ok'
+        or cache_state != 'ok'
         or ollama != 'ok'
         or celery_info['status'] == 'error'
         or (poller_info['active_bots'] > 0 and poller_info['status'] != 'ok')

@@ -81,6 +81,8 @@ class OllamaService:
             json={'name': name},
         )
         raise_for_ollama_status(response)
+        if not (response.content or b'').strip():
+            return {'status': 'deleted', 'name': name}
         return self.parse_json(response)
 
     def chat(self, model, messages, stream=False, options=None):

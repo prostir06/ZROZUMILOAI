@@ -110,6 +110,25 @@ class HealthEndpointTests(TestCase):
         self.assertEqual(res2.json()['ollama'], 'ok')
         self.assertEqual(mock_ollama_cls.return_value.health.call_count, 1)
 
+    @patch('config.health.check_cache_status', return_value='error')
+    @patch('config.health.OllamaService')
+    def test_health_degraded_200_by_default_and_503_with_strict_when_cache_down(
+        self,
+        mock_ollama_cls,
+        _mock_cache_status,
+    ):
+        mock_ollama_cls.return_value.health.return_value = True
+
+        res_default = self.client.get(reverse('api_health'))
+        self.assertEqual(res_default.status_code, 200)
+        self.assertEqual(res_default.json()['status'], 'degraded')
+        self.assertEqual(res_default.json()['cache'], 'error')
+
+        res_strict = self.client.get(f"{reverse('api_health')}?strict=1")
+        self.assertEqual(res_strict.status_code, 503)
+        self.assertEqual(res_strict.json()['status'], 'degraded')
+        self.assertEqual(res_strict.json()['cache'], 'error')
+
 
 class HealthDetailsAndMetricsTests(TestCase):
     """Тести адмін-ендпоінтів /api/health/details/ та /api/health/metrics/."""
@@ -239,4 +258,21 @@ class HealthDetailsAndMetricsTests(TestCase):
         self.assertIn('zrozumiloai_rag_documents_total{status="failed"} 0', text)
         self.assertIn('zrozumiloai_chat_logs_total{channel="telegram"} 1', text)
         self.assertIn('zrozumiloai_chat_logs_handoff_total 1', text)
+
+    @override_settings(CELERY_TASK_ALWAYS_EAGER=True)
+    @patch('config.observability.check_cache_status', return_value='error')
+    @patch('config.health.OllamaService')
+    def test_health_details_degraded_when_cache_down(
+        self,
+        mock_ollama_cls,
+        _mock_cache_status,
+    ):
+        mock_ollama_cls.return_value.health.return_value = True
+        self.api_client.force_authenticate(user=self.admin)
+
+        response = self.api_client.get(f"{reverse('api_health_details')}?strict=1")
+        self.assertEqual(response.status_code, 503)
+        payload = response.json()
+        self.assertEqual(payload['status'], 'degraded')
+        self.assertEqual(payload['cache'], 'error')
 

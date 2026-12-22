@@ -89,3 +89,30 @@ class OllamaServiceTests(SimpleTestCase):
         self.assertEqual(vectors, [[0.5, 0.6]])
         self.assertEqual(mock_request.call_count, 2)
 
+    @patch.object(requests.Session, 'request')
+    def test_delete_model_handles_empty_200_body(self, mock_request):
+        """delete_model повертає статус deleted для порожнього тіла 200 OK від Ollama."""
+        mock_response = MagicMock()
+        mock_response.status_code = 200
+        mock_response.content = b''
+        mock_request.return_value = mock_response
+
+        service = OllamaService()
+        result = service.delete_model('gemma3')
+
+        self.assertEqual(result, {'status': 'deleted', 'name': 'gemma3'})
+
+    @patch.object(requests.Session, 'request')
+    def test_delete_model_parses_json_when_body_present(self, mock_request):
+        """delete_model парсить JSON, якщо Ollama повернув непустий payload."""
+        mock_response = MagicMock()
+        mock_response.status_code = 200
+        mock_response.content = b'{"status":"ok"}'
+        mock_response.json.return_value = {'status': 'ok'}
+        mock_request.return_value = mock_response
+
+        service = OllamaService()
+        result = service.delete_model('gemma3')
+
+        self.assertEqual(result, {'status': 'ok'})
+

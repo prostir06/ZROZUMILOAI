@@ -77,6 +77,11 @@ class HealthView(View):
             payload['status'] = 'degraded'
             http_status = 503
 
+        if cache_status != 'ok':
+            payload['status'] = 'degraded'
+            if strict:
+                http_status = 503
+
         if ollama_status != 'ok':
             payload['status'] = 'degraded'
             if strict:

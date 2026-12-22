@@ -1,4 +1,6 @@
 """Unit-тести ClientIPScopedRateThrottle."""
+from unittest.mock import patch
+
 from django.contrib.auth import get_user_model
 from django.test import RequestFactory, SimpleTestCase, override_settings
 from rest_framework.views import APIView
@@ -56,3 +58,17 @@ class ClientIPScopedRateThrottleTests(SimpleTestCase):
         )
         request.user = type('Anon', (), {'is_authenticated': False})()
         self.assertEqual(self.throttle.get_ident(request), '198.51.100.7')
+
+    @override_settings(
+        REST_FRAMEWORK={
+            'DEFAULT_THROTTLE_RATES': {'user_chat': '60/min'},
+        },
+    )
+    def test_allow_request_fails_open_when_cache_raises(self):
+        request = self.factory.post('/api/ollama/chat/')
+        request.user = User(pk=42, username='throttle_user')
+        throttle = ClientIPScopedRateThrottle()
+        with patch.object(throttle.cache, 'get', side_effect=ConnectionError('redis down')):
+            with self.assertLogs('accounts.throttling', level='WARNING') as captured:
+                self.assertTrue(throttle.allow_request(request, self.view))
+        self.assertTrue(any('Throttle cache unavailable' in msg for msg in captured.output))

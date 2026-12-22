@@ -1,6 +1,10 @@
 """Rate limiting for auth and chat endpoints."""
+import logging
+
 from django.conf import settings
 from rest_framework.throttling import ScopedRateThrottle
+
+logger = logging.getLogger(__name__)
 
 
 class ClientIPScopedRateThrottle(ScopedRateThrottle):
@@ -10,6 +14,17 @@ class ClientIPScopedRateThrottle(ScopedRateThrottle):
     X-Forwarded-For / X-Real-IP враховуються лише коли TRUST_X_FORWARDED_FOR=True
     (типово за reverse-proxy у продакшені).
     """
+
+    def allow_request(self, request, view):
+        try:
+            return super().allow_request(request, view)
+        except Exception as exc:
+            logger.warning(
+                'Throttle cache unavailable for scope=%s: %s',
+                getattr(self, 'scope', None),
+                exc,
+            )
+            return True
 
     def get_ident(self, request):
         if request.user and request.user.is_authenticated:

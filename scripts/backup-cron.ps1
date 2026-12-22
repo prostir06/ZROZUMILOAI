@@ -5,12 +5,14 @@ $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
 Set-Location $Root
 
-$compose = @("docker", "compose", "-f", "docker-compose.yml", "-f", "docker-compose.prod.yml")
+$composeArgs = @("compose", "-f", "docker-compose.yml", "-f", "docker-compose.prod.yml")
 $keepDays = if ($env:BACKUP_KEEP_DAYS) { [int]$env:BACKUP_KEEP_DAYS } else { 14 }
 
 Write-Host "[$(Get-Date -Format o)] backup start"
-$filename = & $compose exec -T backend python manage.py create_backup
+$filename = & docker @composeArgs exec -T -u appuser backend python manage.py create_backup
 Write-Host "[$(Get-Date -Format o)] created: $filename"
+Write-Host "[$(Get-Date -Format o)] flushing expired JWT tokens"
+& docker @composeArgs exec -T -u appuser backend python manage.py flushexpiredtokens
 
 # Prune local files older than KEEP_DAYS (off-box copies are the source of truth).
 $backupDir = Join-Path $Root "backup"

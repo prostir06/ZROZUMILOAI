@@ -18,6 +18,8 @@ echo "[$(date -Iseconds)] backup start"
 # create_backup outputs a complete .tar.gz archive containing database dump, media/, and manifest.json
 FILENAME="$("${COMPOSE[@]}" exec -T -u appuser backend python manage.py create_backup)"
 echo "[$(date -Iseconds)] created: ${FILENAME}"
+echo "[$(date -Iseconds)] flushing expired JWT tokens"
+"${COMPOSE[@]}" exec -T -u appuser backend python manage.py flushexpiredtokens || true
 
 if [ -n "${BACKUP_OFFBOX_CMD:-}" ]; then
   echo "[backup-cron] $(date -Iseconds) Running BACKUP_OFFBOX_CMD..."
