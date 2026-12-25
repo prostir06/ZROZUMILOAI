@@ -1,5 +1,5 @@
 # Build stage
-FROM node:20.19.0-alpine AS build
+FROM node:24.15.0-alpine AS build
 
 WORKDIR /app
 
@@ -10,7 +10,7 @@ COPY . .
 RUN npm run build
 
 # Production stage
-FROM caddy:2.9.1-alpine
+FROM caddy:2.11.9-alpine
 
 COPY Caddyfile /etc/caddy/Caddyfile
 COPY --from=build /app/dist /srv
