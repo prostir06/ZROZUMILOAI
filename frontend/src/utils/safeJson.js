@@ -7,7 +7,8 @@
 export async function safeJson(response, fallback = null) {
   try {
     return await response.json();
-  } catch {
+  } catch (err) {
+    console.warn('Failed to parse JSON response:', err);
     return fallback;
   }
 }

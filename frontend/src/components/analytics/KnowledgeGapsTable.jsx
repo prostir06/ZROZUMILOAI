@@ -12,7 +12,8 @@ function formatDate(dateStr) {
       hour: '2-digit',
       minute: '2-digit',
     });
-  } catch {
+  } catch (err) {
+    console.warn('Failed to format date:', err);
     return dateStr;
   }
 }

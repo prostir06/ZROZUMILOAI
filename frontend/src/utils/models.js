@@ -1,6 +1,10 @@
-/** Моделі Ollama, обовʼязкові для роботи платформи. */
-export const REQUIRED_CHAT_MODEL = 'gemma3';
-export const REQUIRED_RAG_MODEL = 'nomic-embed-text';
+/** Моделі Ollama, обовʼязкові для роботи платформи (можна перевизначити через VITE_REQUIRED_*). */
+export const REQUIRED_CHAT_MODEL = (
+  import.meta.env?.VITE_REQUIRED_CHAT_MODEL || 'gemma3'
+).trim() || 'gemma3';
+export const REQUIRED_RAG_MODEL = (
+  import.meta.env?.VITE_REQUIRED_RAG_MODEL || 'nomic-embed-text'
+).trim() || 'nomic-embed-text';
 
 /**
  * Чи встановлена модель у Ollama (порівняння без тегу :latest).

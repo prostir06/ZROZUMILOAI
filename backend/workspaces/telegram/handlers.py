@@ -6,7 +6,7 @@ from typing import Any
 
 from django.conf import settings
 from django.core.cache import cache
-from django.db import DatabaseError
+from django.db import DatabaseError, transaction
 
 from chats.feedback import apply_feedback_fields, save_log_feedback
 from chats.models import WorkspaceChatLog
@@ -126,15 +126,15 @@ def handle_telegram_update(
 
     if callback_query:
         cq_id = callback_query.get("id", "")
-        from_user = callback_query.get("from", {})
+        from_user = callback_query.get("from") or {}
         raw_tg_username = (from_user.get("username") or "").strip()
         raw_first_name = (from_user.get("first_name") or "").strip()
         username = from_user.get("username") or from_user.get("first_name") or ""
         tg_user_label = f"@{raw_tg_username}" if raw_tg_username else raw_first_name
         msg = callback_query.get("message") or {}
-        chat_id = msg.get("chat", {}).get("id")
+        chat_id = (msg.get("chat") or {}).get("id")
         message_id = msg.get("message_id")
-        data = callback_query.get("data", "")
+        data = callback_query.get("data") or ""
 
         if not chat_id:
             return
@@ -220,12 +220,12 @@ def handle_telegram_update(
             return
 
     elif message:
-        from_user = message.get("from", {})
+        from_user = message.get("from") or {}
         raw_tg_username = (from_user.get("username") or "").strip()
         raw_first_name = (from_user.get("first_name") or "").strip()
         username = from_user.get("username") or from_user.get("first_name") or ""
         tg_user_label = f"@{raw_tg_username}" if raw_tg_username else raw_first_name
-        chat_id = message.get("chat", {}).get("id")
+        chat_id = (message.get("chat") or {}).get("id")
         text = (message.get("text") or "").strip()
 
         if not chat_id or not text:
@@ -296,6 +296,7 @@ def handle_telegram_update(
     client.send_chat_action(token, chat_id, action="typing")
 
     # Sliding context window: 12 messages preserve multi-turn context within Ollama RAM limits
+    pre_chat_updated_at = session.updated_at
     history = session.messages[-12:] if session.messages else []
     messages = [*history, {"role": "user", "content": prompt}]
 
@@ -329,20 +330,35 @@ def handle_telegram_update(
         if not answer and isinstance(resp_data, dict):
             answer = (
                 resp_data.get("response")
-                or resp_data.get("message", {}).get("content", "")
+                or (resp_data.get("message") or {}).get("content", "")
                 or ""
             )
+        if not (answer or "").strip():
+            answer = "Вибачте, не вдалося сформувати відповідь. Спробуйте переформулювати запитання."
 
         log_id = resp_data.get("log_id") if isinstance(resp_data, dict) else None
 
-        new_messages = [
-            *history,
-            {"role": "user", "content": prompt},
-            {"role": "assistant", "content": answer},
-        ]
-        session.messages = new_messages[-12:]
         try:
-            session.save(update_fields=["messages", "updated_at"])
+            with transaction.atomic():
+                locked_session = (
+                    TelegramChatSession.objects.select_for_update()
+                    .filter(pk=session.pk)
+                    .first()
+                )
+                if locked_session is not None:
+                    was_reset = (
+                        pre_chat_updated_at is not None
+                        and locked_session.updated_at > pre_chat_updated_at
+                        and locked_session.messages == []
+                    )
+                    base_history = [] if was_reset else history
+                    new_messages = [
+                        *base_history,
+                        {"role": "user", "content": prompt},
+                        {"role": "assistant", "content": answer},
+                    ]
+                    locked_session.messages = new_messages[-12:]
+                    locked_session.save(update_fields=["messages", "updated_at"])
         except Exception as exc:
             logger.warning("Failed to save session messages for chat %s: %s", chat_id, exc)
 

@@ -74,13 +74,33 @@ export function ChatProvider({ children }) {
     return true;
   }, []);
 
+  const upsertChat = useCallback((chatItem) => {
+    if (!chatItem?.id) return;
+    setChats((prev) => {
+      const exists = prev.some((c) => String(c.id) === String(chatItem.id));
+      const next = exists
+        ? prev.map((c) => (String(c.id) === String(chatItem.id) ? { ...c, ...chatItem } : c))
+        : [chatItem, ...prev];
+      return sortSidebarChats(next);
+    });
+  }, []);
+
   useEffect(() => {
     refreshChats();
   }, [refreshChats]);
 
   const value = useMemo(
-    () => ({ chats, loading, error, refreshChats, renameChat, togglePinChat, deleteChat }),
-    [chats, loading, error, refreshChats, renameChat, togglePinChat, deleteChat],
+    () => ({
+      chats,
+      loading,
+      error,
+      refreshChats,
+      upsertChat,
+      renameChat,
+      togglePinChat,
+      deleteChat,
+    }),
+    [chats, loading, error, refreshChats, upsertChat, renameChat, togglePinChat, deleteChat],
   );
 
   return (

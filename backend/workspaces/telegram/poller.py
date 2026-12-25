@@ -10,13 +10,17 @@ from typing import Any
 
 from django.conf import settings
 from django.core.cache import cache
+from django.db import DatabaseError
+from django.db.models.functions import Greatest
 from django.utils import timezone
 
+from config.middleware import set_request_id
 from workspaces.models import TelegramBot
 from workspaces.telegram.client import TelegramClient
 from workspaces.telegram.handlers import handle_telegram_update
 
 logger = logging.getLogger(__name__)
+IDLE_POLL_DB_SYNC_SECONDS = 120.0
 
 HEARTBEAT_PATH = Path(
     os.getenv(
@@ -168,24 +172,50 @@ class TelegramBotWorker(threading.Thread):
                         self.bot_id,
                     )
                     break
-                try:
-                    handle_telegram_update(bot, update, client=self.client)
-                except Exception as exc:
-                    logger.exception("Error handling update in bot %s: %s", self.bot_id, exc)
                 uid = update.get("update_id")
+                dedup_acquired = True
+                if uid is not None:
+                    try:
+                        dedup_acquired = bool(cache.add(f"tg:upd:{self.bot_id}:{uid}", 1, timeout=300))
+                    except Exception as cache_exc:
+                        logger.debug("Telegram update dedup cache unavailable: %s", cache_exc)
+                if not dedup_acquired:
+                    logger.info("Skipping duplicate Telegram update_id=%s for bot %s", uid, self.bot_id)
+                else:
+                    set_request_id(f"tg-{self.bot_id}-{uid if uid is not None else 'evt'}")
+                    try:
+                        handle_telegram_update(bot, update, client=self.client)
+                    except DatabaseError as db_exc:
+                        logger.exception("Transient DB error handling update in bot %s: %s", self.bot_id, db_exc)
+                        break
+                    except Exception as exc:
+                        logger.exception("Error handling update in bot %s: %s", self.bot_id, exc)
+                    finally:
+                        set_request_id("-")
                 if uid is not None and uid > highest_id:
                     highest_id = uid
-                    bot.last_update_id = highest_id
-                    bot.last_poll_at = timezone.now()
-                    bot.last_error = ""
-                    bot.save(
-                        update_fields=["last_update_id", "last_poll_at", "last_error", "updated_at"],
+                    now = timezone.now()
+                    TelegramBot.objects.filter(pk=bot.id).update(
+                        last_update_id=Greatest("last_update_id", highest_id),
+                        last_poll_at=now,
+                        last_error="",
+                        updated_at=now,
                     )
+                    bot.last_update_id = max(bot.last_update_id, highest_id)
+                    bot.last_poll_at = now
+                    bot.last_error = ""
 
             if not updates:
-                bot.last_poll_at = timezone.now()
-                bot.last_error = ""
-                bot.save(update_fields=["last_poll_at", "last_error", "updated_at"])
+                now = timezone.now()
+                should_persist_idle = (
+                    bool(bot.last_error)
+                    or bot.last_poll_at is None
+                    or (now - bot.last_poll_at).total_seconds() >= IDLE_POLL_DB_SYNC_SECONDS
+                )
+                if should_persist_idle:
+                    bot.last_poll_at = now
+                    bot.last_error = ""
+                    bot.save(update_fields=["last_poll_at", "last_error", "updated_at"])
         else:
             err = res.get("description", "Помилка запиту до Telegram API")
             bot.last_error = err
@@ -208,21 +238,26 @@ class TelegramBotWorker(threading.Thread):
     def run(self) -> None:
         """Worker main loop."""
         logger.info("Starting worker loop for bot %s", self.bot_id)
-        while not self.stop_event.is_set():
-            try:
-                should_continue = self.step()
-                if not should_continue:
-                    break
-            except Exception as exc:
-                logger.exception("Unexpected error in worker loop for bot %s: %s", self.bot_id, exc)
-                self.stop_event.wait(5)
-            finally:
-                from django.db import connection
+        try:
+            while not self.stop_event.is_set():
+                try:
+                    should_continue = self.step()
+                    if not should_continue:
+                        break
+                except Exception as exc:
+                    logger.exception("Unexpected error in worker loop for bot %s: %s", self.bot_id, exc)
+                    self.stop_event.wait(5)
+                finally:
+                    from django.db import connection
 
-                connection.close_if_unusable_or_obsolete()
+                    connection.close_if_unusable_or_obsolete()
+        finally:
+            self._release_lock()
+            self.client.close()
+            from django.db import connections
 
-        self._release_lock()
-        logger.info("Exited worker loop for bot %s", self.bot_id)
+            connections.close_all()
+            logger.info("Exited worker loop for bot %s", self.bot_id)
 
 
 class TelegramBotManager:
@@ -265,7 +300,8 @@ class TelegramBotManager:
                 stop_event.set()
                 if worker.ident is not None:
                     worker.join(timeout=2.0)
-                del self.workers[bot_id]
+                if not worker.is_alive():
+                    del self.workers[bot_id]
 
         # 2. Start workers for newly active bots
         if not self._stopped:

@@ -33,7 +33,18 @@ class TelegramClient:
 
     def __init__(self, base_url: str = "https://api.telegram.org", session: requests.Session | None = None):
         self.base_url = base_url.rstrip("/")
+        self._owns_session = session is None
         self.session = session or requests.Session()
+
+    def close(self) -> None:
+        if self._owns_session and self.session is not None:
+            self.session.close()
+
+    def __enter__(self) -> "TelegramClient":
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb) -> None:
+        self.close()
 
     def _url(self, token: str, method: str) -> str:
         return f"{self.base_url}/bot{token}/{method}"

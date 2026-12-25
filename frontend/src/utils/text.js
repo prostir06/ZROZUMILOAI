@@ -2,8 +2,16 @@
 
 /** Скоротити текст для превʼю в таблиці. */
 export function truncateText(text, maxLength) {
-  if (!text || text.length <= maxLength) {
-    return text || '—';
+  if (text == null || text === '') {
+    return '—';
   }
-  return `${text.slice(0, maxLength)}…`;
+  const str = String(text);
+  const limit = Number(maxLength);
+  if (!Number.isFinite(limit) || limit <= 0) {
+    return '…';
+  }
+  if (str.length <= limit) {
+    return str;
+  }
+  return `${str.slice(0, limit)}…`;
 }

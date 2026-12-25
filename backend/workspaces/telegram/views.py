@@ -9,7 +9,7 @@ from rest_framework.response import Response
 
 from config.pagination import OptionalLimitOffsetPagination
 from workspaces.models import TelegramBot
-from workspaces.telegram.client import TelegramClient
+from workspaces.telegram.client import TelegramClient, redact_telegram_token
 from workspaces.telegram.serializers import TelegramBotSerializer
 
 logger = logging.getLogger(__name__)
@@ -32,9 +32,14 @@ class TelegramBotViewSet(viewsets.ModelViewSet):
             )
 
         try:
-            res = TelegramClient().get_me(token)
+            with TelegramClient() as client:
+                res = client.get_me(token)
         except Exception as exc:
-            logger.warning('Unexpected error verifying bot %s: %s', bot.id, exc, exc_info=True)
+            logger.warning(
+                'Unexpected error verifying bot %s: %s',
+                bot.id,
+                redact_telegram_token(str(exc), token),
+            )
             res = {'ok': False, 'description': 'Помилка мережі Telegram'}
 
         if isinstance(res, dict) and res.get('ok') and isinstance(res.get('result'), dict):

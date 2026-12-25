@@ -100,7 +100,13 @@ function ModelsPage() {
     <div className="page">
       <header className="page__header" data-tour="models-header">
         <h2>Моделі Ollama</h2>
-        <p>Керуйте встановленими моделями або завантажуйте нові</p>
+        <p>
+          Керуйте встановленими моделями або завантажуйте нові. Ваги кожної моделі мають
+          окрему ліцензію (напр. Gemma Terms of Use або Apache-2.0) — перевіряйте умови у{' '}
+          <a href="https://ollama.com/library" target="_blank" rel="noopener noreferrer">
+            бібліотеці Ollama
+          </a>.
+        </p>
       </header>
 
       <section className="section">

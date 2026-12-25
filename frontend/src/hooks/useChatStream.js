@@ -33,8 +33,8 @@ export function useChatStream(initialCallbacks = {}) {
   const abortStream = useCallback(() => {
     try {
       streamAbortRef.current?.abort();
-    } catch (_err) {
-      // Guard against non-standard polyfill issues
+    } catch (err) {
+      console.debug('AbortController.abort failed:', err);
     }
     streamAbortRef.current = null;
 
@@ -226,8 +226,8 @@ export function useChatStream(initialCallbacks = {}) {
       isMountedRef.current = false;
       try {
         streamAbortRef.current?.abort();
-      } catch (_err) {
-        // AbortController.abort() може кидати під час розмонтування у нестандартних polyfill.
+      } catch (err) {
+        console.debug('AbortController.abort failed on unmount:', err);
       }
       if (streamRafRef.current) {
         if (typeof cancelAnimationFrame === 'function') {

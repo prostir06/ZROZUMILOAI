@@ -41,6 +41,9 @@ export function useChatSession({
   const syncedTitleRef = useRef(null);
   // Ensures an already-queued autosave is not cancelled by an external sidebar rename.
   const hasPendingAutosaveRef = useRef(false);
+  const pendingSaveRef = useRef(null);
+  const latestChatIdRef = useRef(chatId);
+  latestChatIdRef.current = chatId;
   const prevChatIdRef = useRef(chatId);
   const prevSidebarTitleRef = useRef(activeSidebarChat?.title ?? null);
   // Buffers a sidebar rename arriving while getChat is in flight so it applies after load.
@@ -52,6 +55,7 @@ export function useChatSession({
       prevSidebarTitleRef.current = activeSidebarChat?.title ?? null;
       syncedTitleRef.current = null;
       hasPendingAutosaveRef.current = false;
+      pendingSaveRef.current = null;
       sidebarRenamedDuringLoadRef.current = null;
       return;
     }
@@ -164,24 +168,43 @@ export function useChatSession({
       }
     }
     if (!chatId || loadingChat || streaming || skipSaveRef.current) return undefined;
-    if (messages.length === 0) return undefined;
+    const savableMessages = messages.filter((msg) => String(msg?.content || '').trim().length > 0);
+    if (savableMessages.length === 0) return undefined;
 
+    const payload = {
+      title,
+      model: selectedModel,
+      workspace: selectedWorkspaceId ? Number(selectedWorkspaceId) : null,
+      messages: savableMessages,
+    };
     hasPendingAutosaveRef.current = true;
+    pendingSaveRef.current = { chatId, payload };
     const timer = setTimeout(() => {
       hasPendingAutosaveRef.current = false;
+      pendingSaveRef.current = null;
       // P0: do not refresh sidebar on each autosave — persist chat payload only.
-      api.updateChat(chatId, {
-        title,
-        model: selectedModel,
-        workspace: selectedWorkspaceId ? Number(selectedWorkspaceId) : null,
-        messages,
-      }).catch((err) => {
+      api.updateChat(chatId, payload).catch((err) => {
         // Warning level: will retry naturally on next message/state debounce
         console.warn('Autosave chat failed (will retry on next debounce):', err);
       });
     }, 500);
 
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      // Flush immediately when switching away from the chat before the 500ms debounce fires.
+      if (
+        hasPendingAutosaveRef.current
+        && pendingSaveRef.current?.chatId === chatId
+        && latestChatIdRef.current !== chatId
+      ) {
+        const pending = pendingSaveRef.current;
+        hasPendingAutosaveRef.current = false;
+        pendingSaveRef.current = null;
+        api.updateChat(pending.chatId, pending.payload).catch((err) => {
+          console.warn('Autosave flush on chat switch failed:', err);
+        });
+      }
+    };
   }, [
     chatId,
     messages,
@@ -191,6 +214,17 @@ export function useChatSession({
     loadingChat,
     streaming,
   ]);
+
+  useEffect(() => () => {
+    if (hasPendingAutosaveRef.current && pendingSaveRef.current) {
+      const pending = pendingSaveRef.current;
+      hasPendingAutosaveRef.current = false;
+      pendingSaveRef.current = null;
+      api.updateChat(pending.chatId, pending.payload).catch((err) => {
+        console.warn('Autosave flush on unmount failed:', err);
+      });
+    }
+  }, []);
 
   return {
     loadingChat,

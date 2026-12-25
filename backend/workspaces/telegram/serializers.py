@@ -1,22 +1,26 @@
 """Serializers for Telegram bot integration."""
 import logging
+import re
 
 from rest_framework import serializers
 
 from workspaces.models import TelegramBot
-from workspaces.telegram.client import TelegramClient
+from workspaces.telegram.client import TelegramClient, redact_telegram_token
 
 logger = logging.getLogger(__name__)
+_TELEGRAM_TOKEN_RE = re.compile(r'^\d{5,20}:[A-Za-z0-9_-]{20,100}$')
 
 
 def _apply_and_verify_token(bot: TelegramBot, token: str) -> None:
     """Зашифрувати токен і перевірити профіль бота через Telegram getMe."""
     bot.set_token(token)
     try:
-        me = TelegramClient().get_me(token)
+        with TelegramClient() as client:
+            me = client.get_me(token)
     except Exception as exc:
-        logger.warning('Unexpected error verifying Telegram token: %s', exc, exc_info=True)
-        bot.last_error = str(exc) or 'Не вдалося перевірити токен'
+        safe_err = redact_telegram_token(str(exc), token)
+        logger.warning('Unexpected error verifying Telegram token: %s', safe_err)
+        bot.last_error = safe_err or 'Не вдалося перевірити токен'
         return
 
     if isinstance(me, dict) and me.get('ok') and isinstance(me.get('result'), dict):
@@ -58,6 +62,14 @@ class TelegramBotSerializer(serializers.ModelSerializer):
     def get_has_token(self, obj: TelegramBot) -> bool:
         return bool(obj.encrypted_token)
 
+    def validate_token(self, value):
+        cleaned = (value or '').strip()
+        if not cleaned:
+            return ''
+        if not _TELEGRAM_TOKEN_RE.fullmatch(cleaned):
+            raise serializers.ValidationError('Некоректний формат Telegram bot token')
+        return cleaned
+
     def create(self, validated_data):
         token = validated_data.pop('token', None)
         bot = TelegramBot(**validated_data)
@@ -68,9 +80,14 @@ class TelegramBotSerializer(serializers.ModelSerializer):
 
     def update(self, instance, validated_data):
         token = validated_data.pop('token', None)
+        update_fields = []
         for attr, value in validated_data.items():
             setattr(instance, attr, value)
+            update_fields.append(attr)
         if token:
             _apply_and_verify_token(instance, token)
-        instance.save()
+            update_fields.extend(['encrypted_token', 'bot_username', 'last_error'])
+        if update_fields:
+            update_fields.append('updated_at')
+            instance.save(update_fields=list(dict.fromkeys(update_fields)))
         return instance

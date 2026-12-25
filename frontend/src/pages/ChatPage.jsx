@@ -20,11 +20,20 @@ import { buildChatTitle } from '../utils/chat';
 import { formatChatError } from '../utils/chatError';
 import { applyStreamChunk } from '../utils/streamMessages';
 
+function stripTrailingEmptyAssistant(list) {
+  if (!Array.isArray(list) || list.length === 0) return list;
+  const last = list[list.length - 1];
+  if (last?.role === 'assistant' && !String(last?.content || '').trim()) {
+    return list.slice(0, -1);
+  }
+  return list;
+}
+
 function ChatPage() {
   const { chatId, workspaceId: routeWorkspaceId } = useParams();
   const navigate = useNavigate();
   const { isAdmin } = useAuth();
-  const { chats = [], refreshChats } = useChats();
+  const { chats = [], refreshChats, upsertChat } = useChats();
   const { refreshHandoffCount } = useOptionalHandoff();
   const { confirm, notify } = useNotifications();
   const { workspaces } = useWorkspaces();
@@ -108,7 +117,9 @@ function ChatPage() {
 
   const runAssistantStream = useCallback(async (historyMessages, { chatTitle }) => {
     const workspaceId = selectedWorkspaceId ? Number(selectedWorkspaceId) : null;
-    const payloadMessages = historyMessages.map(({ role, content }) => ({ role, content }));
+    const payloadMessages = historyMessages
+      .filter((msg) => String(msg?.content || '').trim().length > 0)
+      .map(({ role, content }) => ({ role, content }));
     let activeChatId = chatId;
     const sessionId = streamSessionRef.current;
 
@@ -128,7 +139,11 @@ function ChatPage() {
           localChatIdRef.current = activeChatId;
           skipSaveRef.current = true;
           navigate(`/chat/${created.id}`, { replace: true });
-          refreshChats();
+          if (upsertChat) {
+            upsertChat(created);
+          } else {
+            refreshChats();
+          }
         }
 
         await api.chatStream(
@@ -176,6 +191,7 @@ function ChatPage() {
       },
       onDone: () => {
         if (streamSessionRef.current !== sessionId) return;
+        setMessages((prev) => stripTrailingEmptyAssistant(prev));
         skipSaveRef.current = false;
         if (activeChatId) {
           refreshChats();
@@ -193,6 +209,7 @@ function ChatPage() {
     selectedWorkspaceId,
     skipSaveRef,
     startStream,
+    upsertChat,
   ]);
 
   const sendMessage = async (rawText, { clearInput = false } = {}) => {
@@ -275,6 +292,7 @@ function ChatPage() {
 
   const handleStopGeneration = useCallback(() => {
     abortStream();
+    setMessages((prev) => stripTrailingEmptyAssistant(prev));
     skipSaveRef.current = false;
   }, [abortStream, skipSaveRef]);
 

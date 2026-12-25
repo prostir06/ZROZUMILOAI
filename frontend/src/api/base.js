@@ -2,6 +2,24 @@ import { safeJson } from '../utils/safeJson.js';
 import { consumeSSE } from '../utils/sse.js';
 
 const API_BASE = import.meta.env.VITE_API_URL || '/api';
+const DEFAULT_REQUEST_TIMEOUT_MS = 30000;
+const LONG_REQUEST_TIMEOUT_MS = 300000;
+const REFRESH_TIMEOUT_MS = 15000;
+const AUTH_CONFIG_TIMEOUT_MS = 10000;
+
+function withDefaultTimeout(options = {}, timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS) {
+  if (options.signal || typeof AbortController === 'undefined') {
+    return { signal: options.signal, cleanup: () => {} };
+  }
+  const controller = new AbortController();
+  const timerId = setTimeout(() => {
+    controller.abort(new DOMException('Request timeout', 'TimeoutError'));
+  }, timeoutMs);
+  return {
+    signal: controller.signal,
+    cleanup: () => clearTimeout(timerId),
+  };
+}
 
 const PUBLIC_AUTH_PATHS = [
   '/auth/login/',
@@ -101,10 +119,21 @@ export class BaseApiClient {
       headers.Authorization = `Bearer ${token}`;
     }
 
-    const response = await fetch(`${this.baseUrl}${path}`, {
-      ...options,
-      headers,
-    });
+    const isLongRunning = path === '/backups/' && options.method === 'POST';
+    const { signal, cleanup } = withDefaultTimeout(
+      options,
+      isLongRunning ? LONG_REQUEST_TIMEOUT_MS : DEFAULT_REQUEST_TIMEOUT_MS,
+    );
+    let response;
+    try {
+      response = await fetch(`${this.baseUrl}${path}`, {
+        ...options,
+        headers,
+        signal,
+      });
+    } finally {
+      cleanup();
+    }
 
     if (response.status === 401 && !this._isNonRefreshableAuthPath(path) && !isRetry) {
       const refreshed = await this.refreshToken();
@@ -145,11 +174,13 @@ export class BaseApiClient {
     const refresh = this.getRefreshToken();
     if (!refresh) return false;
 
+    const { signal, cleanup } = withDefaultTimeout({}, REFRESH_TIMEOUT_MS);
     try {
       const response = await fetch(`${this.baseUrl}/auth/refresh/`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ refresh }),
+        signal,
       });
 
       if (!response.ok) {
@@ -175,12 +206,15 @@ export class BaseApiClient {
       this._lastRefreshTransientError = true;
       console.error('Token refresh request failed:', err);
       return false;
+    } finally {
+      cleanup();
     }
   }
 
   async getAuthConfig() {
+    const { signal, cleanup } = withDefaultTimeout({}, AUTH_CONFIG_TIMEOUT_MS);
     try {
-      const response = await fetch(`${this.baseUrl}/auth/config/`);
+      const response = await fetch(`${this.baseUrl}/auth/config/`, { signal });
       if (!response.ok) {
         return { allow_registration: true };
       }
@@ -188,6 +222,8 @@ export class BaseApiClient {
     } catch (err) {
       console.warn('Failed to fetch auth config, using fallback:', err);
       return { allow_registration: true };
+    } finally {
+      cleanup();
     }
   }
 

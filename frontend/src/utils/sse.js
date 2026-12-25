@@ -39,15 +39,22 @@ export async function consumeSSE(response, onChunk, options = {}) {
   }
 
   const processLine = (line) => {
-    if (!line.startsWith('data: ')) {
+    const cleanLine = line.endsWith('\r') ? line.slice(0, -1) : line;
+    if (!cleanLine.startsWith('data:')) {
       return;
     }
+    const jsonStr = cleanLine.startsWith('data: ') ? cleanLine.slice(6) : cleanLine.slice(5);
+    let data;
     try {
-      const data = JSON.parse(line.slice(6));
-      onChunk(data);
+      data = JSON.parse(jsonStr);
     } catch (err) {
       console.warn('Failed to parse SSE JSON chunk:', err);
+      return;
     }
+    if (!data || typeof data !== 'object' || Array.isArray(data)) {
+      return;
+    }
+    onChunk(data);
   };
 
   try {

@@ -3,9 +3,15 @@
  * Повертає '—' для відсутніх або некоректних значень.
  */
 export function formatBytes(bytes) {
-  const numericBytes = Number(bytes);
-  if (!bytes || !Number.isFinite(numericBytes) || numericBytes < 0) {
+  if (bytes === null || bytes === undefined || bytes === '') {
     return '—';
+  }
+  const numericBytes = Number(bytes);
+  if (!Number.isFinite(numericBytes) || numericBytes < 0) {
+    return '—';
+  }
+  if (numericBytes === 0) {
+    return '0 B';
   }
   const units = ['B', 'KB', 'MB', 'GB'];
   let i = 0;
