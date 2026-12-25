@@ -451,3 +451,16 @@ class RunGoldenEvalCommandTests(TestCase):
 
         with self.assertRaises(CommandError):
             call_command('run_golden_eval', workspace=999999)
+
+    def test_evaluate_workspace_propagates_non_diagnostics_type_error(self):
+        from workspaces.rag.golden_eval import run_golden_eval
+
+        ws = Workspace.objects.create(name='GoldenTypeErr')
+        case = RagGoldenCase.objects.create(workspace=ws, question='Q?', expected_keyword='A')
+
+        with patch(
+            'workspaces.rag.golden_eval.search_workspace_context',
+            side_effect=TypeError('unexpected internal bug'),
+        ):
+            with self.assertRaises(TypeError):
+                run_golden_eval(ws, [case])

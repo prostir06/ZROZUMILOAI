@@ -53,10 +53,7 @@ test.describe('Admin RBAC & Workspaces CRUD', () => {
       username: 'e2e_curator',
       email: 'curator@example.com',
       is_staff: false,
-      is_superuser: false,
       is_curator: true,
-      can_manage_workspaces: true,
-      role: 'curator',
     };
 
     await mockCommonAuthRoutes(page, curatorUser);
@@ -90,9 +87,7 @@ test.describe('Admin RBAC & Workspaces CRUD', () => {
       username: 'e2e_admin',
       email: 'admin@example.com',
       is_staff: true,
-      is_superuser: true,
-      can_manage_workspaces: true,
-      role: 'admin',
+      is_curator: false,
     };
 
     let workspaces = [

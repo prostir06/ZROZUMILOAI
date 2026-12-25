@@ -67,7 +67,7 @@ class OllamaServiceTests(SimpleTestCase):
         mock_request.assert_called_once_with(
             'POST',
             'http://ollama:11434/api/embed',
-            timeout=180,
+            timeout=(5.0, 180.0),
             json={'model': 'nomic-embed-text', 'input': ['перший', 'другий']},
         )
 
@@ -115,4 +115,47 @@ class OllamaServiceTests(SimpleTestCase):
         result = service.delete_model('gemma3')
 
         self.assertEqual(result, {'status': 'ok'})
+
+    def test_shared_session_configures_gevent_pool_size(self):
+        """get_shared_ollama_session монтує HTTPAdapter з pool_maxsize=64."""
+        from ollama_proxy.services import get_shared_ollama_session
+
+        session = get_shared_ollama_session()
+        adapter = session.get_adapter('http://ollama:11434')
+        self.assertEqual(adapter._pool_maxsize, 64)
+
+    @patch.object(requests.Session, 'request')
+    def test_stream_methods_close_response_on_http_error(self, mock_request):
+        """chat() та pull_model() закривають streaming response при HTTP 500."""
+        bad_response = MagicMock()
+        bad_response.status_code = 500
+        bad_response.ok = False
+        bad_response.text = 'server error'
+        bad_response.json.return_value = {'error': 'server error'}
+        mock_request.return_value = bad_response
+
+        service = OllamaService()
+        with self.assertRaises(requests.RequestException):
+            service.chat('gemma3', [{'role': 'user', 'content': 'Hi'}], stream=True)
+        bad_response.close.assert_called_once()
+
+        bad_response.close.reset_mock()
+        with self.assertRaises(requests.RequestException):
+            service.pull_model('gemma3')
+        bad_response.close.assert_called_once()
+
+    @patch.object(requests.Session, 'request')
+    def test_embed_batch_rejects_malformed_vectors(self, mock_request):
+        """embed_batch відхиляє не-список або порожні/різні за кількістю вектори."""
+        service = OllamaService()
+        for bad_payload in (
+            {'embeddings': 'not-a-list'},
+            {'embeddings': [[0.1, 0.2]]},  # expected 2 vectors for 2 texts
+        ):
+            mock_resp = MagicMock()
+            mock_resp.status_code = 200
+            mock_resp.json.return_value = bad_payload
+            mock_request.return_value = mock_resp
+            with self.assertRaises(requests.RequestException):
+                service.embed_batch('nomic-embed-text', ['a', 'b'])
 

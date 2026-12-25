@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../api/client';
 import * as authContext from '../context/AuthContext';
+import { NotificationProvider } from '../context/NotificationContext';
 import WorkspacesPage from './WorkspacesPage';
 
 const INITIAL_WORKSPACE = {
@@ -50,9 +51,12 @@ describe('WorkspacesPage RTL interactions', () => {
       .mockResolvedValueOnce([createdWorkspace]);
     const createSpy = vi.spyOn(api, 'createWorkspace').mockResolvedValue(createdWorkspace);
     const deleteSpy = vi.spyOn(api, 'deleteWorkspace').mockResolvedValue(true);
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
 
-    render(<WorkspacesPage />);
+    render(
+      <NotificationProvider>
+        <WorkspacesPage />
+      </NotificationProvider>,
+    );
 
     expect(await screen.findByText('Фінансова грамотність')).toBeInTheDocument();
     expect(screen.getByText('teacher1')).toBeInTheDocument();
@@ -73,6 +77,8 @@ describe('WorkspacesPage RTL interactions', () => {
 
     const deleteButtons = screen.getAllByRole('button', { name: 'Видалити' });
     fireEvent.click(deleteButtons[0]);
+    const dialog = await screen.findByRole('alertdialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Видалити' }));
 
     await waitFor(() => {
       expect(deleteSpy).toHaveBeenCalledWith(1);

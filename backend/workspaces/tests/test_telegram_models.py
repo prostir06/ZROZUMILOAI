@@ -17,7 +17,7 @@ class TelegramModelTests(TestCase):
 
         # In DB, token must be encrypted
         bot.refresh_from_db()
-        self.assertTrue(bot.encrypted_token.startswith('enc:v1:'))
+        self.assertTrue(bot.encrypted_token.startswith('enc:v2:'))
         self.assertEqual(bot.get_token(), raw_token)
         self.assertEqual(bot.token_masked, '123456789:***1234')
 

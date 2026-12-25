@@ -150,3 +150,47 @@ class TelegramBotAPITests(APITestCase):
         self.assertEqual(paginated.status_code, status.HTTP_200_OK)
         self.assertEqual(paginated.data['count'], 2)
         self.assertEqual(len(paginated.data['results']), 1)
+
+    def test_curator_forbidden_from_telegram_bots(self):
+        curator = User.objects.create_user('curator_tg', 'c@example.com', 'pass')
+        self.workspace.curators.add(curator)
+        self.client.force_authenticate(user=curator)
+        res = self.client.get('/api/telegram-bots/')
+        self.assertEqual(res.status_code, status.HTTP_403_FORBIDDEN)
+
+    @patch('workspaces.telegram.client.TelegramClient.get_me')
+    def test_patch_keep_or_rotate_token_and_delete(self, mock_get_me):
+        mock_get_me.return_value = {'ok': True, 'result': {'username': 'rotated_bot'}}
+        bot = TelegramBot(name='Old Name', workspace=self.workspace)
+        bot.set_token('111111:ABC-DEF1234ghIkl-zyx57W2v1u123ew11')
+        bot.save()
+
+        # PATCH without token keeps existing token
+        patch_name = self.client.patch(
+            f'/api/telegram-bots/{bot.id}/',
+            {'name': 'New Name'},
+            format='json',
+        )
+        self.assertEqual(patch_name.status_code, status.HTTP_200_OK)
+        bot.refresh_from_db()
+        self.assertEqual(bot.name, 'New Name')
+        self.assertEqual(bot.get_token(), '111111:ABC-DEF1234ghIkl-zyx57W2v1u123ew11')
+
+        # PATCH with new token rotates it
+        patch_tok = self.client.patch(
+            f'/api/telegram-bots/{bot.id}/',
+            {'token': '222222:XYZ-DEF1234ghIkl-zyx57W2v1u123ew22'},
+            format='json',
+        )
+        self.assertEqual(patch_tok.status_code, status.HTTP_200_OK)
+        bot.refresh_from_db()
+        self.assertEqual(bot.get_token(), '222222:XYZ-DEF1234ghIkl-zyx57W2v1u123ew22')
+
+        del_res = self.client.delete(f'/api/telegram-bots/{bot.id}/')
+        self.assertEqual(del_res.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertFalse(TelegramBot.objects.filter(pk=bot.id).exists())
+
+    def test_verify_tokenless_bot_returns_400(self):
+        bot = TelegramBot.objects.create(name='No Token Bot', workspace=self.workspace)
+        res = self.client.post(f'/api/telegram-bots/{bot.id}/verify/')
+        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)

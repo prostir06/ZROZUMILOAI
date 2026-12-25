@@ -51,12 +51,25 @@ class ApplyFeedbackFieldsTests(SimpleTestCase):
         response = apply_feedback_fields(self.log, {'needs_handoff': [False]})
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
+    def test_rejects_non_mapping_empty_dict_and_null_feedback(self):
+        for payload in ([], 'invalid', {}, {'feedback': None}):
+            response = apply_feedback_fields(self.log, payload)
+            self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_tracks_only_mutated_fields_in_save_log_feedback(self):
+        self.log._feedback_update_fields = None
+        err = apply_feedback_fields(self.log, {'feedback': 'up'})
+        self.assertIsNone(err)
+        self.assertIsNone(save_log_feedback(self.log))
+        self.log.save.assert_called_once_with(update_fields=['feedback'])
+
 
 class SaveLogFeedbackTests(SimpleTestCase):
     """Збереження feedback з обробкою помилок БД."""
 
     def test_save_success_returns_none(self):
         log = MagicMock()
+        log._feedback_update_fields = None
         self.assertIsNone(save_log_feedback(log))
         log.save.assert_called_once_with(
             update_fields=['feedback', 'needs_handoff'],

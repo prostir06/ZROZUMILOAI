@@ -2,6 +2,7 @@
 import io
 import os
 import shutil
+import sqlite3
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
@@ -22,7 +23,12 @@ class BackupCommandsTests(TestCase):
         self.media_dir = Path(self.temp_dir) / 'media'
         self.media_dir.mkdir(parents=True, exist_ok=True)
         self.test_db = Path(self.temp_dir) / 'test_app.sqlite3'
-        self.test_db.write_bytes(b'sqlite format 3\x00')
+        conn = sqlite3.connect(str(self.test_db))
+        try:
+            conn.execute('CREATE TABLE IF NOT EXISTS ping (id INTEGER PRIMARY KEY);')
+            conn.commit()
+        finally:
+            conn.close()
 
         # Create workspace_documents for media backups
         ws_docs = self.media_dir / 'workspace_documents' / '1'

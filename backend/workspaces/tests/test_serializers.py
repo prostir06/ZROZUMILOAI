@@ -1,4 +1,6 @@
 """Unit-тести для WorkspaceSerializer."""
+from unittest.mock import patch
+
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 
@@ -62,12 +64,16 @@ class WorkspaceSerializerTests(TestCase):
         self.assertFalse(serializer.is_valid())
         self.assertIn('meilisearch_url', serializer.errors)
 
-    def test_meilisearch_requires_api_key(self):
+    @patch(
+        'workspaces.rag.meilisearch_search.socket.getaddrinfo',
+        return_value=[(2, 1, 6, '', ('93.184.216.34', 443))],
+    )
+    def test_meilisearch_requires_api_key(self, _mock_dns):
         """Meilisearch search_source вимагає API key."""
         serializer = WorkspaceSerializer(data={
             'name': 'MS',
             'search_source': Workspace.SearchSource.MEILISEARCH,
-            'meilisearch_url': 'http://meili.local',
+            'meilisearch_url': 'https://meili.example.com',
         })
         self.assertFalse(serializer.is_valid())
         self.assertIn('meilisearch_api_key', serializer.errors)

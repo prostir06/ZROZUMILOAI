@@ -401,4 +401,14 @@ class WorkspaceChatLogApiTests(APITestCase):
         self.assertFalse(student_log.is_resolved)
         self.assertIsNone(student_log.resolved_at)
 
+    def test_huge_pagination_offset_returns_empty_results_without_overflow(self):
+        """Величезний offset (> int64 max) не викликає HTTP 500 OverflowError."""
+        self.client.force_authenticate(user=self.admin)
+        response = self.client.get(
+            reverse('workspace_chat_logs'),
+            {'limit': 50, 'offset': '99999999999999999999'},
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['results'], [])
+
 

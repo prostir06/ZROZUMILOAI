@@ -93,10 +93,7 @@ class ChatViewAclTests(TestCase):
             },
             format='json',
         )
-        self.assertIn(
-            response.status_code,
-            (status.HTTP_403_FORBIDDEN, status.HTTP_400_BAD_REQUEST),
-        )
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
 
     @patch('ollama_proxy.views.run_chat')
     def test_workspace_course_id_locks_client_override(self, mock_run):
@@ -158,3 +155,45 @@ class ChatFeedbackApiTests(TestCase):
             format='json',
         )
         self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+
+class ModelListAndDeleteAclTests(TestCase):
+    """Тести фільтрації ModelListView та ACL/валідації ModelDeleteView."""
+
+    def setUp(self):
+        self.admin = User.objects.create_user(
+            username='admin_models',
+            password='pass',
+            is_staff=True,
+        )
+        self.member = User.objects.create_user(username='member_models', password='pass')
+        self.workspace = Workspace.objects.create(name='Allowed WS', model_names=['gemma3'])
+        self.workspace.users.add(self.member)
+        self.client = APIClient()
+
+    @patch(
+        'ollama_proxy.views.list_all_models',
+        side_effect=lambda: {'models': [{'name': 'gemma3'}, {'name': 'llama3'}]},
+    )
+    def test_model_list_filters_non_admin_to_workspace_models(self, _mock_list):
+        self.client.force_authenticate(user=self.member)
+        res = self.client.get('/api/ollama/models/')
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertEqual([m['name'] for m in res.data['models']], ['gemma3'])
+
+        self.client.force_authenticate(user=self.admin)
+        admin_res = self.client.get('/api/ollama/models/')
+        self.assertEqual(admin_res.status_code, status.HTTP_200_OK)
+        self.assertEqual([m['name'] for m in admin_res.data['models']], ['gemma3', 'llama3'])
+
+    def test_model_delete_acl_and_invalid_payload(self):
+        self.client.force_authenticate(user=self.member)
+        forbidden = self.client.delete('/api/ollama/models/delete/', {'name': 'gemma3'}, format='json')
+        self.assertEqual(forbidden.status_code, status.HTTP_403_FORBIDDEN)
+
+        self.client.force_authenticate(user=self.admin)
+        bad_list = self.client.delete('/api/ollama/models/delete/', ['gemma3'], format='json')
+        self.assertEqual(bad_list.status_code, status.HTTP_400_BAD_REQUEST)
+
+        bad_empty = self.client.delete('/api/ollama/models/delete/', {'name': '   '}, format='json')
+        self.assertEqual(bad_empty.status_code, status.HTTP_400_BAD_REQUEST)

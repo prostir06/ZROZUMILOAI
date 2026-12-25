@@ -168,4 +168,14 @@ describe('MarkdownMessage', () => {
     expect(finalHtml).not.toContain('markdown-body--streaming');
     expect(finalHtml).toContain('done');
   });
+
+  it('renders external markdown images as SafeLink instead of <img> to prevent tracking fetches', () => {
+    const html = renderToString(
+      <MarkdownMessage content="![tracker](https://evil.example/pixel.png)" />,
+    );
+
+    expect(html).not.toContain('<img');
+    expect(html).toContain('href="https://evil.example/pixel.png"');
+    expect(html).toContain('tracker');
+  });
 });

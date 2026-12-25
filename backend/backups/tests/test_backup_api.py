@@ -11,6 +11,9 @@ class BackupApiAclTests(APITestCase):
     """Backups лише для admin."""
 
     def setUp(self):
+        from django.core.cache import cache
+
+        cache.clear()
         self.admin = User.objects.create_user(
             username='admin_bak',
             password='pass',
@@ -115,3 +118,77 @@ class BackupApiAclTests(APITestCase):
         for resp in (resp_get, resp_post, resp_dl, resp_del):
             self.assertEqual(resp.status_code, status.HTTP_500_INTERNAL_SERVER_ERROR)
             self.assertIn('error', resp.data)
+
+
+class BackupCrudRealTests(APITestCase):
+    """Реальні CRUD-тести Backup API без моків BackupService."""
+
+    def setUp(self):
+        from django.core.cache import cache
+
+        cache.clear()
+        self.admin = User.objects.create_user(
+            username='admin_bak_crud',
+            password='pass',
+            is_staff=True,
+        )
+        self.user = User.objects.create_user(username='user_bak_crud', password='pass')
+        self.list_url = reverse('backup_list_create')
+
+    def test_non_admin_forbidden_on_create_download_delete(self):
+        self.client.force_authenticate(user=self.user)
+        self.assertEqual(self.client.post(self.list_url).status_code, status.HTTP_403_FORBIDDEN)
+        dl_url = reverse('backup_download', kwargs={'filename': 'any.tar.gz'})
+        del_url = reverse('backup_delete', kwargs={'filename': 'any.tar.gz'})
+        self.assertEqual(self.client.get(dl_url).status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(self.client.delete(del_url).status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_admin_create_download_and_delete_real_backup(self):
+        import tempfile
+        from unittest.mock import patch
+
+        from django.test import override_settings
+
+        from backups.services import BackupService
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            with (
+                override_settings(BACKUP_DIR=tmp_dir, MEDIA_ROOT=tmp_dir),
+                patch.object(
+                    BackupService,
+                    '_dump_postgresql',
+                    side_effect=lambda p: p.write_text('-- pg dump\n', encoding='utf-8'),
+                ),
+            ):
+                self.client.force_authenticate(user=self.admin)
+
+                create_resp = self.client.post(self.list_url, {}, format='json')
+                self.assertEqual(create_resp.status_code, status.HTTP_201_CREATED)
+                filename = create_resp.data['filename']
+                self.assertTrue(filename.endswith('.tar.gz'))
+
+                dl_url = reverse('backup_download', kwargs={'filename': filename})
+                dl_resp = self.client.get(dl_url)
+                self.assertEqual(dl_resp.status_code, status.HTTP_200_OK)
+                payload = b''.join(dl_resp.streaming_content)
+                self.assertTrue(payload.startswith(b'\x1f\x8b'))
+                if getattr(dl_resp, 'file_to_stream', None):
+                    dl_resp.file_to_stream.close()
+
+                del_url = reverse('backup_delete', kwargs={'filename': filename})
+                del_resp = self.client.delete(del_url)
+                self.assertEqual(del_resp.status_code, status.HTTP_200_OK)
+
+                self.assertEqual(self.client.get(dl_url).status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_unmocked_invalid_filename_returns_400(self):
+        import tempfile
+
+        from django.test import override_settings
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            with override_settings(BACKUP_DIR=tmp_dir):
+                self.client.force_authenticate(user=self.admin)
+                del_url = reverse('backup_delete', kwargs={'filename': 'bad_extension.txt'})
+                resp = self.client.delete(del_url)
+                self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)

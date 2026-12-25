@@ -198,18 +198,7 @@ describe('embed-api', () => {
     expect(result.initError).toBe('Invalid token');
   });
 
-  it('fetchWorkspaceConfig loads workspace via apiKey', async () => {
-    const workspaces = [
-      { id: 1, name: 'Other WS' },
-      { id: 2, name: 'Target WS', model_names: ['gpt-model'] },
-    ];
-
-    const mockFetch = vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => workspaces,
-    });
-    vi.stubGlobal('fetch', mockFetch);
-
+  it('fetchWorkspaceConfig rejects config without widgetToken', async () => {
     const config = {
       apiUrl: 'https://api.example.com',
       apiKey: 'api-key-123',
@@ -217,9 +206,8 @@ describe('embed-api', () => {
     };
 
     const result = await fetchWorkspaceConfig(config);
-    expect(result.workspace.id).toBe(2);
-    expect(result.model).toBe('gpt-model');
-    expect(result.initError).toBe('');
+    expect(result.workspace).toBeNull();
+    expect(result.initError).toContain('data-widget-token');
   });
 
   it('sendChatMessageStream streams SSE chunks to onChunk', async () => {

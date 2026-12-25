@@ -323,3 +323,102 @@ class UserDetailGuardTests(APITestCase):
 
         self.assertEqual(ThrottledTokenRefreshView.throttle_scope, 'auth_refresh')
         self.assertIn(ClientIPScopedRateThrottle, ThrottledTokenRefreshView.throttle_classes)
+
+    def test_cannot_demote_last_active_staff_superuser_when_non_staff_superuser_exists(self):
+        """Не можна зняти is_staff з останнього активного staff-суперкористувача."""
+        # Create a non-staff superuser that cannot access IsAdminUser endpoints
+        User.objects.create_user(
+            username='dormant_super',
+            password='Password123!',
+            is_superuser=True,
+            is_staff=False,
+        )
+        other_staff = User.objects.create_user(
+            username='helper_staff',
+            password='Password123!',
+            is_staff=True,
+        )
+        self.client.force_authenticate(user=other_staff)
+        res = self.client.patch(
+            reverse('user_delete', kwargs={'user_id': self.admin.pk}),
+            {'is_staff': False},
+            format='json',
+        )
+        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+        self.admin.refresh_from_db()
+        self.assertTrue(self.admin.is_staff)
+
+
+class AuthThrottleAndAdminResetTests(APITestCase):
+    """Тести HTTP 429 throttle та ревокації refresh-токенів при адмін-скиданні пароля."""
+
+    def setUp(self):
+        from django.core.cache import cache
+
+        from accounts.throttling import _LOCAL_FALLBACK_HISTORY
+
+        cache.clear()
+        _LOCAL_FALLBACK_HISTORY.clear()
+        self.admin = User.objects.create_superuser(
+            username='admin_reset_test',
+            email='admin_rt@test.com',
+            password=STRONG_PASSWORD,
+        )
+        self.user = User.objects.create_user(
+            username='target_user_rt',
+            email='target_rt@test.com',
+            password=STRONG_PASSWORD,
+        )
+
+    def tearDown(self):
+        from django.core.cache import cache
+
+        from accounts.throttling import _LOCAL_FALLBACK_HISTORY
+
+        cache.clear()
+        _LOCAL_FALLBACK_HISTORY.clear()
+
+    def test_login_throttle_returns_429_after_limit(self):
+        from unittest.mock import patch
+
+        from accounts.throttling import ClientIPScopedRateThrottle
+
+        with patch.object(ClientIPScopedRateThrottle, 'get_rate', return_value='2/min'):
+            url = reverse('login')
+            payload = {'username': 'target_user_rt', 'password': 'WrongPassword1!'}
+            self.assertEqual(
+                self.client.post(url, payload, format='json').status_code,
+                status.HTTP_401_UNAUTHORIZED,
+            )
+            self.assertEqual(
+                self.client.post(url, payload, format='json').status_code,
+                status.HTTP_401_UNAUTHORIZED,
+            )
+            third = self.client.post(url, payload, format='json')
+            self.assertEqual(third.status_code, status.HTTP_429_TOO_MANY_REQUESTS)
+
+    def test_admin_password_reset_blacklists_existing_refresh_tokens(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+        from rest_framework_simplejwt.token_blacklist.models import (
+            BlacklistedToken,
+            OutstandingToken,
+        )
+
+        now = timezone.now()
+        tok = OutstandingToken.objects.create(
+            user=self.user,
+            jti='reset-blacklist-jti',
+            token='dummy-refresh-jwt',
+            created_at=now,
+            expires_at=now + timedelta(days=7),
+        )
+        self.client.force_authenticate(user=self.admin)
+        res = self.client.patch(
+            reverse('user_delete', kwargs={'user_id': self.user.pk}),
+            {'password': 'NewStrongPassword1!'},
+            format='json',
+        )
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertTrue(BlacklistedToken.objects.filter(token=tok).exists())

@@ -43,15 +43,60 @@ class MeilisearchHelperTests(SimpleTestCase):
             'https://lms.edly.io',
         )
 
+    def test_normalize_meilisearch_url_handles_bare_host_port(self):
+        self.assertEqual(
+            normalize_meilisearch_url('search.local.openedx.io:7700'),
+            'http://search.local.openedx.io:7700',
+        )
+        self.assertEqual(
+            normalize_meilisearch_url('search.example.com:7700'),
+            'https://search.example.com:7700',
+        )
+
     def test_validate_meilisearch_url_blocks_ssrf_hosts(self):
         for bad in (
             'http://127.0.0.1:7700',
             'http://169.254.169.254/latest/meta-data/',
             'http://ollama:11434',
+            'http://meili.local.openedx.io:7700',
             'ftp://meili.example.com',
         ):
             with self.assertRaises(ValueError):
                 validate_meilisearch_url(bad)
+
+    @patch('workspaces.rag.meilisearch_search.socket.getaddrinfo')
+    def test_validate_meilisearch_url_blocks_dns_resolving_to_private_or_metadata_ip(
+        self, mock_getaddrinfo,
+    ):
+        mock_getaddrinfo.return_value = [
+            (2, 1, 6, '', ('169.254.169.254', 443)),
+        ]
+        with self.assertRaises(ValueError):
+            validate_meilisearch_url('https://169.254.169.254.nip.io')
+
+        mock_getaddrinfo.return_value = [
+            (2, 1, 6, '', ('93.184.216.34', 443)),
+        ]
+        self.assertEqual(
+            validate_meilisearch_url('https://search.example.com'),
+            'https://search.example.com',
+        )
+
+    @patch('workspaces.rag.meilisearch_search.socket.getaddrinfo')
+    def test_resolve_meilisearch_credentials_blocks_unsafe_url_at_runtime(
+        self, mock_getaddrinfo,
+    ):
+        from workspaces.rag.meilisearch_search import resolve_meilisearch_credentials
+
+        mock_getaddrinfo.return_value = [
+            (2, 1, 6, '', ('127.0.0.1', 443)),
+        ]
+        ws = Workspace(
+            meilisearch_url='https://127.0.0.1.sslip.io',
+            meilisearch_api_key='enc:v1:invalid',
+        )
+        url, key = resolve_meilisearch_credentials(ws)
+        self.assertEqual((url, key), ('', ''))
 
     def test_resolve_indexes_with_prefix(self):
         workspace = Workspace(
@@ -126,6 +171,7 @@ class MeilisearchHelperTests(SimpleTestCase):
 
 
 class MeilisearchSearchTests(SimpleTestCase):
+    @override_settings(MEILISEARCH_ALLOW_PRIVATE_URLS=True)
     @patch('workspaces.rag.meilisearch_search.meilisearch.Client')
     def test_search_returns_ranked_chunks(self, mock_client_cls):
         workspace = Workspace(

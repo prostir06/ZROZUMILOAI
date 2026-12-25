@@ -31,10 +31,15 @@ class ValidateChatMessagesTests(SimpleTestCase):
         with self.assertRaises(ValidationError):
             validate_chat_messages([{'role': 'user', 'content': 123}])
 
-    def test_allows_system_role(self):
-        """Роль system допустима для Ollama."""
-        messages = [{'role': 'system', 'content': 'You are helpful.'}]
-        self.assertEqual(validate_chat_messages(messages), messages)
+    def test_rejects_system_role_by_default_and_allows_when_opted_in(self):
+        """Клієнтська роль system відхиляється за замовчуванням і дозволяється лише з allow_system=True."""
+        messages = [
+            {'role': 'system', 'content': 'You are helpful.'},
+            {'role': 'user', 'content': 'Hi'},
+        ]
+        with self.assertRaises(ValidationError):
+            validate_chat_messages(messages)
+        self.assertEqual(validate_chat_messages(messages, allow_system=True), messages)
 
     def test_rejects_too_many_messages(self):
         """Перевищення CHAT_MAX_MESSAGES."""

@@ -74,3 +74,9 @@ class WorkspaceDocumentUploadSerializerTests(SimpleTestCase):
         serializer = WorkspaceDocumentUploadSerializer(data={'file': uploaded})
         self.assertFalse(serializer.is_valid())
         self.assertIn('file', serializer.errors)
+
+    def test_rejects_empty_zero_byte_file(self):
+        uploaded = SimpleUploadedFile('empty.txt', b'')
+        serializer = WorkspaceDocumentUploadSerializer(data={'file': uploaded})
+        self.assertFalse(serializer.is_valid())
+        self.assertIn('file', serializer.errors)

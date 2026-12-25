@@ -113,4 +113,27 @@ describe('consumeSSE', () => {
 
     await expect(promise).rejects.toMatchObject({ name: 'AbortError' });
   });
+
+  it('підтримує data: без пробілу, CRLF та ігнорує data: null', async () => {
+    const received = [];
+    const response = makeResponse([
+      'data:{"message":{"content":"Hi"}}\r\n\r\n',
+      'data: null\r\n\r\n',
+      'data:{"done":true}\r\n',
+    ]);
+    await consumeSSE(response, (chunk) => received.push(chunk));
+    expect(received).toEqual([
+      { message: { content: 'Hi' } },
+      { done: true },
+    ]);
+  });
+
+  it('не ковтає помилку колбека onChunk як помилку парсингу JSON', async () => {
+    const response = makeResponse(['data: {"ok":1}\n\n']);
+    await expect(
+      consumeSSE(response, () => {
+        throw new Error('Callback boom');
+      }),
+    ).rejects.toThrow('Callback boom');
+  });
 });

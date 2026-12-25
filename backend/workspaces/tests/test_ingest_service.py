@@ -128,3 +128,32 @@ class IngestWorkspaceDocumentTests(TestCase):
             ['tok1', 'tok2'],
         )
 
+    def test_mark_document_failed_atomic_skips_deleted_and_ready_docs(self):
+        """mark_document_failed_atomic не падає на видаленому документі і не затирає READY."""
+        from workspaces.models import DocumentChunk
+        from workspaces.rag.ingest import mark_document_failed_atomic
+
+        self.document.status = WorkspaceDocument.Status.READY
+        self.document.chunk_count = 1
+        self.document.save(update_fields=['status', 'chunk_count'])
+        DocumentChunk.objects.create(
+            document=self.document,
+            workspace=self.workspace,
+            chunk_index=0,
+            content='valid chunk',
+            embedding=[0.1] * 768,
+        )
+
+        # READY document must not be clobbered by a stale failure
+        mark_document_failed_atomic(self.document, RuntimeError('stale retry failure'))
+        self.document.refresh_from_db()
+        self.assertEqual(self.document.status, WorkspaceDocument.Status.READY)
+        self.assertEqual(self.document.chunk_count, 1)
+        self.assertEqual(DocumentChunk.objects.filter(document=self.document).count(), 1)
+
+        # Deleted document must not raise DatabaseError
+        deleted_pk = self.document.pk
+        self.document.delete()
+        self.document.pk = deleted_pk
+        mark_document_failed_atomic(self.document, RuntimeError('deleted mid-ingest'))
+

@@ -21,12 +21,12 @@ class ListAllModelsTests(SimpleTestCase):
         self.assertEqual(data['models'][0]['provider'], 'ollama')
 
     @patch('llm.factory.OllamaProvider')
-    def test_ollama_failure_returns_empty_list(self, mock_provider_cls):
+    def test_ollama_failure_propagates_request_exception(self, mock_provider_cls):
         mock_provider_cls.return_value.list_models.side_effect = (
             requests.RequestException('down')
         )
-        data = list_all_models()
-        self.assertEqual(data['models'], [])
+        with self.assertRaises(requests.RequestException):
+            list_all_models()
 
 
 class ResolveProviderTests(SimpleTestCase):

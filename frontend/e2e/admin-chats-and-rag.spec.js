@@ -6,9 +6,7 @@ async function setupAdminAuthRoutes(page) {
     username: 'e2e_admin',
     email: 'admin@example.com',
     is_staff: true,
-    is_superuser: true,
-    can_manage_workspaces: true,
-    role: 'admin',
+    is_curator: false,
   };
 
   await page.addInitScript(() => {
@@ -88,38 +86,43 @@ test.describe('Admin Chats Info & RAG Documents', () => {
         ? [
             {
               id: 202,
-              workspace: 1,
-              workspace_name: 'Фінансова грамотність',
               sent_by: '@tg_student',
               channel: 'telegram',
+              workspace: 'Фінансова грамотність',
               prompt: 'Питання з Telegram',
               response: 'Відповідь з Telegram',
               needs_handoff: true,
-              is_resolved: false,
               feedback: '',
-              created_at: '2026-12-22T10:00:00Z',
+              is_resolved: false,
+              resolved_at: null,
+              sent_at: '2026-12-22T10:00:00Z',
             },
           ]
         : [
             {
               id: 101,
-              workspace: 1,
-              workspace_name: 'Фінансова грамотність',
               sent_by: 'web_student',
               channel: 'web',
+              workspace: 'Фінансова грамотність',
               prompt: 'Питання з Web',
               response: 'Відповідь з Web',
               needs_handoff: false,
-              is_resolved: false,
               feedback: 'up',
-              created_at: '2026-12-22T09:00:00Z',
+              is_resolved: false,
+              resolved_at: null,
+              sent_at: '2026-12-22T09:00:00Z',
             },
           ];
 
       return route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({ results: items, total: items.length }),
+        body: JSON.stringify({
+          count: items.length,
+          limit: 50,
+          offset: 0,
+          results: items,
+        }),
       });
     });
 
@@ -192,12 +195,24 @@ test.describe('Admin Chats Info & RAG Documents', () => {
     await page.route('**/api/workspaces/1/rag-golden/', (route) => route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify([]),
+      body: JSON.stringify({ cases: [] }),
     }));
     await page.route('**/api/workspaces/1/analytics/**', (route) => route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ totals: {}, timeline: [], topics: [], gaps: [] }),
+      body: JSON.stringify({
+        range: '30d',
+        total_queries: 0,
+        unique_users: 0,
+        channels: { web: 0, telegram: 0, widget: 0 },
+        handoff_count: 0,
+        handoff_rate: 0,
+        feedback_up: 0,
+        feedback_down: 0,
+        csat_score: null,
+        knowledge_gaps: [],
+        timeline: [],
+      }),
     }));
 
     await page.route('**/api/workspaces/1/documents/', async (route) => {

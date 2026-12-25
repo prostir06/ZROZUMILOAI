@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { safeJson } from './safeJson.js';
 
@@ -10,10 +10,13 @@ describe('safeJson', () => {
     await expect(safeJson(response)).resolves.toEqual({ ok: true });
   });
 
-  it('повертає fallback для невалідного JSON', async () => {
+  it('логує попередження та повертає fallback для невалідного JSON', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const response = new Response('not json', {
       headers: { 'Content-Type': 'text/plain' },
     });
     await expect(safeJson(response, {})).resolves.toEqual({});
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+    warnSpy.mockRestore();
   });
 });

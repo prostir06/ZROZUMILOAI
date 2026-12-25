@@ -24,13 +24,23 @@ class FakeRedis:
         self.store[key] = value
         return True
 
-    def eval(self, script, numkeys, key, token):
+    def eval(self, script, numkeys, *args):
+        if 'return key' in script:
+            keys = list(args[:numkeys])
+            token, _ttl = args[numkeys], args[numkeys + 1]
+            for key in keys:
+                if key not in self.store:
+                    self.store[key] = token
+                    return key
+            return None
+        key, token = args[0], args[1]
         if self.store.get(key) == token:
             del self.store[key]
             return 1
         return 0
 
 
+@override_settings(OLLAMA_ADMISSION_LIMIT=1)
 class AdmissionTests(SimpleTestCase):
     def test_second_acquire_is_busy_and_wrong_token_does_not_release(self):
         client = FakeRedis()
@@ -124,3 +134,11 @@ class AdmissionTests(SimpleTestCase):
             release_ollama_slot(token1, client=client)
             release_ollama_slot(token3, client=client)
         self.assertEqual(client.store, {})
+
+    def test_mark_ollama_admitted_tracks_nested_context(self):
+        from llm.admission import is_current_context_admitted, mark_ollama_admitted
+
+        self.assertFalse(is_current_context_admitted())
+        with mark_ollama_admitted():
+            self.assertTrue(is_current_context_admitted())
+        self.assertFalse(is_current_context_admitted())

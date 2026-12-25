@@ -1,6 +1,7 @@
 """Unit-тести для BackupService."""
 import io
 import shutil
+import sqlite3
 import tarfile
 import tempfile
 from pathlib import Path
@@ -11,6 +12,15 @@ from django.test import TestCase, override_settings
 from backups.services import BackupService
 
 
+def _create_valid_sqlite_db(db_path: Path) -> None:
+    conn = sqlite3.connect(str(db_path))
+    try:
+        conn.execute('CREATE TABLE IF NOT EXISTS ping (id INTEGER PRIMARY KEY);')
+        conn.commit()
+    finally:
+        conn.close()
+
+
 class BackupServiceTests(TestCase):
     """Тести сервісу резервного копіювання."""
 
@@ -18,6 +28,13 @@ class BackupServiceTests(TestCase):
         """Тимчасовий каталог для backup-файлів."""
         self.temp_dir = tempfile.mkdtemp()
         self.service = BackupService(backup_dir=self.temp_dir)
+        pg_dump_patch = patch.object(
+            BackupService,
+            '_dump_postgresql',
+            side_effect=lambda p: Path(p).write_text('-- pg dump\n', encoding='utf-8'),
+        )
+        pg_dump_patch.start()
+        self.addCleanup(pg_dump_patch.stop)
 
     def tearDown(self):
         """Видалення тимчасового каталогу після тестів."""
@@ -93,19 +110,26 @@ class BackupServiceTests(TestCase):
         },
     )
     def test_restore_postgresql_uses_transactional_script(self):
-        """Restore пише BEGIN/COMMIT і не DROP-ає окремо до restore."""
+        """Restore пише BEGIN/DROP SCHEMA/GRANT/-- dump/COMMIT і викликає psql з ON_ERROR_STOP."""
         dump = Path(self.temp_dir) / 'dump.sql'
         dump.write_text('-- dump\n', encoding='utf-8')
-        with patch.object(self.service, '_run_psql') as mock_psql:
+        captured_sql = []
+
+        def fake_psql(*args):
+            idx = args.index('-f') + 1
+            captured_sql.append(Path(args[idx]).read_text(encoding='utf-8'))
+
+        with patch.object(self.service, '_run_psql', side_effect=fake_psql) as mock_psql:
             self.service._restore_postgresql(dump)
         mock_psql.assert_called_once()
         args = mock_psql.call_args.args
-        self.assertIn('-f', args)
-        script_path = Path(args[args.index('-f') + 1])
-        self.assertFalse(script_path.exists())
-        # Скрипт видаляється в finally; перевіряємо виклик із ON_ERROR_STOP.
         self.assertEqual(args[0], '-v')
         self.assertEqual(args[1], 'ON_ERROR_STOP=1')
+        script_path = Path(args[args.index('-f') + 1])
+        self.assertFalse(script_path.exists())
+        sql_text = captured_sql[0]
+        for expected in ('BEGIN;', 'DROP SCHEMA', 'GRANT', '-- dump', 'COMMIT;'):
+            self.assertIn(expected, sql_text)
 
     def test_create_backup_includes_media_when_requested(self):
         tmp_path = Path(self.temp_dir)
@@ -262,7 +286,7 @@ class BackupServiceTests(TestCase):
         service = BackupService(backup_dir=backup_dir)
 
         test_db = tmp_path / 'test.sqlite3'
-        test_db.write_bytes(b'sqlite format 3\x00')
+        _create_valid_sqlite_db(test_db)
 
         with override_settings(
             MEDIA_ROOT=str(media_dir),
@@ -432,7 +456,7 @@ class BackupServiceTests(TestCase):
         service = BackupService(backup_dir=backup_dir)
 
         test_db = tmp_path / 'test.sqlite3'
-        test_db.write_bytes(b'sqlite format 3\x00')
+        _create_valid_sqlite_db(test_db)
 
         with override_settings(
             DATABASES={'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': str(test_db)}},
@@ -459,7 +483,7 @@ class BackupServiceTests(TestCase):
         service = BackupService(backup_dir=backup_dir)
 
         test_db = tmp_path / 'test.sqlite3'
-        test_db.write_bytes(b'sqlite format 3\x00')
+        _create_valid_sqlite_db(test_db)
 
         with override_settings(
             MEDIA_ROOT=str(media_dir),
@@ -535,7 +559,7 @@ class BackupServiceTests(TestCase):
         service = BackupService(backup_dir=backup_dir)
 
         test_db = tmp_path / 'test.sqlite3'
-        test_db.write_bytes(b'sqlite format 3\x00')
+        _create_valid_sqlite_db(test_db)
 
         with override_settings(
             DATABASES={'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': str(test_db)}},
@@ -560,7 +584,7 @@ class BackupServiceTests(TestCase):
         service = BackupService(backup_dir=backup_dir)
 
         test_db = tmp_path / 'test.sqlite3'
-        test_db.write_bytes(b'sqlite format 3\x00')
+        _create_valid_sqlite_db(test_db)
 
         with override_settings(
             DATABASES={'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': str(test_db)}},
@@ -633,7 +657,7 @@ class BackupServiceTests(TestCase):
         service = BackupService(backup_dir=backup_dir)
 
         test_db = tmp_path / 'test.sqlite3'
-        test_db.write_bytes(b'sqlite format 3\x00')
+        _create_valid_sqlite_db(test_db)
 
         with override_settings(
             DATABASES={'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': str(test_db)}},
@@ -720,6 +744,146 @@ class BackupServiceTests(TestCase):
                     latest = service.find_latest_backup()
 
         self.assertEqual(latest, good_file)
+
+    def test_dump_sqlite_uses_online_backup_api_for_file_wal_db(self):
+        """dump_sqlite для файлової БД використовує sqlite3.backup() і зберігає WAL-записи."""
+        import sqlite3
+
+        from backups.engine.sqlite import dump_sqlite
+
+        tmp_path = Path(self.temp_dir)
+        src_db = tmp_path / 'live.sqlite3'
+        out_db = tmp_path / 'backup.sqlite3'
+
+        conn = sqlite3.connect(str(src_db))
+        conn.execute('PRAGMA journal_mode=WAL;')
+        conn.execute('CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT);')
+        conn.execute("INSERT INTO items (name) VALUES ('from-wal');")
+        conn.commit()
+        # Keep connection open in WAL mode while dumping
+        try:
+            dump_sqlite(out_db, {'NAME': str(src_db)})
+        finally:
+            conn.close()
+
+        check_conn = sqlite3.connect(str(out_db))
+        try:
+            integrity = check_conn.execute('PRAGMA integrity_check;').fetchone()[0]
+            rows = check_conn.execute('SELECT name FROM items;').fetchall()
+        finally:
+            check_conn.close()
+
+        self.assertEqual(integrity, 'ok')
+        self.assertEqual(rows, [('from-wal',)])
+
+    def test_restore_archive_stages_media_until_db_restore_succeeds(self):
+        """restore_archive не чіпає живий MEDIA_ROOT, якщо restore_dump_fn падає."""
+        import io
+        import tarfile
+
+        from backups.engine.archive import restore_archive
+
+        tmp_path = Path(self.temp_dir)
+        backup_dir = tmp_path / 'backups'
+        backup_dir.mkdir(parents=True, exist_ok=True)
+        media_root = tmp_path / 'media'
+        live_docs = media_root / 'workspace_documents' / '1'
+        live_docs.mkdir(parents=True, exist_ok=True)
+        live_file = live_docs / 'original.txt'
+        live_file.write_text('original-content', encoding='utf-8')
+
+        archive_path = backup_dir / 'test_restore.tar.gz'
+        with tarfile.open(archive_path, 'w:gz') as tar:
+            sql_bytes = b'SELECT 1;'
+            sql_info = tarfile.TarInfo('dump.sql')
+            sql_info.size = len(sql_bytes)
+            tar.addfile(sql_info, io.BytesIO(sql_bytes))
+
+            media_bytes = b'new-content'
+            media_info = tarfile.TarInfo('media/workspace_documents/1/new.txt')
+            media_info.size = len(media_bytes)
+            tar.addfile(media_info, io.BytesIO(media_bytes))
+
+        def failing_restore(_dump_file):
+            raise RuntimeError('db restore failed')
+
+        with override_settings(MEDIA_ROOT=str(media_root)):
+            with self.assertRaises(RuntimeError):
+                restore_archive(
+                    backup_dir=backup_dir,
+                    backup_path=archive_path,
+                    engine_type='postgresql',
+                    restore_dump_fn=failing_restore,
+                )
+
+            self.assertTrue(live_file.exists())
+            self.assertEqual(live_file.read_text(encoding='utf-8'), 'original-content')
+            self.assertFalse((live_docs / 'new.txt').exists())
+
+            restore_archive(
+                backup_dir=backup_dir,
+                backup_path=archive_path,
+                engine_type='postgresql',
+                restore_dump_fn=lambda _dump_file: None,
+            )
+            self.assertTrue((live_docs / 'new.txt').exists())
+            self.assertFalse(live_file.exists())
+
+    def test_delete_backup_evicts_meta_cache(self):
+        """delete_backup видаляє застарілий запис із _BACKUP_META_CACHE."""
+        import io
+        import tarfile
+
+        from backups.services import _BACKUP_META_CACHE
+
+        tmp_path = Path(self.temp_dir)
+        backup_dir = tmp_path / 'backups'
+        service = BackupService(backup_dir=backup_dir)
+        archive_path = backup_dir / 'cached_item.tar.gz'
+        with tarfile.open(archive_path, 'w:gz') as tar:
+            data = b'{"engine":"sqlite","has_media":false}'
+            info = tarfile.TarInfo('manifest.json')
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+
+        service.list_backups()
+        self.assertTrue(any(k[0] == str(archive_path) for k in _BACKUP_META_CACHE))
+
+        service.delete_backup('cached_item.tar.gz')
+        self.assertFalse(any(k[0] == str(archive_path) for k in _BACKUP_META_CACHE))
+
+    def test_run_psql_timeout_and_nonzero_exit(self):
+        import subprocess
+
+        from django.conf import settings
+
+        pg_db = {
+            'default': {
+                'ENGINE': 'django.db.backends.postgresql',
+                'NAME': 'test',
+                'USER': 'pg_user',
+            },
+        }
+        with patch.dict(settings.DATABASES, pg_db):
+            with patch('subprocess.run', side_effect=subprocess.TimeoutExpired('psql', 10)):
+                with self.assertRaises(RuntimeError):
+                    self.service._run_psql('-c', 'SELECT 1;')
+
+            fail_proc = type('Proc', (), {'returncode': 2, 'stderr': 'syntax error'})()
+            with patch('subprocess.run', return_value=fail_proc):
+                with self.assertRaises(RuntimeError):
+                    self.service._run_psql('-c', 'SELECT 1;')
+
+    def test_cross_engine_restore_rejected(self):
+        from django.db import connection
+
+        wrong_ext = 'sqlite_only.sqlite3' if connection.vendor == 'postgresql' else 'pg_only.sql'
+        wrong_dump = Path(self.temp_dir) / 'backups' / wrong_ext
+        wrong_dump.parent.mkdir(parents=True, exist_ok=True)
+        wrong_dump.write_text('-- wrong engine dump', encoding='utf-8')
+        service = BackupService(backup_dir=wrong_dump.parent)
+        with self.assertRaises(RuntimeError):
+            service.restore_backup(wrong_ext)
 
 
 

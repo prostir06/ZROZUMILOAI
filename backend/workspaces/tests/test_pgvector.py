@@ -249,6 +249,9 @@ class PgvectorSearchTests(SimpleTestCase):
 
     @patch('workspaces.rag.vector_search.transaction')
     def test_configure_hnsw_session_runs_iterative_scan_and_ef_search(self, mock_tx):
+        from workspaces.rag.vector_search import _HNSW_CAPS
+
+        _HNSW_CAPS.update({'iterative_scan': None, 'ef_search': None})
         mock_tx.atomic.return_value.__enter__ = MagicMock()
         mock_tx.atomic.return_value.__exit__ = MagicMock(return_value=False)
         cursor = MagicMock()
@@ -267,6 +270,9 @@ class PgvectorSearchTests(SimpleTestCase):
 
     @patch('workspaces.rag.vector_search.transaction')
     def test_configure_hnsw_session_falls_back_when_iterative_scan_unsupported(self, mock_tx):
+        from workspaces.rag.vector_search import _HNSW_CAPS
+
+        _HNSW_CAPS.update({'iterative_scan': None, 'ef_search': None})
         mock_tx.atomic.return_value.__enter__ = MagicMock()
         mock_tx.atomic.return_value.__exit__ = MagicMock(return_value=False)
         cursor = MagicMock()
@@ -349,3 +355,64 @@ class PostgresTrgmSearchTests(TestCase):
         self.assertEqual(len(results), 1)
         self.assertEqual(results[0]['document_name'], 'enrollment.txt')
         self.assertGreater(results[0]['score'], 0.0)
+
+
+class TestPgvectorRealDatabaseIsolation(TestCase):
+    """Інтеграційна перевірка tenant/status ізоляції на реальному PostgreSQL + pgvector."""
+
+    @unittest.skipUnless(connection.vendor == 'postgresql', 'Requires PostgreSQL + pgvector')
+    def test_pgvector_search_isolates_workspace_and_failed_docs(self):
+        from django.conf import settings
+
+        from workspaces.models import Workspace, WorkspaceDocument
+
+        dims = settings.RAG_EMBED_DIMENSIONS
+        query_vec = [1.0] + [0.0] * (dims - 1)
+        ws_a = Workspace.objects.create(name='PgIsoA', model_names=['llama3'])
+        ws_b = Workspace.objects.create(name='PgIsoB', model_names=['llama3'])
+
+        doc_a_ready = WorkspaceDocument.objects.create(
+            workspace=ws_a,
+            original_filename='a_ready.txt',
+            status=WorkspaceDocument.Status.READY,
+            file_size=32,
+        )
+        doc_a_failed = WorkspaceDocument.objects.create(
+            workspace=ws_a,
+            original_filename='a_failed.txt',
+            status=WorkspaceDocument.Status.FAILED,
+            file_size=32,
+        )
+        doc_b_ready = WorkspaceDocument.objects.create(
+            workspace=ws_b,
+            original_filename='b_ready.txt',
+            status=WorkspaceDocument.Status.READY,
+            file_size=32,
+        )
+
+        DocumentChunk.objects.create(
+            workspace=ws_a,
+            document=doc_a_ready,
+            chunk_index=0,
+            content='Allowed A ready chunk',
+            embedding=query_vec,
+        )
+        DocumentChunk.objects.create(
+            workspace=ws_a,
+            document=doc_a_failed,
+            chunk_index=0,
+            content='Disallowed A failed chunk',
+            embedding=query_vec,
+        )
+        DocumentChunk.objects.create(
+            workspace=ws_b,
+            document=doc_b_ready,
+            chunk_index=0,
+            content='Disallowed B ready chunk',
+            embedding=query_vec,
+        )
+
+        results = search_with_pgvector(ws_a, query_vec, top_k=5)
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]['document_name'], 'a_ready.txt')
+        self.assertEqual(results[0]['content'], 'Allowed A ready chunk')

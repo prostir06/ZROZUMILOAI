@@ -754,4 +754,53 @@ describe('ChatPage RTL interactions', () => {
     expect(screen.queryByText(/Шматок із Чату A/)).not.toBeInTheDocument();
     expect(updateChatSpy).not.toHaveBeenCalled();
   });
+
+  it('strips empty assistant placeholder on stop before first token and flushes autosave on unmount', async () => {
+    vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({ isAdmin: true });
+    vi.spyOn(WorkspaceContextModule, 'useWorkspaces').mockReturnValue({
+      workspaces: [SAMPLE_WORKSPACE],
+    });
+    vi.spyOn(api, 'getChat').mockResolvedValue({
+      id: 401,
+      title: 'Тест зупинки',
+      model: 'llama3.2:latest',
+      workspace: 10,
+      messages: [{ role: 'user', content: 'Перше питання' }],
+    });
+    const updateChatSpy = vi.spyOn(api, 'updateChat').mockResolvedValue({ id: 401 });
+    let capturedSignal;
+    let rejectStream;
+    vi.spyOn(api, 'chatStream').mockImplementation((_model, _msgs, _onChunk, _ws, opts) => {
+      capturedSignal = opts?.signal;
+      return new Promise((_, reject) => {
+        rejectStream = reject;
+      });
+    });
+
+    const { unmount } = renderChatAt('/chat/401');
+    expect(await screen.findByText('Перше питання')).toBeInTheDocument();
+
+    const textarea = screen.getByLabelText('Текст повідомлення');
+    fireEvent.change(textarea, { target: { value: 'Друге питання' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Надіслати' }));
+
+    const stopButton = await screen.findByRole('button', { name: 'Зупинити генерацію відповіді' });
+    fireEvent.click(stopButton);
+    expect(capturedSignal?.aborted).toBe(true);
+
+    const abortErr = new DOMException('Aborted', 'AbortError');
+    rejectStream(abortErr);
+
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Зупинити генерацію відповіді' })).not.toBeInTheDocument());
+
+    // Unmount immediately before the 500ms debounce fires — pending autosave must flush without empty assistant msg
+    unmount();
+
+    await waitFor(() => expect(updateChatSpy).toHaveBeenCalledTimes(1));
+    const [, savedPayload] = updateChatSpy.mock.calls[0];
+    expect(savedPayload.messages).toEqual([
+      { role: 'user', content: 'Перше питання' },
+      { role: 'user', content: 'Друге питання' },
+    ]);
+  });
 });

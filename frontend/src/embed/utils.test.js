@@ -11,7 +11,6 @@ import {
   readEmbedFeedbackClick,
   safeJson,
   sanitizeColor,
-  sanitizeTitle,
   truncateText,
 } from './utils.js';
 
@@ -73,8 +72,8 @@ describe('buildAuthHeader', () => {
     expect(buildAuthHeader({ widgetToken: 'wt_abc' })).toBe('Widget-Token wt_abc');
   });
 
-  it('api key', () => {
-    expect(buildAuthHeader({ apiKey: 'zai_key' })).toBe('Api-Key zai_key');
+  it('ігнорує apiKey (підтримується лише widgetToken)', () => {
+    expect(buildAuthHeader({ apiKey: 'zai_key' })).toBe('');
   });
 
   it('без config — порожній рядок', () => {
@@ -83,7 +82,6 @@ describe('buildAuthHeader', () => {
 
   it('відхиляє не-ISO-8859-1 токени (наприклад кириличні плейсхолдери)', () => {
     expect(buildAuthHeader({ widgetToken: 'wt_ВАШ_TOKEN' })).toBe('');
-    expect(buildAuthHeader({ apiKey: 'ключ' })).toBe('');
   });
 });
 
@@ -124,19 +122,9 @@ describe('sanitizeColor', () => {
   });
 });
 
-describe('sanitizeTitle', () => {
-  it('прибирає HTML-символи', () => {
-    expect(sanitizeTitle('<script>')).toBe('script');
-  });
-
-  it('повертає значення за замовчуванням', () => {
-    expect(sanitizeTitle('')).toBe('Підтримка');
-  });
-});
-
 describe('safeJson', () => {
-  it('логає зіпсований JSON і повертає fallback', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  it('логує попередження та повертає fallback для зіпсованого JSON', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const response = {
       json: async () => {
         throw new Error('bad json');
@@ -146,8 +134,8 @@ describe('safeJson', () => {
     await expect(safeJson(response, { error: 'fallback' })).resolves.toEqual({
       error: 'fallback',
     });
-    expect(warn).toHaveBeenCalled();
-    warn.mockRestore();
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+    warnSpy.mockRestore();
   });
 });
 

@@ -14,8 +14,8 @@ test.describe('Embed Widget (Shadow DOM + iframe + postMessage)', () => {
       body: JSON.stringify({
         workspace: { id: 1, name: 'Demo WS' },
         model: 'gemma3',
-        embed_greeting: 'Вітаю у віджеті!',
-        embed_faq_questions: [],
+        greeting: 'Вітаю у віджеті!',
+        faq_questions: ['Як почати?'],
       }),
     }));
 
@@ -54,6 +54,8 @@ test.describe('Embed Widget (Shadow DOM + iframe + postMessage)', () => {
     await expect(iframe).toBeVisible();
 
     const frame = page.frameLocator('#zrozumiloai-widget-root >> iframe.panel');
+    await expect(frame.locator('#embed-greeting')).toContainText('Вітаю у віджеті!');
+    await expect(frame.getByRole('button', { name: 'Як почати?' })).toBeVisible();
     const embedInput = frame.locator('#embed-input');
     await expect(embedInput).toBeEnabled();
 

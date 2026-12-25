@@ -7,6 +7,7 @@ from rest_framework.exceptions import ValidationError
 
 from ollama_proxy.ollama_utils import (
     normalize_model_name,
+    normalize_ollama_options,
     parse_ollama_error,
     raise_for_ollama_status,
     sanitize_messages_for_ollama,
@@ -50,3 +51,29 @@ class OllamaUtilsTests(SimpleTestCase):
             raise_for_ollama_status(response)
 
         self.assertIn('model is required', str(ctx.exception))
+
+    def test_normalize_ollama_options_boundaries_and_invalid(self):
+        self.assertIsNone(normalize_ollama_options(None))
+        self.assertIsNone(normalize_ollama_options({}))
+
+        valid = normalize_ollama_options({
+            'temperature': '0.5',
+            'num_predict': 1,
+            'num_ctx': 256,
+        })
+        self.assertEqual(valid, {'temperature': 0.5, 'num_predict': 1, 'num_ctx': 256})
+
+        upper = normalize_ollama_options({'num_predict': 2048, 'num_ctx': 8192})
+        self.assertEqual(upper, {'num_predict': 2048, 'num_ctx': 8192})
+
+        for bad in (
+            {'temperature': 'nan-str'},
+            {'num_predict': 0},
+            {'num_predict': 2049},
+            {'num_predict': 'abc'},
+            {'num_ctx': 255},
+            {'num_ctx': 8193},
+            {'num_ctx': 'xyz'},
+        ):
+            with self.assertRaises(ValidationError):
+                normalize_ollama_options(bad)

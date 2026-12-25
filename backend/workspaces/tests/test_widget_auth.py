@@ -151,3 +151,53 @@ class WidgetChatLastUsedDebounceTests(APITestCase):
             self.assertEqual(resp3.status_code, status.HTTP_200_OK)
             self.token.refresh_from_db()
             self.assertGreater(self.token.last_used_at, old_ts)
+
+
+class WidgetTokenListCreateApiTests(APITestCase):
+    """Тести створення, перегляду, ACL (curator 403) і cross-workspace DELETE для WidgetToken."""
+
+    def setUp(self):
+        self.admin = User.objects.create_user(
+            username='admin_wt_lc',
+            password='pass',
+            is_staff=True,
+        )
+        self.curator = User.objects.create_user(
+            username='curator_wt_lc',
+            password='pass',
+        )
+        self.ws_a = Workspace.objects.create(name='WS A', model_names=['llama3'])
+        self.ws_b = Workspace.objects.create(name='WS B', model_names=['llama3'])
+        self.ws_a.curators.add(self.curator)
+        self.url_a = reverse('workspace_widget_tokens', kwargs={'workspace_id': self.ws_a.pk})
+
+    def test_admin_create_and_list_tokens(self):
+        self.client.force_authenticate(user=self.admin)
+        create_resp = self.client.post(self.url_a, {'label': 'Moodle'}, format='json')
+        self.assertEqual(create_resp.status_code, status.HTTP_201_CREATED)
+        self.assertTrue(create_resp.data['token'].startswith('wt_'))
+        self.assertEqual(create_resp.data['label'], 'Moodle')
+
+        list_resp = self.client.get(self.url_a)
+        self.assertEqual(list_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(list_resp.data), 1)
+        self.assertEqual(list_resp.data[0]['label'], 'Moodle')
+
+    def test_curator_forbidden_from_widget_tokens(self):
+        self.client.force_authenticate(user=self.curator)
+        self.assertEqual(self.client.get(self.url_a).status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(
+            self.client.post(self.url_a, {'label': 'x'}, format='json').status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+    def test_cross_workspace_delete_returns_404(self):
+        _raw, token_b = WidgetToken.create_for_workspace(self.ws_b, label='B')
+        self.client.force_authenticate(user=self.admin)
+        url = reverse(
+            'workspace_widget_token_delete',
+            kwargs={'workspace_id': self.ws_a.pk, 'token_id': token_b.pk},
+        )
+        resp = self.client.delete(url)
+        self.assertEqual(resp.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertTrue(WidgetToken.objects.filter(pk=token_b.pk).exists())

@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../api/client';
+import { NotificationProvider } from '../context/NotificationContext';
 import BackupPage from './BackupPage';
 
 const SAMPLE_BACKUPS = [
@@ -69,15 +70,20 @@ describe('BackupPage', () => {
       .mockResolvedValueOnce({ backups: SAMPLE_BACKUPS })
       .mockResolvedValueOnce({ backups: [] });
     const deleteBackupSpy = vi.spyOn(api, 'deleteBackup').mockResolvedValue({});
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
 
-    render(<BackupPage />);
+    render(
+      <NotificationProvider>
+        <BackupPage />
+      </NotificationProvider>,
+    );
 
     await waitFor(() => {
       expect(screen.getByText('backup-2026-01-01.sqlite3')).toBeInTheDocument();
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'Видалити' }));
+    const dialog = await screen.findByRole('alertdialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Видалити' }));
 
     await waitFor(() => {
       expect(deleteBackupSpy).toHaveBeenCalledWith('backup-2026-01-01.sqlite3');
@@ -88,15 +94,20 @@ describe('BackupPage', () => {
   it('does not delete backup when confirmation is cancelled', async () => {
     vi.spyOn(api, 'getBackups').mockResolvedValue({ backups: SAMPLE_BACKUPS });
     const deleteBackupSpy = vi.spyOn(api, 'deleteBackup').mockResolvedValue({});
-    vi.spyOn(window, 'confirm').mockReturnValue(false);
 
-    render(<BackupPage />);
+    render(
+      <NotificationProvider>
+        <BackupPage />
+      </NotificationProvider>,
+    );
 
     await waitFor(() => {
       expect(screen.getByText('backup-2026-01-01.sqlite3')).toBeInTheDocument();
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'Видалити' }));
+    const dialog = await screen.findByRole('alertdialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Скасувати' }));
 
     expect(deleteBackupSpy).not.toHaveBeenCalled();
   });

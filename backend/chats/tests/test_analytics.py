@@ -720,3 +720,18 @@ class WorkspaceKnowledgeGapResolveApiTests(APITestCase):
         response = self.client.patch(missing_url, {'resolved': True})
         self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
 
+    def test_resolve_gap_rejects_invalid_bool_and_preserves_resolved_at(self):
+        """Невалідне значення resolved дає 400, а повторний resolved=True не перезаписує resolved_at."""
+        self.client.force_authenticate(user=self.teacher)
+        for bad in ([False], None, 'invalid'):
+            bad_res = self.client.patch(self.resolve_url, {'resolved': bad}, format='json')
+            self.assertEqual(bad_res.status_code, status.HTTP_400_BAD_REQUEST)
+
+        first = self.client.patch(self.resolve_url, {'resolved': True}, format='json')
+        self.assertEqual(first.status_code, status.HTTP_200_OK)
+        first_ts = first.data['resolved_at']
+
+        second = self.client.patch(self.resolve_url, {'resolved': True}, format='json')
+        self.assertEqual(second.status_code, status.HTTP_200_OK)
+        self.assertEqual(second.data['resolved_at'], first_ts)
+

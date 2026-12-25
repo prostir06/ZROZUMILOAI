@@ -24,7 +24,7 @@ describe('DashboardPage observability cards', () => {
       base_url: 'http://ollama:11434',
     });
     vi.spyOn(api, 'getModels').mockResolvedValue({ models: [] });
-    vi.spyOn(api, 'getWorkspaceChatLogs').mockResolvedValue({ count: 3, results: [] });
+    vi.spyOn(api, 'getUnresolvedHandoffCount').mockResolvedValue({ count: 3 });
   });
 
   afterEach(() => {
@@ -51,11 +51,7 @@ describe('DashboardPage observability cards', () => {
       expect(screen.getByTestId('dashboard-card-celery')).toBeInTheDocument();
     });
 
-    expect(api.getWorkspaceChatLogs).toHaveBeenCalledWith({
-      needsHandoff: true,
-      isResolved: false,
-      limit: 1,
-    });
+    expect(api.getUnresolvedHandoffCount).toHaveBeenCalledTimes(1);
 
     const celeryCard = screen.getByTestId('dashboard-card-celery');
     expect(celeryCard).toHaveTextContent('Активний');

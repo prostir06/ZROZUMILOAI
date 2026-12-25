@@ -12,23 +12,19 @@ class ScheduleDocumentIngestTests(SimpleTestCase):
 
     @override_settings(CELERY_TASK_ALWAYS_EAGER=False)
     @patch('workspaces.rag.tasks._enqueue_celery', return_value=False)
-    @patch('workspaces.rag.tasks.threading.Thread')
+    @patch('workspaces.rag.tasks._FALLBACK_INGEST_POOL.submit')
     @patch('workspaces.rag.tasks.transaction.on_commit')
     def test_schedule_falls_back_to_thread(
         self,
         mock_on_commit,
-        mock_thread_cls,
+        mock_submit,
         _mock_celery,
     ):
         schedule_document_ingest(42)
         mock_on_commit.assert_called_once()
         callback = mock_on_commit.call_args[0][0]
         callback()
-        mock_thread_cls.assert_called_once()
-        kwargs = mock_thread_cls.call_args.kwargs
-        self.assertEqual(kwargs['args'], (42, '-'))
-        self.assertTrue(kwargs['daemon'])
-        mock_thread_cls.return_value.start.assert_called_once()
+        mock_submit.assert_called_once_with(ingest_document_by_id, 42, '-')
 
     @override_settings(CELERY_TASK_ALWAYS_EAGER=True)
     @patch('workspaces.rag.tasks._enqueue_thread')
@@ -122,6 +118,73 @@ class IngestDocumentByIdTests(SimpleTestCase):
                 result = ingest_document_by_id(5, reraise_transient=True)
         self.assertFalse(result['ok'])
         self.assertIn('bad pdf', result['error'])
+
+
+from django.test import TestCase  # noqa: E402
+
+from workspaces.models import DocumentChunk, Workspace, WorkspaceDocument  # noqa: E402
+from workspaces.rag.tasks import ingest_document_task  # noqa: E402
+
+
+class IngestDocumentTaskFailurePurgeTests(TestCase):
+    """DB-тести: permanent 404 або вичерпання retry позначає документ FAILED і очищує чанки."""
+
+    def setUp(self):
+        self.ws = Workspace.objects.create(name='Task Purge WS', model_names=['llama3'])
+        self.doc = WorkspaceDocument.objects.create(
+            workspace=self.ws,
+            original_filename='doc.txt',
+            status=WorkspaceDocument.Status.PROCESSING,
+        )
+        DocumentChunk.objects.create(
+            workspace=self.ws,
+            document=self.doc,
+            chunk_index=0,
+            content='stale chunk',
+            embedding=[0.0] * 768,
+        )
+
+    def test_permanent_http_404_marks_failed_and_purges_chunks(self):
+        import requests
+
+        resp = MagicMock(status_code=404)
+        err = requests.HTTPError('404 Not Found', response=resp)
+
+        with (
+            patch('workspaces.rag.tasks.close_old_connections'),
+            patch('workspaces.rag.service.ingest_workspace_document', side_effect=err),
+        ):
+            result = ingest_document_task.apply(args=[self.doc.pk]).get()
+
+        self.assertFalse(result['ok'])
+        self.doc.refresh_from_db()
+        self.assertEqual(self.doc.status, WorkspaceDocument.Status.FAILED)
+        self.assertFalse(DocumentChunk.objects.filter(document=self.doc).exists())
+
+    def test_max_retries_exhausted_marks_failed_and_purges_chunks(self):
+        import tempfile
+
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from django.test import override_settings
+
+        with tempfile.TemporaryDirectory() as tmp_media:
+            with override_settings(MEDIA_ROOT=tmp_media):
+                self.doc.file = SimpleUploadedFile('doc.txt', b'hello rag')
+                self.doc.save(update_fields=['file'])
+                with (
+                    patch('workspaces.rag.tasks.close_old_connections'),
+                    patch(
+                        'workspaces.rag.ingest.extract_text_from_file',
+                        side_effect=ConnectionError('ollama down'),
+                    ),
+                ):
+                    with patch.object(ingest_document_task, 'max_retries', 0):
+                        result = ingest_document_task.apply(args=[self.doc.pk]).get()
+
+        self.assertFalse(result['ok'])
+        self.doc.refresh_from_db()
+        self.assertEqual(self.doc.status, WorkspaceDocument.Status.FAILED)
+        self.assertFalse(DocumentChunk.objects.filter(document=self.doc).exists())
 
     def test_is_permanent_http_error_distinguishes_4xx_from_5xx(self):
         import requests

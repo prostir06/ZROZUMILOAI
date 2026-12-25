@@ -215,4 +215,20 @@ class TelegramPollerTests(TransactionTestCase):
         self.assertIsNotNone(cached_ts)
         self.assertGreater(float(cached_ts), 0.0)
 
+    def test_run_telegram_bots_command_handles_keyboard_interrupt(self):
+        from io import StringIO
+
+        from django.core.management import call_command
+
+        out = StringIO()
+        with patch('workspaces.management.commands.run_telegram_bots.TelegramBotManager') as mock_mgr_cls:
+            mock_mgr = MagicMock()
+            mock_mgr.run.side_effect = KeyboardInterrupt()
+            mock_mgr_cls.return_value = mock_mgr
+            call_command('run_telegram_bots', stdout=out)
+
+        mock_mgr.run.assert_called_once()
+        mock_mgr.stop.assert_called_once()
+        self.assertIn('Telegram Bot Poller завершив роботу', out.getvalue())
+
 

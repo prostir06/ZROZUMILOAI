@@ -278,3 +278,72 @@ class HybridSearchWorkspaceDocumentsTests(TestCase):
     def test_neither_succeeds_returns_empty(self, _mock_embed, _mock_fulltext):
         results = search_workspace_documents(self.workspace, 'none', top_k=5)
         self.assertEqual(results, [])
+
+
+class TestFulltextAndPythonCrossTenantIsolation(TestCase):
+    """Перевірка cross-tenant та status-ізоляції у fulltext, python_search і search_context."""
+
+    def setUp(self):
+        super().setUp()
+        self.ws_a = Workspace.objects.create(name='Tenant A')
+        self.ws_b = Workspace.objects.create(name='Tenant B')
+
+        self.doc_a_ready = WorkspaceDocument.objects.create(
+            workspace=self.ws_a,
+            original_filename='tenant_a.txt',
+            status=WorkspaceDocument.Status.READY,
+        )
+        self.doc_a_failed = WorkspaceDocument.objects.create(
+            workspace=self.ws_a,
+            original_filename='tenant_a_failed.txt',
+            status=WorkspaceDocument.Status.FAILED,
+        )
+        self.doc_b_ready = WorkspaceDocument.objects.create(
+            workspace=self.ws_b,
+            original_filename='tenant_b.txt',
+            status=WorkspaceDocument.Status.READY,
+        )
+
+        vec = [1.0] + [0.0] * 767
+        DocumentChunk.objects.create(
+            workspace=self.ws_a,
+            document=self.doc_a_ready,
+            chunk_index=0,
+            content='Секретний токен alpha для першого простору.',
+            embedding=vec,
+        )
+        DocumentChunk.objects.create(
+            workspace=self.ws_a,
+            document=self.doc_a_failed,
+            chunk_index=0,
+            content='Секретний токен alpha зі зламаного документа.',
+            embedding=vec,
+        )
+        DocumentChunk.objects.create(
+            workspace=self.ws_b,
+            document=self.doc_b_ready,
+            chunk_index=0,
+            content='Секретний токен alpha чужого простору B.',
+            embedding=vec,
+        )
+
+    def test_fulltext_isolates_tenant_and_failed_docs(self):
+        results = search_with_fulltext(self.ws_a, 'Секретний токен alpha', top_k=10)
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]['document_name'], 'tenant_a.txt')
+
+    def test_python_vector_search_isolates_tenant_and_failed_docs(self):
+        from workspaces.rag.python_search import search_with_python
+
+        query_vec = [1.0] + [0.0] * 767
+        results = search_with_python(self.ws_a, query_vec, top_k=10)
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]['document_name'], 'tenant_a.txt')
+
+    @override_settings(RAG_ENABLED=True, RAG_TOP_K=5)
+    @patch('workspaces.rag.search_context.uses_pgvector', return_value=False)
+    @patch('workspaces.rag.search_context.cached_query_embedding', return_value=[1.0] + [0.0] * 767)
+    def test_search_context_isolates_tenant_and_failed_docs(self, _mock_embed, _mock_pg):
+        results = search_workspace_documents(self.ws_a, 'Секретний токен alpha', top_k=5)
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]['document_name'], 'tenant_a.txt')

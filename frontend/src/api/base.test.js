@@ -25,7 +25,10 @@ describe('ApiBase error resilience', () => {
     const config = await api.getAuthConfig();
 
     expect(config).toEqual({ allow_registration: true });
-    expect(globalThis.fetch).toHaveBeenCalledWith('/api/auth/config/');
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      '/api/auth/config/',
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
   });
 
   it('getAuthConfig returns fallback config when response is not ok', async () => {
@@ -315,5 +318,23 @@ describe('ApiBase error resilience', () => {
     const api = new BaseApiClient();
     await expect(api.request('/auth/me/')).rejects.toThrow('Unauthorized');
     expect(storage.get('refresh_token')).toBe('valid-refresh');
+  });
+
+  it('attaches a default AbortSignal when caller omits signal', async () => {
+    globalThis.localStorage = {
+      getItem: () => null,
+      setItem: () => {},
+      removeItem: () => {},
+    };
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200 });
+    globalThis.fetch = fetchMock;
+
+    const api = new BaseApiClient();
+    await api.request('/health/');
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/health/',
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
   });
 });
