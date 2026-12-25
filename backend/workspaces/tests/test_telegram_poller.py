@@ -231,4 +231,29 @@ class TelegramPollerTests(TransactionTestCase):
         mock_mgr.stop.assert_called_once()
         self.assertIn('Telegram Bot Poller завершив роботу', out.getvalue())
 
+    @patch("workspaces.telegram.poller.handle_telegram_update")
+    def test_worker_retries_update_after_transient_database_error(self, mock_handle):
+        from django.db import DatabaseError
+
+        cache.delete(f"tg:upd:{self.bot.id}:77")
+        self.client_mock.get_updates.return_value = {
+            "ok": True,
+            "result": [{"update_id": 77, "message": {"text": "retry me"}}],
+        }
+        mock_handle.side_effect = [DatabaseError("deadlock"), None]
+
+        worker = TelegramBotWorker(bot_id=self.bot.id, client=self.client_mock)
+        worker.step()
+
+        self.bot.refresh_from_db()
+        self.assertEqual(self.bot.last_update_id, 0)
+        self.assertIsNone(cache.get(f"tg:upd:{self.bot.id}:77"))
+
+        worker.step()
+
+        self.bot.refresh_from_db()
+        self.assertEqual(self.bot.last_update_id, 77)
+        self.assertEqual(mock_handle.call_count, 2)
+        cache.delete(f"tg:upd:{self.bot.id}:77")
+
 

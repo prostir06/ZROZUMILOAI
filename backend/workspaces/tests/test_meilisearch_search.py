@@ -57,12 +57,39 @@ class MeilisearchHelperTests(SimpleTestCase):
         for bad in (
             'http://127.0.0.1:7700',
             'http://169.254.169.254/latest/meta-data/',
+            'https://100.64.0.1:7700',
             'http://ollama:11434',
             'http://meili.local.openedx.io:7700',
             'ftp://meili.example.com',
         ):
             with self.assertRaises(ValueError):
                 validate_meilisearch_url(bad)
+
+    @patch(
+        'workspaces.rag.meilisearch_search.socket.getaddrinfo',
+        side_effect=OSError('DNS resolution failed'),
+    )
+    def test_validate_meilisearch_url_raises_on_dns_oserror(self, _mock_getaddrinfo):
+        with self.assertRaises(ValueError):
+            validate_meilisearch_url('https://nonexistent.invalid')
+
+    def test_get_meili_client_blocks_http_redirects(self):
+        import requests
+
+        from workspaces.rag.meilisearch_search import _get_meili_client
+
+        _get_meili_client.cache_clear()
+        client = _get_meili_client('https://search.example.com', 'k', 2.0)
+        redirect_resp = MagicMock(status_code=302)
+        with patch.object(
+            client._no_redirect_session,
+            'request',
+            return_value=redirect_resp,
+        ) as mock_request:
+            with self.assertRaises(requests.exceptions.TooManyRedirects):
+                client.http.send_request(requests.post, 'indexes/idx/search', {'q': 'hi'})
+        self.assertFalse(mock_request.call_args.kwargs['allow_redirects'])
+        _get_meili_client.cache_clear()
 
     @patch('workspaces.rag.meilisearch_search.socket.getaddrinfo')
     def test_validate_meilisearch_url_blocks_dns_resolving_to_private_or_metadata_ip(

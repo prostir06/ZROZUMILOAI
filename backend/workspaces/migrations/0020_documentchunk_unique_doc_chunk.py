@@ -3,6 +3,14 @@ from django.db import migrations, models
 
 
 def create_unique_doc_chunk_index(apps, schema_editor):
+    # Дедуплікація можливих дублікатів (document_id, chunk_index) перед створенням UNIQUE індексу.
+    schema_editor.execute(
+        'DELETE FROM workspaces_documentchunk '
+        'WHERE id NOT IN ('
+        '  SELECT MAX(id) FROM workspaces_documentchunk '
+        '  GROUP BY document_id, chunk_index'
+        ');',
+    )
     schema_editor.execute(
         'CREATE UNIQUE INDEX IF NOT EXISTS uniq_document_chunk_index '
         'ON workspaces_documentchunk (document_id, chunk_index);',

@@ -161,7 +161,11 @@
     let loadTimeoutId = null;
     const embedOrigin = (function resolveEmbedOrigin() {
       try {
-        return new URL(config.embedUrl, scriptOrigin).origin;
+        const parsed = new URL(config.embedUrl, scriptOrigin);
+        if (!['http:', 'https:'].includes(parsed.protocol)) {
+          return scriptOrigin;
+        }
+        return parsed.origin;
       } catch (error) {
         console.warn('[ZrozumiloAI] Некоректний embedOrigin, використано scriptOrigin:', error);
         return scriptOrigin;

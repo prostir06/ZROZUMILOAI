@@ -159,6 +159,11 @@ class BackupCrudRealTests(APITestCase):
                     '_dump_postgresql',
                     side_effect=lambda p: p.write_text('-- pg dump\n', encoding='utf-8'),
                 ),
+                patch.object(
+                    BackupService,
+                    '_dump_sqlite',
+                    side_effect=lambda p: p.write_bytes(b'SQLite format 3\x00'),
+                ),
             ):
                 self.client.force_authenticate(user=self.admin)
 

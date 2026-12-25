@@ -2,7 +2,7 @@
 import logging
 
 from django.conf import settings
-from django.db import DatabaseError, connection, transaction
+from django.db import DatabaseError, ProgrammingError, connection, transaction
 from pgvector.django import CosineDistance
 
 from ..models import DocumentChunk, WorkspaceDocument
@@ -16,29 +16,27 @@ _HNSW_CAPS = {'iterative_scan': None, 'ef_search': None}
 def _configure_hnsw_session(cursor, top_k):
     """Налаштувати HNSW iterative_scan (pgvector >= 0.8) і ef_search для multi-tenant recall."""
     ef_search = max(100, int(top_k) * 10)
-    if _HNSW_CAPS['iterative_scan'] is not False:
+    if _HNSW_CAPS['iterative_scan'] is None:
         try:
-            if _HNSW_CAPS['iterative_scan'] is None:
-                with transaction.atomic():
-                    cursor.execute("SET LOCAL hnsw.iterative_scan = 'relaxed_order'")
-                _HNSW_CAPS['iterative_scan'] = True
-            else:
+            with transaction.atomic():
                 cursor.execute("SET LOCAL hnsw.iterative_scan = 'relaxed_order'")
-        except DatabaseError as exc:
+            _HNSW_CAPS['iterative_scan'] = True
+        except ProgrammingError as exc:
             _HNSW_CAPS['iterative_scan'] = False
             logger.debug('hnsw.iterative_scan unsupported: %s', exc)
+    elif _HNSW_CAPS['iterative_scan'] is True:
+        cursor.execute("SET LOCAL hnsw.iterative_scan = 'relaxed_order'")
 
-    if _HNSW_CAPS['ef_search'] is not False:
+    if _HNSW_CAPS['ef_search'] is None:
         try:
-            if _HNSW_CAPS['ef_search'] is None:
-                with transaction.atomic():
-                    cursor.execute('SET LOCAL hnsw.ef_search = %s', [ef_search])
-                _HNSW_CAPS['ef_search'] = True
-            else:
+            with transaction.atomic():
                 cursor.execute('SET LOCAL hnsw.ef_search = %s', [ef_search])
-        except DatabaseError as exc:
+            _HNSW_CAPS['ef_search'] = True
+        except ProgrammingError as exc:
             _HNSW_CAPS['ef_search'] = False
             logger.debug('hnsw.ef_search unsupported: %s', exc)
+    elif _HNSW_CAPS['ef_search'] is True:
+        cursor.execute('SET LOCAL hnsw.ef_search = %s', [ef_search])
 
 
 def uses_pgvector():

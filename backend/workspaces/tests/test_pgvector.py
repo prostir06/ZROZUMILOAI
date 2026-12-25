@@ -3,7 +3,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from django.contrib.postgres.indexes import GinIndex
-from django.db import DatabaseError, connection, migrations
+from django.db import DatabaseError, ProgrammingError, connection, migrations
 from django.db.migrations.loader import MigrationLoader
 from django.test import SimpleTestCase, TestCase, override_settings
 from pgvector.django import HnswIndex
@@ -276,15 +276,30 @@ class PgvectorSearchTests(SimpleTestCase):
         mock_tx.atomic.return_value.__enter__ = MagicMock()
         mock_tx.atomic.return_value.__exit__ = MagicMock(return_value=False)
         cursor = MagicMock()
-        cursor.execute.side_effect = [DatabaseError('unrecognized parameter'), None]
+        cursor.execute.side_effect = [ProgrammingError('unrecognized parameter'), None]
 
         _configure_hnsw_session(cursor, top_k=15)
 
+        self.assertFalse(_HNSW_CAPS['iterative_scan'])
+        self.assertTrue(_HNSW_CAPS['ef_search'])
         self.assertEqual(cursor.execute.call_count, 2)
         self.assertEqual(
             cursor.execute.call_args_list[1].args,
             ('SET LOCAL hnsw.ef_search = %s', [150]),
         )
+
+    def test_configure_hnsw_session_propagates_transient_db_error_without_poisoning_caps(self):
+        from workspaces.rag.vector_search import _HNSW_CAPS
+
+        _HNSW_CAPS.update({'iterative_scan': True, 'ef_search': True})
+        cursor = MagicMock()
+        cursor.execute.side_effect = DatabaseError('connection reset')
+
+        with self.assertRaises(DatabaseError):
+            _configure_hnsw_session(cursor, top_k=5)
+
+        self.assertTrue(_HNSW_CAPS['iterative_scan'])
+        self.assertTrue(_HNSW_CAPS['ef_search'])
 
     @patch('workspaces.rag.vector_search._configure_hnsw_session')
     @patch('workspaces.rag.vector_search.connection')

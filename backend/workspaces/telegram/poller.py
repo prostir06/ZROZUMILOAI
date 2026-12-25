@@ -187,6 +187,11 @@ class TelegramBotWorker(threading.Thread):
                         handle_telegram_update(bot, update, client=self.client)
                     except DatabaseError as db_exc:
                         logger.exception("Transient DB error handling update in bot %s: %s", self.bot_id, db_exc)
+                        if uid is not None:
+                            try:
+                                cache.delete(f"tg:upd:{self.bot_id}:{uid}")
+                            except Exception as cache_exc:
+                                logger.debug("Failed to clear Telegram dedup key after DB error: %s", cache_exc)
                         break
                     except Exception as exc:
                         logger.exception("Error handling update in bot %s: %s", self.bot_id, exc)

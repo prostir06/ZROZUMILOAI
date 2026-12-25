@@ -83,3 +83,35 @@ class ClientIPScopedRateThrottleTests(SimpleTestCase):
         throttle = WidgetTokenScopedRateThrottle()
         ident = throttle.get_ident(request)
         self.assertTrue(ident.startswith('wt:wt_abc123:'))
+
+    @override_settings(
+        REST_FRAMEWORK={
+            'DEFAULT_THROTTLE_RATES': {'auth_login': '2/min'},
+        },
+    )
+    def test_auth_fallback_wait_returns_float_without_attribute_error(self):
+        from accounts.throttling import _LOCAL_FALLBACK_HISTORY
+
+        class _AuthLoginView(APIView):
+            throttle_scope = 'auth_login'
+
+        _LOCAL_FALLBACK_HISTORY.clear()
+        try:
+            view = _AuthLoginView()
+            request = self.factory.post('/api/auth/login/', REMOTE_ADDR='198.51.100.42')
+            request.user = type('Anon', (), {'is_authenticated': False})()
+            throttle = ClientIPScopedRateThrottle()
+
+            with (
+                patch.dict(throttle.THROTTLE_RATES, {'auth_login': '2/min'}),
+                patch.object(throttle.cache, 'get', side_effect=ConnectionError('redis down')),
+            ):
+                self.assertTrue(throttle.allow_request(request, view))
+                self.assertTrue(throttle.allow_request(request, view))
+                with self.assertLogs('accounts.throttling', level='WARNING'):
+                    self.assertFalse(throttle.allow_request(request, view))
+                wait_seconds = throttle.wait()
+            self.assertIsInstance(wait_seconds, float)
+            self.assertGreater(wait_seconds, 0.0)
+        finally:
+            _LOCAL_FALLBACK_HISTORY.clear()

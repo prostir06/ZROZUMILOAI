@@ -43,6 +43,11 @@ class ClientIPScopedRateThrottle(ScopedRateThrottle):
             history = [ts for ts in _LOCAL_FALLBACK_HISTORY.get(cache_key, []) if ts > now - duration]
             if len(history) >= num_requests:
                 _LOCAL_FALLBACK_HISTORY[cache_key] = history
+                # DRF SimpleRateThrottle.wait() очікує ці атрибути при 429 відповіді.
+                self.num_requests = num_requests
+                self.duration = duration
+                self.now = now
+                self.history = sorted(history, reverse=True)
                 return False
             history.append(now)
             _LOCAL_FALLBACK_HISTORY[cache_key] = history

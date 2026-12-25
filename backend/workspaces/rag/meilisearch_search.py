@@ -2,11 +2,13 @@
 import ipaddress
 import logging
 import socket
-from functools import lru_cache
+from functools import lru_cache, wraps
 from urllib.parse import urlparse
 
 import meilisearch
+import requests
 from django.conf import settings
+from requests.adapters import HTTPAdapter
 
 from workspaces.crypto import SecretDecryptionError
 
@@ -24,10 +26,34 @@ def _get_meili_client(url, api_key, timeout_s):
         api_key or None,
         timeout=timeout_s,
     )
+    session = requests.Session()
+    adapter = HTTPAdapter(pool_connections=16, pool_maxsize=64)
+    session.mount('http://', adapter)
+    session.mount('https://', adapter)
+
     http_client = getattr(client, 'http', None)
-    req_session = getattr(http_client, 'requests', None)
-    if req_session is not None and hasattr(req_session, 'max_redirects'):
-        req_session.max_redirects = 0
+    orig_send = getattr(http_client, 'send_request', None)
+    if callable(orig_send):
+        @wraps(orig_send)
+        def _send_no_redirects(http_method, path, *args, **kwargs):
+            method_name = getattr(http_method, '__name__', 'get').upper()
+
+            def _no_redirect_call(request_url, **req_kwargs):
+                req_kwargs['allow_redirects'] = False
+                resp = session.request(method_name, request_url, **req_kwargs)
+                if 300 <= resp.status_code < 400:
+                    raise requests.exceptions.TooManyRedirects(
+                        'Meilisearch redirects are forbidden',
+                        response=resp,
+                    )
+                return resp
+
+            _no_redirect_call.__name__ = getattr(http_method, '__name__', 'get')
+            return orig_send(_no_redirect_call, path, *args, **kwargs)
+
+        http_client.send_request = _send_no_redirects
+
+    client._no_redirect_session = session
     return client
 
 OPENEDX_DEFAULT_INDEX_SUFFIXES = ('course_info', 'courseware_content')
@@ -91,10 +117,7 @@ def normalize_meilisearch_url(url):
 
 def _is_forbidden_ip(ip) -> bool:
     return (
-        ip.is_private
-        or ip.is_loopback
-        or ip.is_link_local
-        or ip.is_reserved
+        not ip.is_global
         or ip.is_multicast
         or ip.is_unspecified
     )
