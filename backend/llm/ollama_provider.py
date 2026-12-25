@@ -49,7 +49,7 @@ class OllamaProvider(BaseLLMProvider):
         except ValidationError as exc:
             raise LLMProviderError(validation_error_message(exc)) from exc
         except requests.RequestException as exc:
-            logger.warning('Ollama request failed: %s', exc)
+            logger.debug('Ollama request failed: %s', exc)
             raise LLMProviderError(
                 'Час очікування відповіді LLM вичерпано'
                 if isinstance(exc, requests.Timeout)
@@ -62,12 +62,14 @@ class OllamaProvider(BaseLLMProvider):
         try:
             return self._service.parse_json(response)
         except requests.RequestException as exc:
-            logger.warning('Ollama request failed: %s', exc)
+            logger.debug('Ollama request failed: %s', exc)
             raise LLMProviderError(
                 'Час очікування відповіді LLM вичерпано'
                 if isinstance(exc, requests.Timeout)
                 else 'Помилка з’єднання з LLM-сервером'
             ) from exc
+        finally:
+            response.close()
 
     def health(self):
         return self._service.health()

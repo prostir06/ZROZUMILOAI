@@ -46,7 +46,4 @@ class ChatDetailView(generics.RetrieveUpdateDestroyAPIView):
     lookup_url_kwarg = 'chat_id'
 
     def get_queryset(self):
-        qs = get_user_chat_queryset(self.request.user)
-        if self.request.method == 'GET':
-            return qs.defer('messages')
-        return qs
+        return get_user_chat_queryset(self.request.user)

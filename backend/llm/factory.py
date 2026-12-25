@@ -1,8 +1,6 @@
 """Фабрика LLM-провайдерів. Єдиний провайдер — Ollama."""
 import logging
 
-import requests
-
 from .ollama_provider import OllamaProvider
 
 logger = logging.getLogger(__name__)
@@ -15,14 +13,11 @@ def resolve_provider(workspace=None, model_name=''):
 
 
 def list_all_models():
-    """Зібрати моделі Ollama."""
+    """Зібрати моделі Ollama; мережеві збої прокидаються у view (HTTP 503)."""
     models = []
-    try:
-        data = OllamaProvider().list_models()
-        for model in data.get('models', []):
-            entry = dict(model)
-            entry['provider'] = OllamaProvider.provider_id
-            models.append(entry)
-    except requests.RequestException as exc:
-        logger.warning('Не вдалося отримати моделі Ollama: %s', exc)
+    data = OllamaProvider().list_models()
+    for model in data.get('models', []):
+        entry = dict(model)
+        entry['provider'] = OllamaProvider.provider_id
+        models.append(entry)
     return {'models': models}

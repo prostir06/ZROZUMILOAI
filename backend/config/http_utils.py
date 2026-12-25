@@ -10,7 +10,7 @@ from rest_framework.exceptions import ValidationError
 logger = logging.getLogger(__name__)
 
 # Допустимі ролі повідомлень у чат-запитах.
-CHAT_MESSAGE_ROLES = frozenset({'user', 'assistant', 'system'})
+CHAT_MESSAGE_ROLES = frozenset({'user', 'assistant'})
 
 
 def as_dict_payload(data):
@@ -68,7 +68,7 @@ def validation_error_message(exc):
     return str(detail)
 
 
-def validate_chat_messages(messages):
+def validate_chat_messages(messages, *, allow_system=False, require_user=True):
     """
     Перевірити структуру та розмір списку повідомлень чату.
 
@@ -94,12 +94,17 @@ def validate_chat_messages(messages):
             'messages': f'Забагато повідомлень (макс. {max_messages})',
         })
 
+    allowed_roles = CHAT_MESSAGE_ROLES | {'system'} if allow_system else CHAT_MESSAGE_ROLES
     total_chars = 0
+    has_user = False
     for item in messages:
         if not isinstance(item, dict):
             raise ValidationError({'messages': 'Некоректне повідомлення'})
-        if item.get('role') not in CHAT_MESSAGE_ROLES:
+        role = item.get('role')
+        if role not in allowed_roles:
             raise ValidationError({'messages': 'Некоректна роль повідомлення'})
+        if role == 'user':
+            has_user = True
         content = item.get('content')
         if not isinstance(content, str):
             raise ValidationError({'messages': 'Некоректний вміст повідомлення'})
@@ -111,9 +116,21 @@ def validate_chat_messages(messages):
             })
         total_chars += len(content)
 
+    if require_user and not has_user:
+        raise ValidationError({'messages': 'Потрібне хоча б одне user-повідомлення'})
+
     if total_chars > max_total:
         raise ValidationError({
             'messages': f'Сумарний розмір messages перевищує {max_total} символів',
         })
 
     return messages
+
+
+def release_idle_db_connection():
+    """Close idle PostgreSQL socket before/after long SSE I/O when outside an atomic block."""
+    from django.db import close_old_connections, connection
+
+    if connection.vendor == 'postgresql' and not connection.in_atomic_block:
+        close_old_connections()
+        connection.close()

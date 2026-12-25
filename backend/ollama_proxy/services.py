@@ -4,6 +4,7 @@ import threading
 
 import requests
 from django.conf import settings
+from requests.adapters import HTTPAdapter
 
 from config.http_utils import safe_response_json
 
@@ -16,17 +17,22 @@ from .ollama_utils import (
 
 logger = logging.getLogger(__name__)
 
+_DEFAULT_CONNECT_TIMEOUT = 5.0
 _session_lock = threading.Lock()
 _shared_session = None
 
 
 def get_shared_ollama_session():
-    """Process-wide Session для keep-alive до Ollama."""
+    """Process-wide Session для keep-alive до Ollama з пулом під gevent."""
     global _shared_session
     if _shared_session is None:
         with _session_lock:
             if _shared_session is None:
-                _shared_session = requests.Session()
+                session = requests.Session()
+                adapter = HTTPAdapter(pool_connections=16, pool_maxsize=64)
+                session.mount('http://', adapter)
+                session.mount('https://', adapter)
+                _shared_session = session
     return _shared_session
 
 
@@ -39,14 +45,19 @@ class OllamaService:
         self._session = session or get_shared_ollama_session()
 
     def _request(self, method, path, **kwargs):
-        """Виконати HTTP-запит до Ollama з логуванням помилок мережі."""
+        """Виконати HTTP-запит до Ollama з connect/read таймаутом та логуванням помилок мережі."""
         url = f'{self.base_url}{path}'
-        timeout = kwargs.pop('timeout', 30)
+        raw_timeout = kwargs.pop('timeout', 30)
+        timeout = (
+            raw_timeout
+            if isinstance(raw_timeout, tuple)
+            else (_DEFAULT_CONNECT_TIMEOUT, float(raw_timeout))
+        )
         try:
             response = self._session.request(method, url, timeout=timeout, **kwargs)
             return response
         except requests.RequestException as exc:
-            logger.error('Ollama request failed: %s', exc)
+            logger.debug('Ollama request failed: %s', exc)
             raise
 
     def parse_json(self, response):
@@ -56,8 +67,11 @@ class OllamaService:
     def list_models(self):
         """Повернути список встановлених моделей."""
         response = self._request('GET', '/api/tags')
-        raise_for_ollama_status(response)
-        return self.parse_json(response)
+        try:
+            raise_for_ollama_status(response)
+            return self.parse_json(response)
+        finally:
+            response.close()
 
     def pull_model(self, name):
         """Pull a model from registry (streaming)."""
@@ -67,9 +81,13 @@ class OllamaService:
             '/api/pull',
             json={'name': name, 'stream': True},
             stream=True,
-            timeout=600,
+            timeout=(_DEFAULT_CONNECT_TIMEOUT, 600.0),
         )
-        raise_for_ollama_status(response)
+        try:
+            raise_for_ollama_status(response)
+        except Exception:
+            response.close()
+            raise
         return response
 
     def delete_model(self, name):
@@ -80,10 +98,13 @@ class OllamaService:
             '/api/delete',
             json={'name': name},
         )
-        raise_for_ollama_status(response)
-        if not (response.content or b'').strip():
-            return {'status': 'deleted', 'name': name}
-        return self.parse_json(response)
+        try:
+            raise_for_ollama_status(response)
+            if not (response.content or b'').strip():
+                return {'status': 'deleted', 'name': name}
+            return self.parse_json(response)
+        finally:
+            response.close()
 
     def chat(self, model, messages, stream=False, options=None):
         """Send chat completion request."""
@@ -103,16 +124,23 @@ class OllamaService:
             '/api/chat',
             json=payload,
             stream=stream,
-            timeout=300,
+            timeout=(_DEFAULT_CONNECT_TIMEOUT, 300.0),
         )
-        raise_for_ollama_status(response)
+        try:
+            raise_for_ollama_status(response)
+        except Exception:
+            response.close()
+            raise
         return response
 
     def health(self):
         """Check Ollama availability."""
         try:
-            response = self._request('GET', '/api/tags', timeout=5)
-            return response.status_code == 200
+            response = self._request('GET', '/api/tags', timeout=(2.0, 5.0))
+            try:
+                return response.status_code == 200
+            finally:
+                response.close()
         except requests.RequestException as exc:
             logger.warning('Ollama health check failed: %s', exc)
             return False
@@ -124,10 +152,13 @@ class OllamaService:
             'POST',
             '/api/embeddings',
             json={'model': model, 'prompt': text},
-            timeout=120,
+            timeout=(_DEFAULT_CONNECT_TIMEOUT, 120.0),
         )
-        raise_for_ollama_status(response)
-        data = self.parse_json(response)
+        try:
+            raise_for_ollama_status(response)
+            data = self.parse_json(response)
+        finally:
+            response.close()
         embedding = data.get('embedding')
         if not isinstance(embedding, list) or not embedding:
             raise requests.RequestException('Ollama не повернув embedding')
@@ -143,12 +174,16 @@ class OllamaService:
             'POST',
             '/api/embed',
             json={'model': model, 'input': items},
-            timeout=180,
+            timeout=(_DEFAULT_CONNECT_TIMEOUT, 180.0),
         )
         if response.status_code == 404:
+            response.close()
             return [self._embed_single_legacy(model, item) for item in items]
-        raise_for_ollama_status(response)
-        data = self.parse_json(response)
+        try:
+            raise_for_ollama_status(response)
+            data = self.parse_json(response)
+        finally:
+            response.close()
         embeddings = data.get('embeddings')
         if (
             not isinstance(embeddings, list)

@@ -1,4 +1,7 @@
 """URL configuration for ZROZUMILOAI."""
+import os
+
+from django.conf import settings
 from django.contrib import admin
 from django.urls import include, path
 from drf_spectacular.views import (
@@ -11,7 +14,6 @@ from config.health import HealthDetailsView, HealthMetricsView, HealthView
 from workspaces.urls import router as workspaces_router
 
 urlpatterns = [
-    path('admin/', admin.site.urls),
     path('api/health/', HealthView.as_view(), name='api_health'),
     path('api/health/details/', HealthDetailsView.as_view(), name='api_health_details'),
     path('api/health/metrics/', HealthMetricsView.as_view(), name='api_health_metrics'),
@@ -26,3 +28,6 @@ urlpatterns = [
     path('api/docs/', SpectacularSwaggerView.as_view(url_name='api_schema'), name='api_docs'),
     path('api/redoc/', SpectacularRedocView.as_view(url_name='api_schema'), name='api_redoc'),
 ]
+
+if settings.DEBUG or os.getenv('ENABLE_DJANGO_ADMIN', '').lower() in ('true', '1', 'yes'):
+    urlpatterns.insert(0, path('admin/', admin.site.urls))

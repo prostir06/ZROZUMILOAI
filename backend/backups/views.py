@@ -14,6 +14,20 @@ from .services import BackupService
 logger = logging.getLogger(__name__)
 
 
+def _run_in_native_thread(fn, *args, **kwargs):
+    """Виконати CPU/IO-інтенсивну задачу в native threadpool під gevent."""
+    try:
+        import gevent.monkey
+
+        if gevent.monkey.is_module_patched('socket'):
+            from gevent import get_hub
+
+            return get_hub().threadpool.apply(fn, args, kwargs)
+    except ImportError:
+        pass
+    return fn(*args, **kwargs)
+
+
 class BackupListCreateView(APIView):
     """List backups or create a new one."""
 
@@ -39,7 +53,7 @@ class BackupListCreateView(APIView):
     def post(self, request):
         try:
             service = BackupService()
-            backup = service.create_backup()
+            backup = _run_in_native_thread(service.create_backup)
             return Response(backup, status=status.HTTP_201_CREATED)
         except (RuntimeError, FileNotFoundError, OSError, PermissionError) as exc:
             logger.exception('Backup create failed: %s', exc)

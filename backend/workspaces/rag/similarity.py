@@ -11,7 +11,13 @@ def cosine_similarity(vector_a, vector_b):
 
     Повертає 0.0 при некоректних або порожніх векторах.
     """
-    if not vector_a or not vector_b or len(vector_a) != len(vector_b):
+    if (
+        vector_a is None
+        or vector_b is None
+        or len(vector_a) == 0
+        or len(vector_b) == 0
+        or len(vector_a) != len(vector_b)
+    ):
         return 0.0
 
     try:

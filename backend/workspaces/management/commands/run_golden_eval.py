@@ -57,7 +57,9 @@ class Command(BaseCommand):
 
         if workspace_id is not None:
             try:
-                workspaces = [Workspace.objects.get(pk=workspace_id)]
+                workspaces = [
+                    Workspace.objects.prefetch_related('rag_golden_cases').get(pk=workspace_id),
+                ]
             except Workspace.DoesNotExist as exc:
                 raise CommandError(f'Workspace {workspace_id} not found') from exc
         else:
@@ -66,7 +68,11 @@ class Command(BaseCommand):
                 .distinct()
                 .order_by('workspace_id')
             )
-            workspaces = list(Workspace.objects.filter(pk__in=ws_ids).order_by('id'))
+            workspaces = list(
+                Workspace.objects.filter(pk__in=ws_ids)
+                .prefetch_related('rag_golden_cases')
+                .order_by('id'),
+            )
 
         if not workspaces:
             if as_json:

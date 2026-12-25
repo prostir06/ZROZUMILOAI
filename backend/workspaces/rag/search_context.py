@@ -5,7 +5,12 @@ import logging
 from django.conf import settings
 from django.core.cache import cache
 
-from llm.admission import OllamaBusy, acquire_ollama_slot, release_ollama_slot
+from llm.admission import (
+    OllamaBusy,
+    acquire_ollama_slot,
+    is_current_context_admitted,
+    release_ollama_slot,
+)
 from ollama_proxy.services import OllamaService
 
 from ..models import Workspace
@@ -93,7 +98,7 @@ def _search_hybrid_lists(workspace, query, top_k, course_id, diagnostics=None):
             or []
         )
     except Exception as exc:
-        logger.error('Hybrid internal search failed: %s', exc)
+        logger.exception('Hybrid internal search failed: %s', exc)
     try:
         meili = search_openedx_meilisearch(
             workspace,
@@ -102,7 +107,7 @@ def _search_hybrid_lists(workspace, query, top_k, course_id, diagnostics=None):
             course_id=course_id,
         ) or []
     except Exception as exc:
-        logger.error('Hybrid meilisearch failed: %s', exc)
+        logger.exception('Hybrid meilisearch failed: %s', exc)
     return internal, meili
 
 
@@ -133,7 +138,7 @@ def search_workspace_documents(workspace, query, top_k=None, diagnostics=None):
         elif isinstance(diagnostics, dict):
             diagnostics['vector_skipped'] = True
     except Exception as exc:
-        logger.error('RAG vector search failed: %s', exc)
+        logger.exception('RAG vector search failed: %s', exc)
         vector_results = []
         if isinstance(diagnostics, dict):
             diagnostics['vector_skipped'] = True
@@ -142,7 +147,7 @@ def search_workspace_documents(workspace, query, top_k=None, diagnostics=None):
     try:
         text_results = search_with_fulltext(workspace, query_text, top_k=top_k) or []
     except Exception as exc:
-        logger.error('RAG fulltext search failed: %s', exc)
+        logger.exception('RAG fulltext search failed: %s', exc)
         text_results = []
 
     if vector_results and text_results:
@@ -154,7 +159,7 @@ def search_workspace_documents(workspace, query, top_k=None, diagnostics=None):
     return []
 
 
-def cached_query_embedding(workspace_id, query):
+def cached_query_embedding(workspace_id, query, *, already_admitted=False):
     """
     Embed запиту з коротким кешем (Redis/FileBased).
 
@@ -176,23 +181,27 @@ def cached_query_embedding(workspace_id, query):
     except Exception as exc:
         logger.warning('Failed to read query embedding cache: %s', exc)
 
-    wait_seconds = float(
-        getattr(settings, 'OLLAMA_CHAT_SLOT_WAIT_SECONDS', 0.0) or 0.0
-    )
-    try:
-        slot_token = acquire_ollama_slot(wait_seconds=wait_seconds)
-    except OllamaBusy:
-        logger.warning(
-            'Skipping query embedding because Ollama slot is busy (workspace=%s)',
-            ws_key,
+    need_slot = not already_admitted and not is_current_context_admitted()
+    slot_token = None
+    if need_slot:
+        wait_seconds = float(
+            getattr(settings, 'OLLAMA_CHAT_SLOT_WAIT_SECONDS', 0.0) or 0.0
         )
-        return None
+        try:
+            slot_token = acquire_ollama_slot(wait_seconds=wait_seconds)
+        except OllamaBusy:
+            logger.warning(
+                'Skipping query embedding because Ollama slot is busy (workspace=%s)',
+                ws_key,
+            )
+            return None
 
     try:
         ollama = OllamaService()
         vector = ollama.embed(embed_model, query)
     finally:
-        release_ollama_slot(slot_token)
+        if need_slot:
+            release_ollama_slot(slot_token)
 
     try:
         cache.set(cache_key, vector, timeout=ttl)

@@ -118,15 +118,19 @@ class WorkspaceKnowledgeGapResolveView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        resolved_val = request.data.get('resolved', True)
-        if isinstance(resolved_val, str):
-            resolved = resolved_val.strip().lower() in ('true', '1', 'yes')
-        else:
-            resolved = bool(resolved_val)
+        from chats.feedback import _parse_bool_field
+
+        resolved, error = _parse_bool_field(
+            request.data.get('resolved', True),
+            'resolved',
+        )
+        if error is not None:
+            return error
 
         if resolved:
+            if not log.is_resolved or log.resolved_at is None:
+                log.resolved_at = timezone.now()
             log.is_resolved = True
-            log.resolved_at = timezone.now()
         else:
             log.is_resolved = False
             log.resolved_at = None

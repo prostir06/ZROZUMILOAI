@@ -14,6 +14,7 @@ from chats.services import decode_stream_line, extract_prompt_from_messages
 from config.http_utils import (
     as_dict_payload,
     as_trimmed_str,
+    release_idle_db_connection,
     validate_chat_messages,
     validation_error_message,
 )
@@ -98,6 +99,7 @@ class ModelPullView(APIView):
             )
 
         service = OllamaService()
+        release_idle_db_connection()
 
         def event_stream():
             response = None
@@ -122,6 +124,7 @@ class ModelPullView(APIView):
                         response.close()
                     except Exception as exc:
                         logger.debug('Error closing pull stream response: %s', exc)
+                release_idle_db_connection()
 
         from django.http import StreamingHttpResponse
         response = StreamingHttpResponse(
@@ -232,9 +235,13 @@ class ChatView(APIView):
         if locked_course:
             course_id = locked_course
         else:
-            course_id = (
-                (request.data.get('openedx_course_id') or '').strip() or None
-            )
+            raw_course = as_trimmed_str(payload, 'openedx_course_id')
+            if raw_course is None:
+                return Response(
+                    {'error': 'openedx_course_id має бути рядком'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            course_id = raw_course or None
 
         return run_chat(
             model=model,

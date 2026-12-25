@@ -5,6 +5,7 @@
 Усі помилки валідації/збереження повертаються як DRF Response, а не raise.
 """
 import logging
+from collections.abc import Mapping
 
 from django.db import DatabaseError
 from django.utils import timezone
@@ -50,21 +51,29 @@ def apply_feedback_fields(log, data, *, allow_resolved=False):
     :param allow_resolved: чи дозволено змінювати is_resolved (лише адмін/куратор)
     :return: Response з 400 при невалідних даних, інакше None
     """
-    if data is None:
+    if not isinstance(data, Mapping):
         return Response(
-            {'error': 'Порожнє тіло запиту'},
+            {'error': 'Некоректне тіло запиту'},
             status=status.HTTP_400_BAD_REQUEST,
         )
 
+    mutated = []
     try:
-        if 'feedback' in data and data.get('feedback') is not None:
-            feedback = str(data.get('feedback')).strip().lower()
+        if 'feedback' in data:
+            raw_feedback = data.get('feedback')
+            if raw_feedback is None or not isinstance(raw_feedback, str):
+                return Response(
+                    {'error': 'feedback має бути up, down або порожнім'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            feedback = raw_feedback.strip().lower()
             if feedback not in ALLOWED_FEEDBACK:
                 return Response(
                     {'error': 'feedback має бути up, down або порожнім'},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
             log.feedback = feedback
+            mutated.append('feedback')
 
         if 'needs_handoff' in data:
             parsed, error = _parse_bool_field(
@@ -75,6 +84,7 @@ def apply_feedback_fields(log, data, *, allow_resolved=False):
             if error is not None:
                 return error
             log.needs_handoff = parsed
+            mutated.append('needs_handoff')
 
         if allow_resolved and 'is_resolved' in data:
             parsed, error = _parse_bool_field(data.get('is_resolved'), 'is_resolved')
@@ -86,6 +96,7 @@ def apply_feedback_fields(log, data, *, allow_resolved=False):
             else:
                 log.resolved_at = None
             log.is_resolved = parsed
+            mutated.extend(['is_resolved', 'resolved_at'])
     except (TypeError, AttributeError, ValueError) as exc:
         logger.warning('Invalid feedback payload: %s', exc)
         return Response(
@@ -93,6 +104,13 @@ def apply_feedback_fields(log, data, *, allow_resolved=False):
             status=status.HTTP_400_BAD_REQUEST,
         )
 
+    if not mutated:
+        return Response(
+            {'error': 'Не передано жодного поля для оновлення'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    log._feedback_update_fields = mutated
     return None
 
 
@@ -103,9 +121,14 @@ def save_log_feedback(log, *, include_resolved=False):
     :param include_resolved: чи включати is_resolved / resolved_at в update_fields
     :return: Response 500 при помилці БД, інакше None
     """
-    update_fields = ['feedback', 'needs_handoff']
-    if include_resolved:
-        update_fields.extend(['is_resolved', 'resolved_at'])
+    tracked = getattr(log, '_feedback_update_fields', None)
+    if isinstance(tracked, (list, tuple)) and tracked:
+        update_fields = list(dict.fromkeys(tracked))
+        log._feedback_update_fields = None
+    else:
+        update_fields = ['feedback', 'needs_handoff']
+        if include_resolved:
+            update_fields.extend(['is_resolved', 'resolved_at'])
     try:
         log.save(update_fields=update_fields)
     except DatabaseError as exc:

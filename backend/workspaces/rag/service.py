@@ -35,21 +35,22 @@ __all__ = (
 
 
 def workspace_rag_stats(workspace):
-    """Агрегована статистика RAG для адмінки."""
-    docs = workspace.documents.all()
-    by_status = {
-        row['status']: row['count']
-        for row in docs.values('status').annotate(count=Count('id'))
-    }
-    chunk_total = docs.aggregate(total=Sum('chunk_count'))['total'] or 0
+    """Агрегована статистика RAG для адмінки за один SQL-запит."""
+    from django.db.models import Q
+
+    agg = workspace.documents.aggregate(
+        documents_total=Count('id'),
+        documents_ready=Count('id', filter=Q(status=WorkspaceDocument.Status.READY)),
+        documents_processing=Count('id', filter=Q(status=WorkspaceDocument.Status.PROCESSING)),
+        documents_failed=Count('id', filter=Q(status=WorkspaceDocument.Status.FAILED)),
+        chunks_total=Sum('chunk_count'),
+    )
     return {
-        'documents_total': docs.count(),
-        'documents_ready': by_status.get(WorkspaceDocument.Status.READY, 0),
-        'documents_processing': by_status.get(
-            WorkspaceDocument.Status.PROCESSING, 0,
-        ),
-        'documents_failed': by_status.get(WorkspaceDocument.Status.FAILED, 0),
-        'chunks_total': chunk_total,
+        'documents_total': agg['documents_total'] or 0,
+        'documents_ready': agg['documents_ready'] or 0,
+        'documents_processing': agg['documents_processing'] or 0,
+        'documents_failed': agg['documents_failed'] or 0,
+        'chunks_total': agg['chunks_total'] or 0,
     }
 
 

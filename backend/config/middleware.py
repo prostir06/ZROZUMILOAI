@@ -30,11 +30,24 @@ def set_request_id(request_id):
     _request_context.request_id = (request_id or '-').strip() or '-'
 
 
+def _get_celery_task_id():
+    try:
+        from celery import current_task
+
+        req = getattr(current_task, 'request', None) if current_task else None
+        task_id = getattr(req, 'id', None) if req else None
+        return str(task_id) if task_id else '-'
+    except (ImportError, AttributeError, RuntimeError):
+        # Логування у фільтрі заборонено (ризик рекурсії)
+        return '-'
+
+
 class RequestIdFilter(logging.Filter):
-    """Додає поле request_id у LogRecord для форматера."""
+    """Додає поля request_id і task_id у LogRecord для форматера."""
 
     def filter(self, record):
         record.request_id = get_request_id()
+        record.task_id = _get_celery_task_id()
         return True
 
 
@@ -49,6 +62,9 @@ class JsonLogFormatter(logging.Formatter):
             'message': record.getMessage(),
             'request_id': getattr(record, 'request_id', '-'),
         }
+        task_id = getattr(record, 'task_id', '-')
+        if task_id and task_id != '-':
+            payload['task_id'] = task_id
         if record.exc_info:
             payload['exc_info'] = self.formatException(record.exc_info)
         return json.dumps(payload, ensure_ascii=False)

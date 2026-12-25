@@ -41,9 +41,11 @@ from .table_analysis import analyze_chat_table, pick_chat_model
 logger = logging.getLogger(__name__)
 
 
-def filtered_chat_logs(params, user=None):
+def filtered_chat_logs(params, user=None, *, with_workspace=True):
     """Та сама вибірка, що в таблиці Chats Info (обмежена для куратора)."""
-    logs = WorkspaceChatLog.objects.select_related('workspace', 'user')
+    logs = WorkspaceChatLog.objects.all()
+    if with_workspace:
+        logs = logs.select_related('workspace')
     if user is not None and not is_admin(user):
         logs = logs.filter(workspace__in=get_manageable_workspaces(user))
     needs_handoff = params.get('needs_handoff')
@@ -97,6 +99,13 @@ class WorkspaceChatLogListView(APIView):
                 limit, offset = 50, 0
 
             total = logs.count()
+            if total == 0 or offset >= total:
+                return Response({
+                    'count': total,
+                    'limit': limit,
+                    'offset': offset,
+                    'results': [],
+                })
             page = logs[offset:offset + limit]
             serializer = WorkspaceChatLogSerializer(page, many=True)
             return Response({
@@ -123,6 +132,7 @@ class WorkspaceChatLogHandoffCountView(APIView):
             count = filtered_chat_logs(
                 {'needs_handoff': True, 'is_resolved': False},
                 user=request.user,
+                with_workspace=False,
             ).count()
             return Response({'count': count})
         except Exception as exc:  # noqa: BLE001

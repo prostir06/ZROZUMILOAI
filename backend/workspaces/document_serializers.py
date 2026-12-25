@@ -31,6 +31,8 @@ class WorkspaceDocumentUploadSerializer(serializers.Serializer):
         from django.conf import settings
 
         max_size = settings.RAG_MAX_FILE_SIZE
+        if uploaded_file.size <= 0:
+            raise serializers.ValidationError('Файл порожній')
         if uploaded_file.size > max_size:
             raise serializers.ValidationError(
                 f'Файл занадто великий (макс. {max_size // (1024 * 1024)} МБ)',

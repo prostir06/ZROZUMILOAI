@@ -9,16 +9,6 @@ from django.utils import timezone
 
 logger = logging.getLogger(__name__)
 
-# Допустимі формати (не використовуємо query-параметр «format» — конфлікт з DRF).
-SUPPORTED_EXPORT_FORMATS = frozenset({
-    'csv',
-    'json',
-    'jsonl',
-    'alpaca',
-    'json_alpaca',
-    'json-alpaca',
-})
-
 EXPORT_FIELDNAMES = ('id', 'sent_by', 'channel', 'workspace', 'prompt', 'response', 'sent_at')
 CSV_FORMULA_PREFIXES = ('=', '+', '-', '@')
 CSV_LEADING_CONTROL_CHARS = ('\t', '\r', '\n')

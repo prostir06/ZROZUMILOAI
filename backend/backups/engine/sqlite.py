@@ -19,7 +19,17 @@ def dump_sqlite(
     db_name = db_config.get('NAME')
     db_path = Path(db_name) if isinstance(db_name, (str, Path)) else None
     if db_path and db_path.exists():
-        shutil.copy2(db_path, target_filepath)
+        import sqlite3
+
+        src = sqlite3.connect(str(db_path))
+        try:
+            dest = sqlite3.connect(str(target_filepath))
+            try:
+                src.backup(dest)
+            finally:
+                dest.close()
+        finally:
+            src.close()
         return
 
     db_name_str = str(db_name or '')

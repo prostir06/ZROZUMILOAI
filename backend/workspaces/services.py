@@ -1,7 +1,7 @@
 """Допоміжні функції контролю доступу до workspace та підготовки чату."""
 import logging
 
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from .models import Workspace
@@ -19,8 +19,8 @@ def get_allowed_model_names(user):
         return None
 
     names = set()
-    for workspace in get_user_workspaces(user):
-        for model_name in workspace.model_names or []:
+    for model_list in get_user_workspaces(user).values_list('model_names', flat=True):
+        for model_name in model_list or []:
             if model_name:
                 names.add(model_name)
     return names
@@ -53,18 +53,27 @@ def get_workspace_for_user(user, workspace_id):
     except (TypeError, ValueError) as exc:
         raise ValidationError({'workspace_id': 'Workspace не знайдено'}) from exc
 
-    try:
-        workspace = Workspace.objects.get(pk=workspace_pk)
-    except Workspace.DoesNotExist as exc:
-        raise ValidationError({'workspace_id': 'Workspace не знайдено'}) from exc
+    qs = Workspace.objects.filter(pk=workspace_pk)
+    if not user.is_staff:
+        qs = qs.annotate(
+            has_access=Exists(
+                Workspace.users.through.objects.filter(
+                    workspace_id=OuterRef('pk'),
+                    user_id=user.pk,
+                ),
+            ) | Exists(
+                Workspace.curators.through.objects.filter(
+                    workspace_id=OuterRef('pk'),
+                    user_id=user.pk,
+                ),
+            ),
+        )
 
-    if user.is_staff:
-        return workspace
+    workspace = qs.first()
+    if workspace is None:
+        raise ValidationError({'workspace_id': 'Workspace не знайдено'})
 
-    if not (
-        workspace.users.filter(pk=user.pk).exists()
-        or workspace.curators.filter(pk=user.pk).exists()
-    ):
+    if not user.is_staff and not workspace.has_access:
         raise PermissionDenied('Немає доступу до цього workspace')
 
     return workspace

@@ -7,7 +7,7 @@ from django.db.models import Count, Q
 from django.db.models.functions import TruncDate
 from django.utils import timezone
 
-from chats.export_service import sanitize_csv_cell
+from chats.export_service import _Echo, sanitize_csv_cell
 from chats.models import WorkspaceChatLog
 
 
@@ -163,13 +163,6 @@ CHANNEL_LABELS = {
     'widget': 'Widget',
 }
 ALLOWED_EXPORT_CHANNELS = tuple(CHANNEL_LABELS.keys())
-
-
-class _Echo:
-    """Псевдо-буфер для потокового запису csv.writer."""
-
-    def write(self, value):
-        return value
 
 
 def iter_analytics_csv(workspace, date_range: str = '30d', channel: Any = None):

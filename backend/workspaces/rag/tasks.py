@@ -5,7 +5,7 @@
 після transaction.on_commit — щоб upload API не блокувався.
 """
 import logging
-import threading
+from concurrent.futures import ThreadPoolExecutor
 
 import requests
 from celery import shared_task
@@ -36,17 +36,9 @@ def _is_permanent_http_error(exc):
 
 def _mark_document_failed(document, exc):
     """Позначити документ як FAILED та очистити його старі чанки."""
-    from workspaces.models import DocumentChunk, WorkspaceDocument
+    from workspaces.rag.ingest import mark_document_failed_atomic
 
-    document.status = WorkspaceDocument.Status.FAILED
-    document.error_message = str(exc)[:2000]
-    document.chunk_count = 0
-    document.save(update_fields=[
-        'status', 'error_message', 'chunk_count', 'updated_at',
-    ])
-    doc_pk = getattr(document, 'pk', None)
-    if isinstance(doc_pk, int):
-        DocumentChunk.objects.filter(document_id=doc_pk).delete()
+    mark_document_failed_atomic(document, exc)
 
 
 def ingest_document_by_id(document_id, request_id='-', *, reraise_transient=False):
@@ -103,6 +95,7 @@ def ingest_document_by_id(document_id, request_id='-', *, reraise_transient=Fals
             )
             return {'ok': False, 'error': str(exc)[:500]}
     finally:
+        set_request_id('-')
         close_old_connections()
 
 
@@ -154,19 +147,19 @@ def _enqueue_celery(document_id):
         return False
 
 
+_FALLBACK_INGEST_POOL = ThreadPoolExecutor(
+    max_workers=2,
+    thread_name_prefix='ingest-doc',
+)
+
+
 def _enqueue_thread(document_id, request_id='-'):
-    """Fallback: daemon thread (викликати вже після commit)."""
-    thread = threading.Thread(
-        target=ingest_document_by_id,
-        args=(document_id, request_id),
-        name=f'ingest-doc-{document_id}',
-        daemon=True,
-    )
+    """Fallback: обмежений пул фонових потоків (викликати вже після commit)."""
     try:
-        thread.start()
+        _FALLBACK_INGEST_POOL.submit(ingest_document_by_id, document_id, request_id)
     except Exception as exc:
         logger.exception(
-            'Thread start failed for document %s: %s; running sync',
+            'Thread pool submit failed for document %s: %s; running sync',
             document_id,
             exc,
         )

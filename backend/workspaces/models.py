@@ -1,5 +1,6 @@
 """Workspace models."""
 import hashlib
+import logging
 import secrets
 
 from django.conf import settings
@@ -8,6 +9,8 @@ from django.db import models
 from django.utils import timezone
 
 from workspaces.crypto import decrypt_secret, encrypt_secret
+
+logger = logging.getLogger(__name__)
 
 
 def generate_widget_token_value():
@@ -226,6 +229,12 @@ class DocumentChunk(models.Model):
     class Meta:
         ordering = ('document', 'chunk_index')
         indexes = _document_chunk_indexes()
+        constraints = [
+            models.UniqueConstraint(
+                fields=['document', 'chunk_index'],
+                name='uniq_document_chunk_index',
+            ),
+        ]
         verbose_name = 'Фрагмент документа'
         verbose_name_plural = 'Фрагменти документів'
 
@@ -313,7 +322,17 @@ class TelegramBot(models.Model):
         self.encrypted_token = encrypt_secret(raw_token or '')
 
     def get_token(self) -> str:
-        return decrypt_secret(self.encrypted_token or '')
+        from workspaces.crypto import SecretDecryptionError
+
+        try:
+            return decrypt_secret(self.encrypted_token or '')
+        except SecretDecryptionError as exc:
+            logger.error(
+                'Failed to decrypt token for TelegramBot id=%s: %s',
+                self.pk,
+                exc,
+            )
+            return ''
 
     @property
     def token_masked(self) -> str:

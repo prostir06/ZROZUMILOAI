@@ -91,23 +91,29 @@ class RagGoldenCaseListCreateView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        if workspace.rag_golden_cases.count() >= MAX_GOLDEN_CASES_PER_WORKSPACE:
-            return Response(
-                {
-                    'error': (
-                        f'Досягнуто ліміт ({MAX_GOLDEN_CASES_PER_WORKSPACE} '
-                        'еталонних питань на workspace)'
-                    ),
-                },
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+        from django.db import transaction
 
-        case = RagGoldenCase.objects.create(
-            workspace=workspace,
-            question=question,
-            expected_document=expected_document,
-            expected_keyword=expected_keyword,
-        )
+        with transaction.atomic():
+            locked_ws = workspace.__class__.objects.select_for_update().get(
+                pk=workspace.pk,
+            )
+            if locked_ws.rag_golden_cases.count() >= MAX_GOLDEN_CASES_PER_WORKSPACE:
+                return Response(
+                    {
+                        'error': (
+                            f'Досягнуто ліміт ({MAX_GOLDEN_CASES_PER_WORKSPACE} '
+                            'еталонних питань на workspace)'
+                        ),
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            case = RagGoldenCase.objects.create(
+                workspace=locked_ws,
+                question=question,
+                expected_document=expected_document,
+                expected_keyword=expected_keyword,
+            )
         return Response(_serialize_case(case), status=status.HTTP_201_CREATED)
 
 

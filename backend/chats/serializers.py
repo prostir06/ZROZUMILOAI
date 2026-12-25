@@ -35,8 +35,10 @@ class ChatSerializer(serializers.ModelSerializer):
         read_only_fields = ('id', 'created_at', 'updated_at')
 
     def validate_messages(self, value):
+        if value == []:
+            return []
         try:
-            validate_chat_messages(value)
+            validate_chat_messages(value, require_user=False)
         except DRFValidationError as exc:
             raise serializers.ValidationError(validation_error_message(exc)) from exc
         return value

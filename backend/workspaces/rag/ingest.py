@@ -1,11 +1,13 @@
 """Індексація документів workspace (chunking + embeddings)."""
 import logging
+import re
 import time
 
+import requests
 from django.conf import settings
-from django.db import transaction
+from django.db import DatabaseError, transaction
 
-from llm.admission import acquire_ollama_slot, release_ollama_slot
+from llm.admission import AdmissionUnavailable, OllamaBusy, acquire_ollama_slot, release_ollama_slot
 from ollama_proxy.services import OllamaService
 
 from ..models import DocumentChunk, WorkspaceDocument
@@ -57,33 +59,108 @@ def ingest_workspace_document(document, *, mark_failed_on_error=True):
         ]
 
         with transaction.atomic():
-            DocumentChunk.objects.filter(document=document).delete()
+            locked_doc = (
+                WorkspaceDocument.objects.select_for_update()
+                .filter(pk=document.pk)
+                .first()
+            )
+            if locked_doc is None:
+                logger.warning(
+                    'Document %s deleted during ingest; skipping chunk write',
+                    document.pk,
+                )
+                return
+            DocumentChunk.objects.filter(document=locked_doc).delete()
             DocumentChunk.objects.bulk_create(prepared_chunks)
-            document.status = WorkspaceDocument.Status.READY
-            document.chunk_count = len(prepared_chunks)
-            document.error_message = ''
-            document.save(update_fields=[
+            locked_doc.status = WorkspaceDocument.Status.READY
+            locked_doc.chunk_count = len(prepared_chunks)
+            locked_doc.error_message = ''
+            locked_doc.save(update_fields=[
                 'status', 'chunk_count', 'error_message', 'updated_at',
             ])
+            document.status = locked_doc.status
+            document.chunk_count = locked_doc.chunk_count
+            document.error_message = locked_doc.error_message
 
     except Exception as exc:
         logger.exception('Document ingest failed for %s', document.pk)
         if mark_failed_on_error:
-            try:
-                document.status = WorkspaceDocument.Status.FAILED
-                document.error_message = str(exc)[:2000]
-                document.chunk_count = 0
-                document.save(update_fields=[
-                    'status', 'error_message', 'chunk_count', 'updated_at',
-                ])
-                DocumentChunk.objects.filter(document=document).delete()
-            except Exception as cleanup_exc:
-                logger.error(
-                    'Failed to mark document %s as failed: %s',
-                    document.pk,
-                    cleanup_exc,
-                )
+            mark_document_failed_atomic(document, exc)
         raise
+
+
+_CREDENTIAL_URI_RE = re.compile(r'([a-zA-Z][a-zA-Z0-9+.-]*://)([^/@\s]+@)')
+_POSIX_PATH_RE = re.compile(r'/(?:app|var|tmp|home|usr|etc|opt|srv|media|root)(?:/[^\s\'"`:;]+)+')
+_WIN_PATH_RE = re.compile(r'[A-Za-z]:\\[^\s\'"`:;]+')
+
+
+def sanitize_document_error(exc) -> str:
+    """Перетворити виняток індексації на безпечне повідомлення без секретів і шляхів."""
+    if isinstance(exc, AdmissionUnavailable):
+        return 'Сервіс індексації тимчасово недоступний (черга запитів)'
+    if isinstance(exc, OllamaBusy):
+        return 'Модель ембедінгу зайнята, спробуйте пізніше'
+    if isinstance(exc, DatabaseError):
+        return 'Помилка збереження результатів індексації'
+    if (
+        isinstance(exc, OSError)
+        and not isinstance(exc, (ConnectionError, TimeoutError, requests.RequestException))
+    ):
+        return 'Помилка читання файлу документа'
+    raw = str(exc) if exc is not None else ''
+    cleaned = _CREDENTIAL_URI_RE.sub(r'\1<redacted>@', raw)
+    cleaned = _POSIX_PATH_RE.sub('<path>', cleaned)
+    cleaned = _WIN_PATH_RE.sub('<path>', cleaned)
+    return (cleaned.strip() or 'Помилка індексації документа')[:500]
+
+
+def mark_document_failed_atomic(document, exc):
+    """Атомарно позначити документ як FAILED і очистити чанки, не затираючи READY."""
+    doc_pk = getattr(document, 'pk', None)
+    error_text = sanitize_document_error(exc)
+    try:
+        if not isinstance(doc_pk, int):
+            document.status = WorkspaceDocument.Status.FAILED
+            document.error_message = error_text
+            document.chunk_count = 0
+            document.save(update_fields=[
+                'status', 'error_message', 'chunk_count', 'updated_at',
+            ])
+            return
+        with transaction.atomic():
+            locked_doc = (
+                WorkspaceDocument.objects.select_for_update()
+                .filter(pk=doc_pk)
+                .first()
+            )
+            if locked_doc is None:
+                logger.info(
+                    'Document %s already deleted; skipping failure update',
+                    doc_pk,
+                )
+                return
+            if locked_doc.status == WorkspaceDocument.Status.READY:
+                logger.warning(
+                    'Skipping stale failure update for already READY document %s',
+                    doc_pk,
+                )
+                return
+            locked_doc.status = WorkspaceDocument.Status.FAILED
+            locked_doc.error_message = error_text
+            locked_doc.chunk_count = 0
+            locked_doc.save(update_fields=[
+                'status', 'error_message', 'chunk_count', 'updated_at',
+            ])
+            DocumentChunk.objects.filter(document_id=doc_pk).delete()
+            document.status = locked_doc.status
+            document.error_message = locked_doc.error_message
+            document.chunk_count = 0
+    except Exception as cleanup_exc:
+        logger.error(
+            'Failed to mark document %s as failed: %s',
+            doc_pk,
+            cleanup_exc,
+        )
 
 
 def _embed_single_batch(ollama, embed_model, batch):

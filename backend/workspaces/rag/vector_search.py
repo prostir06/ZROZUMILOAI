@@ -10,19 +10,35 @@ from ..models import DocumentChunk, WorkspaceDocument
 logger = logging.getLogger(__name__)
 
 
+_HNSW_CAPS = {'iterative_scan': None, 'ef_search': None}
+
+
 def _configure_hnsw_session(cursor, top_k):
     """Налаштувати HNSW iterative_scan (pgvector >= 0.8) і ef_search для multi-tenant recall."""
     ef_search = max(100, int(top_k) * 10)
-    try:
-        with transaction.atomic():
-            cursor.execute("SET LOCAL hnsw.iterative_scan = 'relaxed_order'")
-    except DatabaseError as exc:
-        logger.debug('hnsw.iterative_scan unsupported: %s', exc)
-    try:
-        with transaction.atomic():
-            cursor.execute('SET LOCAL hnsw.ef_search = %s', [ef_search])
-    except DatabaseError as exc:
-        logger.debug('hnsw.ef_search unsupported: %s', exc)
+    if _HNSW_CAPS['iterative_scan'] is not False:
+        try:
+            if _HNSW_CAPS['iterative_scan'] is None:
+                with transaction.atomic():
+                    cursor.execute("SET LOCAL hnsw.iterative_scan = 'relaxed_order'")
+                _HNSW_CAPS['iterative_scan'] = True
+            else:
+                cursor.execute("SET LOCAL hnsw.iterative_scan = 'relaxed_order'")
+        except DatabaseError as exc:
+            _HNSW_CAPS['iterative_scan'] = False
+            logger.debug('hnsw.iterative_scan unsupported: %s', exc)
+
+    if _HNSW_CAPS['ef_search'] is not False:
+        try:
+            if _HNSW_CAPS['ef_search'] is None:
+                with transaction.atomic():
+                    cursor.execute('SET LOCAL hnsw.ef_search = %s', [ef_search])
+                _HNSW_CAPS['ef_search'] = True
+            else:
+                cursor.execute('SET LOCAL hnsw.ef_search = %s', [ef_search])
+        except DatabaseError as exc:
+            _HNSW_CAPS['ef_search'] = False
+            logger.debug('hnsw.ef_search unsupported: %s', exc)
 
 
 def uses_pgvector():

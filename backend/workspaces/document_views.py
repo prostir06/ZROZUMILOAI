@@ -33,8 +33,10 @@ logger = logging.getLogger(__name__)
 
 def _mark_schedule_failed(document, exc):
     """Позначити документ FAILED, якщо не вдалося поставити ingest у чергу."""
+    from .rag.ingest import sanitize_document_error
+
     document.status = WorkspaceDocument.Status.FAILED
-    document.error_message = f'Не вдалося запустити індексацію: {exc}'[:2000]
+    document.error_message = f'Не вдалося запустити індексацію: {sanitize_document_error(exc)}'[:500]
     try:
         document.save(update_fields=['status', 'error_message', 'updated_at'])
     except Exception as save_exc:
@@ -78,7 +80,7 @@ class WorkspaceDocumentListCreateView(APIView):
             serializer = WorkspaceDocumentSerializer(documents, many=True)
             return Response(serializer.data)
         except Exception as exc:
-            logger.error('List documents failed: %s', exc)
+            logger.exception('List documents failed: %s', exc)
             return Response(
                 {'error': 'Не вдалося отримати список документів'},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -90,15 +92,25 @@ class WorkspaceDocumentListCreateView(APIView):
         serializer.is_valid(raise_exception=True)
 
         uploaded = serializer.validated_data['file']
+        document = WorkspaceDocument(
+            workspace=workspace,
+            original_filename=sanitize_filename(uploaded.name),
+            file=uploaded,
+            file_size=uploaded.size,
+            status=WorkspaceDocument.Status.PROCESSING,
+        )
         try:
-            document = WorkspaceDocument.objects.create(
-                workspace=workspace,
-                original_filename=sanitize_filename(uploaded.name),
-                file=uploaded,
-                file_size=uploaded.size,
-                status=WorkspaceDocument.Status.PROCESSING,
-            )
+            document.save()
         except Exception as exc:
+            if document.file and document.file.name:
+                try:
+                    document.file.delete(save=False)
+                except OSError as cleanup_exc:
+                    logger.warning(
+                        'Failed to delete orphan uploaded file %s: %s',
+                        document.file.name,
+                        cleanup_exc,
+                    )
             logger.exception('Document create failed: %s', exc)
             return Response(
                 {'error': 'Не вдалося зберегти файл документа'},
@@ -235,38 +247,29 @@ class WorkspaceRagStatsView(APIView):
             )
 
     def post(self, request, workspace_id):
-        """Поставити всі failed документи у чергу повторно (по одному, fail-isolated)."""
+        """Поставити всі failed документи у чергу повторно (batch claim + enqueue)."""
         workspace = get_manageable_workspace_or_404(request.user, workspace_id)
+        now = timezone.now()
 
-        failed_ids = list(
-            workspace.documents.filter(
-                status=WorkspaceDocument.Status.FAILED,
-            ).values_list('pk', flat=True),
-        )
-
-        queued = []
-        for document_id in failed_ids:
-            try:
-                # Атомарний claim: не чіпати вже PROCESSING (паралельний retry).
-                updated = workspace.documents.filter(
-                    pk=document_id,
-                    status=WorkspaceDocument.Status.FAILED,
-                ).update(
+        with transaction.atomic():
+            failed_ids = list(
+                workspace.documents.select_for_update(skip_locked=True)
+                .filter(status=WorkspaceDocument.Status.FAILED)
+                .values_list('pk', flat=True),
+            )
+            if failed_ids:
+                workspace.documents.filter(pk__in=failed_ids).update(
                     status=WorkspaceDocument.Status.PROCESSING,
                     error_message='',
-                    updated_at=timezone.now(),
+                    updated_at=now,
                 )
-                if updated == 0:
-                    continue
-                document = workspace.documents.get(pk=document_id)
-                if _queue_document_ingest(document):
-                    queued.append(document.pk)
-            except Exception as exc:
-                logger.exception(
-                    'Reindex skipped for document %s: %s',
-                    document_id,
-                    exc,
-                )
+
+        docs_by_id = workspace.documents.in_bulk(failed_ids) if failed_ids else {}
+        queued = []
+        for document_id in failed_ids:
+            document = docs_by_id.get(document_id)
+            if document is not None and _queue_document_ingest(document):
+                queued.append(document.pk)
 
         try:
             stats = workspace_rag_stats(workspace)

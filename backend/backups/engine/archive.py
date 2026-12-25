@@ -47,8 +47,9 @@ def read_manifest(filepath: Union[Path, str]) -> Optional[Dict[str, Any]]:
     try:
         with tarfile.open(filepath, 'r:gz') as tar:
             manifest_file = tar.extractfile('manifest.json')
-            if manifest_file:
-                return json.load(manifest_file)
+            if manifest_file is not None:
+                with manifest_file:
+                    return json.load(manifest_file)
     except (tarfile.TarError, json.JSONDecodeError, KeyError, OSError) as exc:
         logger.debug('Cannot read manifest from %s: %s', filepath, exc)
         return None
@@ -96,10 +97,44 @@ def unpack_media_member(
         target_path.parent.mkdir(parents=True, exist_ok=True)
         src = tar.extractfile(member)
         if src is not None:
-            with open(target_path, 'wb') as dst:
+            with src, open(target_path, 'wb') as dst:
                 shutil.copyfileobj(src, dst)
     else:
         raise ValueError(f"Небезпечний тип запису у резервній копії: {member.name}")
+
+
+def _swap_staged_media(
+    media_staging_dir: Path,
+    media_root_path: Path,
+    tmp_restore_dir: Path,
+) -> None:
+    """Атомарно перенести розпаковані медіа-файли зі staging у MEDIA_ROOT."""
+    media_root_path.mkdir(parents=True, exist_ok=True)
+    staged_docs = media_staging_dir / 'workspace_documents'
+    live_docs = media_root_path / 'workspace_documents'
+    old_docs_backup = tmp_restore_dir / 'old_workspace_documents'
+
+    if staged_docs.exists():
+        moved_old = False
+        if live_docs.exists():
+            shutil.move(str(live_docs), str(old_docs_backup))
+            moved_old = True
+        try:
+            shutil.move(str(staged_docs), str(live_docs))
+        except Exception:
+            if moved_old and old_docs_backup.exists() and not live_docs.exists():
+                shutil.move(str(old_docs_backup), str(live_docs))
+            raise
+
+    for entry in media_staging_dir.iterdir():
+        if entry.name == 'workspace_documents':
+            continue
+        dest = media_root_path / entry.name
+        if entry.is_dir():
+            shutil.copytree(entry, dest, dirs_exist_ok=True)
+        else:
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(entry, dest)
 
 
 def pack_archive(
@@ -203,8 +238,9 @@ def restore_archive(
             try:
                 if 'manifest.json' in member_names:
                     manifest_file = tar.extractfile('manifest.json')
-                    if manifest_file:
-                        manifest = json.load(manifest_file)
+                    if manifest_file is not None:
+                        with manifest_file:
+                            manifest = json.load(manifest_file)
             except (tarfile.TarError, json.JSONDecodeError, KeyError, OSError) as exc:
                 logger.warning('Failed to parse manifest in %s: %s', backup_path.name, exc)
                 manifest = None
@@ -238,25 +274,30 @@ def restore_archive(
                 m for m in members
                 if m.name == 'media' or m.name.startswith(('media/', 'media\\'))
             ]
+            media_root_path = None
+            media_staging_dir = tmp_restore_dir / 'media_staging'
             if media_members:
                 media_root = getattr(settings, 'MEDIA_ROOT', None)
                 if not media_root:
                     raise RuntimeError('MEDIA_ROOT не налаштовано')
                 media_root_path = Path(media_root).resolve()
-                media_root_path.mkdir(parents=True, exist_ok=True)
+                media_staging_dir.mkdir(parents=True, exist_ok=True)
 
                 for m in media_members:
-                    unpack_media_fn(tar, m, media_root_path)
+                    unpack_media_fn(tar, m, media_staging_dir)
 
             dump_member = tar.getmember(dump_filename)
             target_dump_file = tmp_restore_dir / dump_filename
             dump_src = tar.extractfile(dump_member)
             if dump_src is None:
                 raise RuntimeError(f'Не вдалося прочитати {dump_filename} з архіву')
-            with open(target_dump_file, 'wb') as dump_dst:
+            with dump_src, open(target_dump_file, 'wb') as dump_dst:
                 shutil.copyfileobj(dump_src, dump_dst)
 
         restore_dump_fn(target_dump_file)
+
+        if media_members and media_root_path is not None:
+            _swap_staged_media(media_staging_dir, media_root_path, tmp_restore_dir)
 
         if file_info_fn is not None:
             return file_info_fn(backup_path)

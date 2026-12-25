@@ -31,7 +31,7 @@ def extract_text_from_file(file_path):
     else:
         text = _extract_plain_text(path)
 
-    text = text.strip()
+    text = text.replace('\x00', '').strip()
     if not text:
         raise ValueError('Файл не містить тексту для індексації')
 
@@ -49,7 +49,7 @@ def _extract_plain_text(path):
         raise ValueError('Файл має бути в кодуванні UTF-8') from exc
     except OSError as exc:
         logger.error('Cannot read file %s: %s', path, exc)
-        raise ValueError(f'Не вдалося прочитати файл: {exc}') from exc
+        raise ValueError('Не вдалося прочитати файл') from exc
 
 
 def _extract_pdf(path):
@@ -73,8 +73,8 @@ def _extract_pdf(path):
                     break
         return '\n\n'.join(parts)
     except Exception as exc:
-        logger.error('PDF extraction failed: %s', exc)
-        raise ValueError(f'Не вдалося прочитати PDF: {exc}') from exc
+        logger.error('PDF extraction failed for %s: %s', path, exc)
+        raise ValueError('Не вдалося прочитати PDF') from exc
     finally:
         if reader is not None:
             try:
@@ -96,7 +96,7 @@ def _extract_docx(path):
         doc = docx.Document(str(path))
     except Exception as exc:
         logger.error('DOCX loading failed for %s: %s', path, exc)
-        raise ValueError(f'Не вдалося прочитати DOCX: {exc}') from exc
+        raise ValueError('Не вдалося прочитати DOCX') from exc
 
     parts = []
     for p in doc.paragraphs:
@@ -136,10 +136,10 @@ def _extract_html(path):
             raw_text = path.read_text(encoding='cp1251')
         except Exception as exc:
             logger.error('HTML read failed for %s: %s', path, exc)
-            raise ValueError(f'Не вдалося прочитати HTML: {exc}') from exc
+            raise ValueError('Не вдалося прочитати HTML') from exc
     except OSError as exc:
         logger.error('Cannot read HTML file %s: %s', path, exc)
-        raise ValueError(f'Не вдалося прочитати файл: {exc}') from exc
+        raise ValueError('Не вдалося прочитати файл') from exc
 
     try:
         soup = BeautifulSoup(raw_text, 'html.parser')
@@ -148,7 +148,7 @@ def _extract_html(path):
         extracted = soup.get_text(separator='\n')
     except Exception as exc:
         logger.error('HTML parsing failed for %s: %s', path, exc)
-        raise ValueError(f'Не вдалося розібрати HTML: {exc}') from exc
+        raise ValueError('Не вдалося розібрати HTML') from exc
 
     lines = [line.strip() for line in extracted.splitlines()]
     collapsed = []

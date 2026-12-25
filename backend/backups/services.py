@@ -2,6 +2,7 @@
 import logging
 import re
 import tarfile
+import threading
 from datetime import datetime
 from pathlib import Path
 
@@ -16,6 +17,7 @@ logger = logging.getLogger(__name__)
 # Кеш метаданих .tar.gz архівів за (path, mtime_ns, size), щоб не відкривати архіви при кожному GET.
 _BACKUP_META_CACHE: dict[tuple[str, int, int], dict] = {}
 _BACKUP_META_CACHE_MAX = 256
+_BACKUP_META_CACHE_LOCK = threading.Lock()
 
 
 class BackupService:
@@ -144,7 +146,8 @@ class BackupService:
         cache_key = None
         if use_cache and has_media is None and filepath.name.endswith('.tar.gz'):
             cache_key = (str(filepath), stat.st_mtime_ns, stat.st_size)
-            cached = _BACKUP_META_CACHE.get(cache_key)
+            with _BACKUP_META_CACHE_LOCK:
+                cached = _BACKUP_META_CACHE.get(cache_key)
             if cached is not None:
                 return dict(cached)
 
@@ -176,9 +179,10 @@ class BackupService:
             'has_media': has_media,
         }
         if cache_key is not None:
-            if len(_BACKUP_META_CACHE) >= _BACKUP_META_CACHE_MAX:
-                _BACKUP_META_CACHE.pop(next(iter(_BACKUP_META_CACHE)))
-            _BACKUP_META_CACHE[cache_key] = dict(info)
+            with _BACKUP_META_CACHE_LOCK:
+                if len(_BACKUP_META_CACHE) >= _BACKUP_META_CACHE_MAX:
+                    _BACKUP_META_CACHE.pop(next(iter(_BACKUP_META_CACHE)))
+                _BACKUP_META_CACHE[cache_key] = dict(info)
         return info
 
     def list_backups(self):
@@ -217,6 +221,11 @@ class BackupService:
         if not path.exists():
             raise FileNotFoundError('Файл не знайдено')
         path.unlink()
+        path_str = str(path)
+        with _BACKUP_META_CACHE_LOCK:
+            stale_keys = [key for key in _BACKUP_META_CACHE if key[0] == path_str]
+            for key in stale_keys:
+                _BACKUP_META_CACHE.pop(key, None)
         return {'deleted': filename}
 
     def _engine_type(self):

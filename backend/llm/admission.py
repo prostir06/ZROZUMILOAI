@@ -1,8 +1,11 @@
 """Один одночасний чат на інстанс Ollama."""
 import logging
 import math
+import random
+import threading
 import time
 import uuid
+from contextlib import contextmanager
 
 from django.conf import settings
 
@@ -19,6 +22,33 @@ if redis.call('get', KEYS[1]) == ARGV[1] then
 end
 return 0
 """
+# Атомарне захоплення першого вільного слота при multi-slot конфігурації (limit > 1).
+_ACQUIRE_ANY_SLOT_LUA = """
+for i, key in ipairs(KEYS) do
+  if redis.call('set', key, ARGV[1], 'NX', 'EX', ARGV[2]) then
+    return key
+  end
+end
+return false
+"""
+
+_admission_ctx = threading.local()
+
+
+def is_current_context_admitted():
+    """Чи утримує поточний потік/greenlet уже активний слот допуску Ollama."""
+    return bool(getattr(_admission_ctx, 'admitted', False))
+
+
+@contextmanager
+def mark_ollama_admitted():
+    """Позначити поточний контекст як такий, що вже має слот допуску (без повторного acquire)."""
+    prev = getattr(_admission_ctx, 'admitted', False)
+    _admission_ctx.admitted = True
+    try:
+        yield
+    finally:
+        _admission_ctx.admitted = prev
 
 
 class OllamaBusy(Exception):
@@ -81,14 +111,30 @@ def acquire_ollama_slot(client=None, wait_seconds=None, poll_interval=0.05):
     limit = _safe_positive_int(getattr(settings, 'OLLAMA_ADMISSION_LIMIT', 1), default=1)
     slot_keys = _slot_keys(limit)
 
+    attempt = 0
     while True:
         try:
             if redis_client is None:
                 from django_redis import get_redis_connection
                 redis_client = get_redis_connection('default')
-            for slot_key in slot_keys:
-                if redis_client.set(slot_key, token, nx=True, ex=ttl):
-                    return token if slot_key == ADMISSION_KEY else f'{slot_key}|{token}'
+            if len(slot_keys) == 1:
+                if redis_client.set(slot_keys[0], token, nx=True, ex=ttl):
+                    return token
+            else:
+                acquired_key = redis_client.eval(
+                    _ACQUIRE_ANY_SLOT_LUA,
+                    len(slot_keys),
+                    *slot_keys,
+                    token,
+                    ttl,
+                )
+                if acquired_key:
+                    key_str = (
+                        acquired_key.decode()
+                        if isinstance(acquired_key, bytes)
+                        else str(acquired_key)
+                    )
+                    return token if key_str == ADMISSION_KEY else f'{key_str}|{token}'
         except Exception as exc:
             if is_redis_configured:
                 # Із заданим REDIS_URL працюємо fail-closed, щоб не перевантажити Ollama без черги.
@@ -107,7 +153,12 @@ def acquire_ollama_slot(client=None, wait_seconds=None, poll_interval=0.05):
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise OllamaBusy()
-        time.sleep(min(poll_interval, remaining))
+        attempt += 1
+        if attempt == 1:
+            sleep_s = poll_interval
+        else:
+            sleep_s = min(poll_interval * (1.5 ** min(attempt - 1, 6)), 0.5) * random.uniform(0.8, 1.2)
+        time.sleep(min(sleep_s, remaining))
 
 
 def release_ollama_slot(token, client=None):

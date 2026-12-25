@@ -1,4 +1,5 @@
 """Повнотекстовий пошук RAG: PostgreSQL SearchVector або SQLite fallback."""
+import heapq
 import logging
 import re
 
@@ -9,6 +10,18 @@ from django.db.models import Lookup, Q, TextField
 from ..models import DocumentChunk, WorkspaceDocument
 
 logger = logging.getLogger(__name__)
+
+
+class _QueryTrigramWordSimilar(Lookup):
+    lookup_name = 'query_trigram_word_similar'
+
+    def as_sql(self, compiler, connection):
+        lhs, lhs_params = self.process_lhs(compiler, connection)
+        rhs, rhs_params = self.process_rhs(compiler, connection)
+        return f'{lhs} %%> {rhs}', [*lhs_params, *rhs_params]
+
+
+TextField.register_lookup(_QueryTrigramWordSimilar)
 
 
 def _chunk_to_result(chunk, score):
@@ -80,17 +93,6 @@ def search_with_fulltext(workspace, query, top_k=None):
                     logger.warning('Skip fulltext chunk %s: %s', chunk.pk, exc)
 
             if not results_by_id and len(query_str) >= 3:
-                if 'query_trigram_word_similar' not in TextField.get_lookups():
-                    class _QueryTrigramWordSimilar(Lookup):
-                        lookup_name = 'query_trigram_word_similar'
-
-                        def as_sql(self, compiler, connection):
-                            lhs, lhs_params = self.process_lhs(compiler, connection)
-                            rhs, rhs_params = self.process_rhs(compiler, connection)
-                            return f'{lhs} %%> {rhs}', [*lhs_params, *rhs_params]
-
-                    TextField.register_lookup(_QueryTrigramWordSimilar)
-
                 raw_sim = float(getattr(settings, 'RAG_TRGM_MIN_SIMILARITY', 0.3))
                 min_sim = min(1.0, max(0.0, raw_sim))
                 try:
@@ -128,10 +130,11 @@ def search_with_fulltext(workspace, query, top_k=None):
             return results[:top_k]
 
         # SQLite / non-PostgreSQL fallback
-        raw_tokens = list(dict.fromkeys(re.findall(r'\w+', query_str)))
+        raw_tokens = list(dict.fromkeys(re.findall(r'\w+', query_str)))[:12]
         if not raw_tokens:
             return []
 
+        top_k = max(1, int(top_k or 4))
         tokens = [t.lower() for t in raw_tokens]
 
         q_filter = Q()
@@ -152,31 +155,49 @@ def search_with_fulltext(workspace, query, top_k=None):
             )
             .filter(q_filter)
             .select_related('document')
+            .only(
+                'id',
+                'chunk_index',
+                'content',
+                'document__id',
+                'document__original_filename',
+            )
         )
 
         total_tokens = len(tokens)
-        scored = []
-        for chunk in chunks:
+        heap = []
+        for chunk in chunks.iterator(chunk_size=500):
             content_lower = (chunk.content or '').lower()
             matched_count = sum(1 for token in tokens if token in content_lower)
             if matched_count <= 0:
                 continue
             score = min(1.0, max(0.0, matched_count / total_tokens))
-            scored.append({
-                'content': chunk.content,
-                'score': score,
-                'document_name': (
-                    chunk.document.original_filename
-                    if chunk.document
-                    else ''
-                ),
-                'id': chunk.pk,
-                'chunk_index': chunk.chunk_index,
-            })
+            if len(heap) < top_k or score > heap[0][0]:
+                entry = (
+                    score,
+                    -chunk.pk,
+                    {
+                        'content': chunk.content,
+                        'score': score,
+                        'document_name': (
+                            chunk.document.original_filename
+                            if chunk.document
+                            else ''
+                        ),
+                        'id': chunk.pk,
+                        'chunk_index': chunk.chunk_index,
+                    },
+                )
+                if len(heap) < top_k:
+                    heapq.heappush(heap, entry)
+                else:
+                    heapq.heapreplace(heap, entry)
 
-        scored.sort(key=lambda item: item['score'], reverse=True)
-        return scored[:top_k]
+        return [
+            item[2]
+            for item in sorted(heap, key=lambda x: (x[0], x[1]), reverse=True)
+        ]
 
     except Exception as exc:
-        logger.error('Fulltext search failed: %s', exc)
+        logger.exception('Fulltext search failed: %s', exc)
         return []

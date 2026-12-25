@@ -79,7 +79,10 @@ def run_golden_eval(workspace, cases, top_k=5):
                 top_k=top_k,
                 diagnostics=case_diag,
             ) or []
-        except TypeError:
+        except TypeError as exc:
+            # Сумісність зі старою сигнатурою без параметра diagnostics
+            if 'diagnostics' not in str(exc):
+                raise
             results = search_workspace_context(workspace, case.question, top_k=top_k) or []
         case_elapsed_ms = int(round((time.perf_counter() - case_started) * 1000))
 

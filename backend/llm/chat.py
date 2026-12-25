@@ -20,6 +20,7 @@ from chats.services import (
     extract_response_from_ollama_payload,
     log_workspace_chat_exchange,
 )
+from config.http_utils import release_idle_db_connection
 from workspaces.rag.service import extract_last_user_message
 from workspaces.services import (
     get_ollama_options,
@@ -34,6 +35,7 @@ from .admission import (
     AdmissionUnavailable,
     OllamaBusy,
     acquire_ollama_slot,
+    mark_ollama_admitted,
     release_ollama_slot,
 )
 from .base import LLMProviderError
@@ -58,8 +60,11 @@ def _provider_error_response(exc, *, stream=False):
         or exc == 'Сервіс тимчасово недоступний через збій черги запитів.'
     ):
         message = 'Сервіс тимчасово недоступний через збій черги запитів.'
-    elif isinstance(exc, LLMProviderError) and 'Ollama недоступний' in str(exc):
-        message = 'Ollama недоступний'
+    elif isinstance(exc, LLMProviderError) and (
+        'Ollama недоступний' in str(exc)
+        or 'Час очікування відповіді LLM вичерпано' in str(exc)
+    ):
+        message = str(exc)
     else:
         message = 'Помилка звернення до LLM-сервісу'
     if stream:
@@ -149,7 +154,11 @@ def _prepare_chat_context(messages, workspace, meilisearch_course_id):
         )
     except Exception:
         logger.exception('RAG/chat prep failed; continuing without context')
-        return list(messages), []
+        safe_messages = [m for m in messages if m.get('role') != 'system']
+        system_prompt = (getattr(workspace, 'system_prompt', '') or '').strip() if workspace else ''
+        if system_prompt:
+            safe_messages.insert(0, {'role': 'system', 'content': system_prompt})
+        return safe_messages, []
 
 
 def run_chat(
@@ -171,13 +180,6 @@ def run_chat(
     наприкінці data: {"log_id":..., "needs_handoff":...}.
     Non-streaming: JSON з message + sources + log_id.
     """
-    prepared_messages, sources = _prepare_chat_context(
-        messages,
-        workspace,
-        meilisearch_course_id,
-    )
-    needs_handoff = _needs_handoff_from_sources(sources, workspace=workspace)
-    options = get_ollama_options(workspace)
     try:
         provider = resolve_provider(workspace=workspace, model_name=model)
     except Exception as exc:
@@ -206,6 +208,19 @@ def run_chat(
             {'error': 'Сервіс тимчасово недоступний. Спробуйте пізніше.'},
             status=status.HTTP_503_SERVICE_UNAVAILABLE,
         )
+
+    try:
+        with mark_ollama_admitted():
+            prepared_messages, sources = _prepare_chat_context(
+                messages,
+                workspace,
+                meilisearch_course_id,
+            )
+        needs_handoff = _needs_handoff_from_sources(sources, workspace=workspace)
+        options = get_ollama_options(workspace)
+    except Exception:
+        release_ollama_slot(slot_token)
+        raise
 
     if stream:
         slot_released = False
@@ -305,7 +320,9 @@ def run_chat(
                             exc,
                             exc_info=True,
                         )
+                release_idle_db_connection()
 
+        release_idle_db_connection()
         streaming_response = _SlotReleasingStreamingHttpResponse(
             event_stream(),
             content_type='text/event-stream',

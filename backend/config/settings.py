@@ -27,18 +27,22 @@ _INSECURE_SECRET_MARKERS = (
     'change-me',
 )
 if not DEBUG:
-    if not SECRET_KEY or any(m in SECRET_KEY for m in _INSECURE_SECRET_MARKERS):
+    if (
+        not SECRET_KEY
+        or len(SECRET_KEY) < 32
+        or any(m in SECRET_KEY.lower() for m in _INSECURE_SECRET_MARKERS)
+    ):
         raise ValueError(
-            'DJANGO_SECRET_KEY має бути унікальним у продакшені (DEBUG=False).',
+            'DJANGO_SECRET_KEY має бути унікальним (>=32 символи) у продакшені (DEBUG=False).',
         )
     field_key = os.getenv('FIELD_ENCRYPTION_KEY', '').strip()
     if not field_key:
         raise ValueError(
             'FIELD_ENCRYPTION_KEY обовʼязковий у продакшені (DEBUG=False).',
         )
-    if len(field_key) < 16 or any(m in field_key.lower() for m in _INSECURE_SECRET_MARKERS):
+    if len(field_key) < 32 or any(m in field_key.lower() for m in _INSECURE_SECRET_MARKERS):
         raise ValueError(
-            'FIELD_ENCRYPTION_KEY має бути криптостійким у продакшені (DEBUG=False).',
+            'FIELD_ENCRYPTION_KEY має бути криптостійким (>=32 символи) у продакшені (DEBUG=False).',
         )
 
 ALLOWED_HOSTS = [
@@ -102,6 +106,9 @@ TEMPLATES = [
 
 WSGI_APPLICATION = 'config.wsgi.application'
 
+_worker_class = os.getenv('GUNICORN_WORKER_CLASS', 'gevent').strip().lower()
+_default_conn_max_age = '0' if _worker_class == 'gevent' else '60'
+
 DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.postgresql',
@@ -110,7 +117,7 @@ DATABASES = {
         'PASSWORD': os.getenv('POSTGRES_PASSWORD', ''),
         'HOST': os.getenv('POSTGRES_HOST', 'db'),
         'PORT': os.getenv('POSTGRES_PORT', '5432'),
-        'CONN_MAX_AGE': int(os.getenv('POSTGRES_CONN_MAX_AGE', '60')),
+        'CONN_MAX_AGE': int(os.getenv('POSTGRES_CONN_MAX_AGE', _default_conn_max_age)),
         'CONN_HEALTH_CHECKS': True,
     }
 }
@@ -228,7 +235,10 @@ CORS_ALLOWED_ORIGIN_REGEXES = []
 if os.getenv('CORS_ALLOW_NULL_ORIGIN', 'False').lower() in ('true', '1', 'yes'):
     CORS_ALLOWED_ORIGIN_REGEXES = [r'^null$']
 
-CORS_ALLOW_CREDENTIALS = True
+CORS_ALLOW_CREDENTIALS = False
+X_FRAME_OPTIONS = 'DENY'
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = 'Lax'
 
 ALLOW_REGISTRATION = os.getenv(
     'ALLOW_REGISTRATION',
@@ -318,8 +328,14 @@ CELERY_TASK_EAGER_PROPAGATES = True
 CELERY_TASK_TRACK_STARTED = True
 CELERY_TASK_ACKS_LATE = True
 CELERY_TASK_REJECT_ON_WORKER_LOST = True
+CELERY_WORKER_HIJACK_ROOT_LOGGER = False
+CELERY_BROKER_CONNECTION_RETRY_ON_STARTUP = True
+CELERY_TASK_SOFT_TIME_LIMIT = int(os.getenv('CELERY_TASK_SOFT_TIME_LIMIT', '600'))
+CELERY_TASK_TIME_LIMIT = int(os.getenv('CELERY_TASK_TIME_LIMIT', '660'))
 CELERY_BROKER_TRANSPORT_OPTIONS = {
     'visibility_timeout': int(os.getenv('CELERY_VISIBILITY_TIMEOUT', '7200')),
+    'socket_connect_timeout': 3,
+    'socket_timeout': 5,
 }
 CELERY_ACCEPT_CONTENT = ['json']
 CELERY_TASK_SERIALIZER = 'json'
@@ -347,6 +363,7 @@ RAG_EMBED_BATCH_PAUSE_SECONDS = float(os.getenv('RAG_EMBED_BATCH_PAUSE_SECONDS',
 RAG_QUERY_EMBED_CACHE_TTL = int(os.getenv('RAG_QUERY_EMBED_CACHE_TTL', '300'))
 
 _LOG_FORMAT = os.getenv('DJANGO_LOG_FORMAT', 'json').strip().lower()
+_LOG_LEVEL = os.getenv('DJANGO_LOG_LEVEL', 'INFO').strip().upper() or 'INFO'
 
 LOGGING = {
     'version': 1,
@@ -377,7 +394,7 @@ LOGGING = {
     },
     'root': {
         'handlers': ['console'],
-        'level': os.getenv('DJANGO_LOG_LEVEL', 'INFO'),
+        'level': _LOG_LEVEL,
     },
     'loggers': {
         'django.request': {
@@ -387,12 +404,12 @@ LOGGING = {
         },
         'workspaces': {
             'handlers': ['console'],
-            'level': 'INFO',
+            'level': _LOG_LEVEL,
             'propagate': False,
         },
         'llm': {
             'handlers': ['console'],
-            'level': 'INFO',
+            'level': _LOG_LEVEL,
             'propagate': False,
         },
         'urllib3': {
@@ -402,7 +419,7 @@ LOGGING = {
         },
         'accounts': {
             'handlers': ['console'],
-            'level': 'INFO',
+            'level': _LOG_LEVEL,
             'propagate': False,
         },
     },
