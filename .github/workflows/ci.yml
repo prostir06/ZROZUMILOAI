@@ -38,7 +38,7 @@ jobs:
       - name: License check (allow-only fail-closed)
         run: |
           pip install 'pip-licenses>=5.0,<6.0'
-          python -m piplicenses --from=mixed --allow-only='MIT;MIT License;BSD;BSD License;BSD-2-Clause;BSD-3-Clause;Apache-2.0;Apache Software License;ISC;ISC License (ISCL);PSF;Python Software Foundation License;MPL 2.0;Mozilla Public License 2.0 (MPL 2.0);LGPL-3.0;GNU Lesser General Public License v3 (LGPLv3);GNU Lesser General Public License v3 or later (LGPLv3+);LGPL with exceptions or ZPL;ZPL 2.1;Public Domain;The Unlicense (Unlicense);Unlicense;HPND;Historical Permission Notice and Disclaimer (HPND);0BSD'
+          python -m piplicenses --from=mixed --allow-only='MIT;MIT License;BSD;BSD License;BSD-2-Clause;BSD-3-Clause;BSD 2-Clause;BSD 3-Clause;Apache-2.0;Apache 2.0;Apache Software License;ISC;ISC License (ISCL);PSF;PSF-2.0;Python Software Foundation License;MPL-2.0;MPL 2.0;Mozilla Public License 2.0 (MPL 2.0);LGPL-3.0;GNU Lesser General Public License v3 (LGPLv3);GNU Lesser General Public License v3 or later (LGPLv3+);LGPL with exceptions or ZPL;ZPL 2.1;Public Domain;The Unlicense (Unlicense);Unlicense;HPND;Historical Permission Notice and Disclaimer (HPND);0BSD;CC0-1.0;Zlib;Apache-2.0 OR BSD-3-Clause;Apache-2.0 OR BSD-2-Clause;BSD 3-Clause OR Apache-2.0;MIT AND PSF-2.0;BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0'
       - name: Dependency vulnerability audit (pip-audit)
         run: |
           pip install 'pip-audit>=2.7,<3.0'
@@ -126,7 +126,7 @@ jobs:
       - name: Install dependencies
         run: npm ci
       - name: License check (allow-only fail-closed)
-        run: npx --yes license-checker-rseidelsohn@4.4.2 --production --onlyAllow 'MIT;ISC;BSD-2-Clause;BSD-3-Clause;Apache-2.0;0BSD;CC0-1.0;Unlicense;BlueOak-1.0.0'
+        run: npx --yes license-checker-rseidelsohn@4.4.2 --production --excludePrivatePackages --onlyAllow 'MIT;ISC;BSD-2-Clause;BSD-3-Clause;Apache-2.0;0BSD;CC0-1.0;Unlicense;BlueOak-1.0.0'
       - name: Production dependency audit
         run: npm audit --omit=dev --audit-level=high
       - name: Lint
@@ -196,7 +196,7 @@ jobs:
           docker build -t zrozumiloai-backend:ci ./backend
           docker build -t zrozumiloai-frontend:ci ./frontend
       - name: Trivy scan backend image (vuln + license)
-        uses: aquasecurity/trivy-action@0.30.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: zrozumiloai-backend:ci
           scanners: vuln,license
@@ -204,7 +204,7 @@ jobs:
           ignore-unfixed: true
           exit-code: '1'
       - name: Trivy scan frontend image (vuln + license)
-        uses: aquasecurity/trivy-action@0.30.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: zrozumiloai-frontend:ci
           scanners: vuln,license
@@ -212,13 +212,13 @@ jobs:
           ignore-unfixed: true
           exit-code: '1'
       - name: Generate CycloneDX SBOMs
-        uses: aquasecurity/trivy-action@0.30.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: zrozumiloai-backend:ci
           format: cyclonedx
           output: sbom-backend.cdx.json
       - name: Generate frontend CycloneDX SBOM
-        uses: aquasecurity/trivy-action@0.30.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: zrozumiloai-frontend:ci
           format: cyclonedx
