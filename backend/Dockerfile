@@ -1,10 +1,11 @@
 # Build stage: компіляція залежностей без залишку gcc у runtime-образі.
-FROM python:3.12-slim AS builder
+FROM python:3.12.10-slim AS builder
 
 WORKDIR /app
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     gcc \
+    libc6-dev \
     libpq-dev \
     && rm -rf /var/lib/apt/lists/*
 
@@ -12,10 +13,12 @@ RUN python -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
 
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt \
+    && pip uninstall -y psycopg2-binary \
+    && pip install --no-cache-dir --no-binary=psycopg2 psycopg2==2.9.10
 
 # Runtime stage
-FROM python:3.12-slim
+FROM python:3.12.10-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1

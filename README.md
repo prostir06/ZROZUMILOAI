@@ -44,7 +44,7 @@ ZROZUMILOAI/
 │   ├── ollama_proxy/ # HTTP API чату / моделей
 │   └── backups/      # Резервні копії БД та media (.tar.gz)
 ├── frontend/         # React (Vite) + embed widget
-├── TeplateTutor/     # Тема Open edX + Tutor plugin
+├── TemplateTutor/     # Тема Open edX + Tutor plugin
 ├── .github/          # CI workflows
 ├── LICENSE           # MIT
 ├── docker-compose.yml
@@ -330,8 +330,8 @@ Caddy автоматично отримує сертифікат Let's Encrypt (
 ```bash
 THEME_DIR="$(tutor config printroot)/env/build/openedx/themes/zrozumilo"
 mkdir -p "$THEME_DIR"
-cp -r /path/to/ZROZUMILOAI/TeplateTutor/zrozumilo/lms "$THEME_DIR/"
-cp /path/to/ZROZUMILOAI/TeplateTutor/zrozumilo/theme.conf "$THEME_DIR/"
+cp -r /path/to/ZROZUMILOAI/TemplateTutor/zrozumilo/lms "$THEME_DIR/"
+cp /path/to/ZROZUMILOAI/TemplateTutor/zrozumilo/theme.conf "$THEME_DIR/"
 tutor local do settheme zrozumilo
 ```
 

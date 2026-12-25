@@ -12,9 +12,15 @@ https://www.psycopg.org/
 
 -------------------------------------------------------------------------------
 psycogreen
-License: LGPL-3.0
+License: BSD-3-Clause
 Copyright: Daniele Varrazzo
 https://github.com/psycopg/psycogreen
+
+-------------------------------------------------------------------------------
+certifi
+License: MPL-2.0
+Copyright: Kenneth Reitz and contributors
+https://github.com/certifi/python-certifi
 
 -------------------------------------------------------------------------------
 caniuse-lite (build-time data used by Vite / browserslist; not shipped in the
@@ -29,3 +35,11 @@ Runtime infrastructure images (not distributed as source of this repository):
 - Redis 7.2.x — BSD-3-Clause (pinned; Redis 7.4+ uses SSPL/RSAL)
 - Caddy — Apache-2.0
 - Ollama — MIT (model weights have separate licenses; see README)
+
+-------------------------------------------------------------------------------
+Open edX / Tutor integration boundary (AGPL-3.0)
+- `TemplateTutor/` is an optional, MIT-licensed standalone integration plugin
+  and theme for Open edX / Tutor.
+- It interacts with Open edX / Tutor solely through documented Tutor plugin and
+  theme extension points and does not bundle or link AGPL-3.0 code into
+  ZrozumiloAI.

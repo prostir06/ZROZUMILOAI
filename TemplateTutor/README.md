@@ -1,11 +1,11 @@
-# TeplateTutor — кастомна тема Open edX (Tutor)
+# TemplateTutor — кастомна тема Open edX (Tutor)
 
 Тема **zrozumilo** додає віджет чату ZrozumiloAI на legacy-сторінки LMS (після footer, перед `</body>`).
 
 ## Структура
 
 ```
-TeplateTutor/
+TemplateTutor/
   zrozumilo/
     theme.conf
     lms/
@@ -45,11 +45,11 @@ cd ~/ZROZUMILOAI   # шлях до репо
 ```bash
 THEME_DIR="$(tutor config printroot)/env/build/openedx/themes/zrozumilo"
 mkdir -p "$THEME_DIR"
-cp -r TeplateTutor/zrozumilo/lms "$THEME_DIR/"
-cp TeplateTutor/zrozumilo/theme.conf "$THEME_DIR/"
+cp -r TemplateTutor/zrozumilo/lms "$THEME_DIR/"
+cp TemplateTutor/zrozumilo/theme.conf "$THEME_DIR/"
 ```
 
-Або: `chmod +x TeplateTutor/install.sh && ./TeplateTutor/install.sh`
+Або: `chmod +x TemplateTutor/install.sh && ./TemplateTutor/install.sh`
 
 3. Увімкніть тему та налаштуйте віджет:
 
@@ -73,7 +73,7 @@ tutor local restart
 Окрім теми, у каталозі є **Tutor plugin** `tutor-contrib-zrozumilo`:
 
 ```bash
-pip install -e ./TeplateTutor
+pip install -e ./TemplateTutor
 tutor plugins enable zrozumilo
 tutor config save \
   --set ZROZUMILOAI_WIDGET_JS_URL=https://chat.example.com/widget.js \

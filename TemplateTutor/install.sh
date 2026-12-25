@@ -35,5 +35,5 @@ echo "  tutor config save --set ZROZUMILOAI_WIDGET_JS_URL=https://chat.example.c
 echo "  tutor config save --set ZROZUMILOAI_WIDGET_TOKEN=wt_ВАШ_TOKEN"
 echo "  tutor images build openedx && tutor local restart"
 echo ""
-echo "Learning MFE (Tutor 21+): див. TeplateTutor/mfe/README.md"
+echo "Learning MFE (Tutor 21+): див. TemplateTutor/mfe/README.md"
 echo "Repo root: ${REPO_ROOT}"

@@ -35,10 +35,10 @@ jobs:
         run: ruff check .
       - name: Security scan with bandit
         run: bandit -c pyproject.toml -r . -ll
-      - name: License check (fail on GPL/AGPL)
+      - name: License check (allow-only fail-closed)
         run: |
           pip install 'pip-licenses>=5.0,<6.0'
-          python -m piplicenses --from=mixed --fail-on='GNU General Public License v2 (GPLv2);GNU General Public License v3 (GPLv3);GNU Affero General Public License v3 (AGPLv3);AGPL;GPL'
+          python -m piplicenses --from=mixed --allow-only='MIT;MIT License;BSD;BSD License;BSD-2-Clause;BSD-3-Clause;Apache-2.0;Apache Software License;ISC;ISC License (ISCL);PSF;Python Software Foundation License;MPL 2.0;Mozilla Public License 2.0 (MPL 2.0);LGPL-3.0;GNU Lesser General Public License v3 (LGPLv3);GNU Lesser General Public License v3 or later (LGPLv3+);LGPL with exceptions or ZPL;ZPL 2.1;Public Domain;The Unlicense (Unlicense);Unlicense;HPND;Historical Permission Notice and Disclaimer (HPND);0BSD'
       - name: Dependency vulnerability audit (pip-audit)
         run: |
           pip install 'pip-audit>=2.7,<3.0'
@@ -72,7 +72,7 @@ jobs:
       REDIS_URL: 'redis://127.0.0.1:6379/0'
     services:
       postgres:
-        image: pgvector/pgvector:pg16
+        image: pgvector/pgvector:0.8.0-pg16
         env:
           POSTGRES_DB: zrozumiloai_test
           POSTGRES_USER: zrozumiloai
@@ -125,8 +125,8 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - name: Install dependencies
         run: npm ci
-      - name: License check (fail on GPL/AGPL)
-        run: npx --yes license-checker --production --failOn 'GPL;AGPL;GPL-2.0;GPL-3.0;AGPL-3.0;GPL-2.0-only;GPL-3.0-only;AGPL-3.0-only'
+      - name: License check (allow-only fail-closed)
+        run: npx --yes license-checker-rseidelsohn@4.4.2 --production --onlyAllow 'MIT;ISC;BSD-2-Clause;BSD-3-Clause;Apache-2.0;0BSD;CC0-1.0;Unlicense;BlueOak-1.0.0'
       - name: Production dependency audit
         run: npm audit --omit=dev --audit-level=high
       - name: Lint
@@ -191,7 +191,46 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
       - name: Build core images
-        run: docker compose build backend worker telegram_poller frontend
+        run: |
+          docker compose build backend worker telegram_poller frontend
+          docker build -t zrozumiloai-backend:ci ./backend
+          docker build -t zrozumiloai-frontend:ci ./frontend
+      - name: Trivy scan backend image (vuln + license)
+        uses: aquasecurity/trivy-action@0.30.0
+        with:
+          image-ref: zrozumiloai-backend:ci
+          scanners: vuln,license
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: '1'
+      - name: Trivy scan frontend image (vuln + license)
+        uses: aquasecurity/trivy-action@0.30.0
+        with:
+          image-ref: zrozumiloai-frontend:ci
+          scanners: vuln,license
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: '1'
+      - name: Generate CycloneDX SBOMs
+        uses: aquasecurity/trivy-action@0.30.0
+        with:
+          image-ref: zrozumiloai-backend:ci
+          format: cyclonedx
+          output: sbom-backend.cdx.json
+      - name: Generate frontend CycloneDX SBOM
+        uses: aquasecurity/trivy-action@0.30.0
+        with:
+          image-ref: zrozumiloai-frontend:ci
+          format: cyclonedx
+          output: sbom-frontend.cdx.json
+      - name: Upload CycloneDX SBOMs
+        uses: actions/upload-artifact@v4
+        with:
+          name: cyclonedx-sboms
+          path: |
+            sbom-backend.cdx.json
+            sbom-frontend.cdx.json
+          retention-days: 14
       - name: Start core services without pulling ollama
         run: |
           docker compose up -d --wait db redis
@@ -208,7 +247,13 @@ jobs:
       - name: Smoke-probe HTTP endpoints
         run: |
           curl -fsS http://127.0.0.1/api/health/ | python3 -c "import json,sys; d=json.load(sys.stdin); assert d['database']=='ok' and d['cache']=='ok', d"
+          curl -fsS http://127.0.0.1/api/auth/config/ | python3 -c "import json,sys; d=json.load(sys.stdin); assert 'allow_registration' in d, d"
           curl -fsS http://127.0.0.1/ >/dev/null
+          widget_js=$(curl -fsS http://127.0.0.1/widget.js)
+          if echo "$widget_js" | grep -q "data-api-key"; then
+            echo "Deprecated data-api-key still present in /widget.js"
+            exit 1
+          fi
           embed_headers=$(curl -fsSD - http://127.0.0.1/embed.html -o /dev/null)
           echo "$embed_headers" | grep -qi "^content-security-policy:.*form-action 'self'"
           if echo "$embed_headers" | grep -qi "fonts\.googleapis\.com"; then
