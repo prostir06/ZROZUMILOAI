@@ -147,11 +147,12 @@ class AdminUpdateUserSerializer(serializers.ModelSerializer):
         password = validated_data.pop('password', None)
         for attr, value in validated_data.items():
             setattr(instance, attr, value)
-        if password:
-            instance.set_password(password)
-        instance.save()
-        if password:
-            revoke_user_refresh_tokens(instance)
+        with transaction.atomic():
+            if password:
+                instance.set_password(password)
+            instance.save()
+            if password:
+                revoke_user_refresh_tokens(instance)
         return instance
 
 
@@ -178,7 +179,8 @@ class ChangePasswordSerializer(serializers.Serializer):
 
     def save(self):
         user = self.context['request'].user
-        user.set_password(self.validated_data['new_password'])
-        user.save()
-        revoke_user_refresh_tokens(user)
+        with transaction.atomic():
+            user.set_password(self.validated_data['new_password'])
+            user.save()
+            revoke_user_refresh_tokens(user)
         return user

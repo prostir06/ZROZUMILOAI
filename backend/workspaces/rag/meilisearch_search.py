@@ -1,11 +1,14 @@
 """Пошук у Meilisearch Open edX (Tutor)."""
 import ipaddress
 import logging
+import socket
 from functools import lru_cache
 from urllib.parse import urlparse
 
 import meilisearch
 from django.conf import settings
+
+from workspaces.crypto import SecretDecryptionError
 
 from ..models import Workspace
 from .text_utils import strip_html, truncate_text
@@ -15,12 +18,17 @@ logger = logging.getLogger(__name__)
 
 @lru_cache(maxsize=8)
 def _get_meili_client(url, api_key, timeout_s):
-    """Кешований Meilisearch client на (url, key, timeout)."""
-    return meilisearch.Client(
+    """Кешований Meilisearch client на (url, key, timeout) без редиректів."""
+    client = meilisearch.Client(
         url,
         api_key or None,
         timeout=timeout_s,
     )
+    http_client = getattr(client, 'http', None)
+    req_session = getattr(http_client, 'requests', None)
+    if req_session is not None and hasattr(req_session, 'max_redirects'):
+        req_session.max_redirects = 0
+    return client
 
 OPENEDX_DEFAULT_INDEX_SUFFIXES = ('course_info', 'courseware_content')
 
@@ -64,8 +72,8 @@ def normalize_meilisearch_url(url):
     if not value:
         return ''
 
-    parsed = urlparse(value)
-    if parsed.scheme:
+    if '://' in value:
+        parsed = urlparse(value)
         # Локальний Tutor/Open edX зазвичай без TLS на Meilisearch.
         host = (parsed.hostname or '').lower()
         if parsed.scheme == 'https' and _is_local_tutor_host(host):
@@ -81,12 +89,24 @@ def normalize_meilisearch_url(url):
     return f'https://{value}'
 
 
+def _is_forbidden_ip(ip) -> bool:
+    return (
+        ip.is_private
+        or ip.is_loopback
+        or ip.is_link_local
+        or ip.is_reserved
+        or ip.is_multicast
+        or ip.is_unspecified
+    )
+
+
 def validate_meilisearch_url(url: str) -> str:
     """
     Перевірити URL Meilisearch на дозволену схему та захист від SSRF.
 
-    Блокує loopback, private, link-local (metadata), reserved IP та внутрішні
-    Docker-хости, якщо не увімкнено MEILISEARCH_ALLOW_PRIVATE_URLS=True.
+    Блокує loopback, private, link-local (metadata), reserved IP, внутрішні
+    Docker-хости та DNS-імена, що резолвляться у заборонені IP, якщо не
+    увімкнено MEILISEARCH_ALLOW_PRIVATE_URLS=True.
     """
     normalized = normalize_meilisearch_url(url)
     if not normalized:
@@ -107,6 +127,7 @@ def validate_meilisearch_url(url: str) -> str:
         host in _INTERNAL_SERVICE_HOSTS
         or host.endswith('.localhost')
         or host.endswith('.internal')
+        or _is_local_tutor_host(host)
     ):
         raise ValueError(
             'Внутрішні або loopback адреси заборонені для URL Meilisearch',
@@ -115,19 +136,33 @@ def validate_meilisearch_url(url: str) -> str:
     try:
         ip = ipaddress.ip_address(host)
     except ValueError:
+        ip = None
+
+    if ip is not None:
+        if _is_forbidden_ip(ip):
+            raise ValueError(
+                'Приватні або link-local IP-адреси заборонені для URL Meilisearch',
+            )
         return normalized
 
-    if (
-        ip.is_private
-        or ip.is_loopback
-        or ip.is_link_local
-        or ip.is_reserved
-        or ip.is_multicast
-        or ip.is_unspecified
-    ):
+    port = parsed.port or (443 if parsed.scheme == 'https' else 80)
+    try:
+        addr_infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except OSError as exc:
         raise ValueError(
-            'Приватні або link-local IP-адреси заборонені для URL Meilisearch',
-        )
+            'Не вдалося визначити IP-адресу хоста Meilisearch',
+        ) from exc
+
+    if not addr_infos:
+        raise ValueError('Не вдалося визначити IP-адресу хоста Meilisearch')
+
+    for info in addr_infos:
+        addr = info[4][0].split('%', 1)[0]
+        resolved_ip = ipaddress.ip_address(addr)
+        if _is_forbidden_ip(resolved_ip):
+            raise ValueError(
+                'Приватні або link-local IP-адреси заборонені для URL Meilisearch',
+            )
 
     return normalized
 
@@ -161,26 +196,36 @@ def resolve_meilisearch_indexes(workspace):
 
 
 def resolve_meilisearch_credentials(workspace):
-    """URL і API key: workspace → глобальні settings → порожньо."""
+    """URL і API key: workspace → глобальні settings → порожньо (з runtime SSRF-перевіркою)."""
     from workspaces.crypto import decrypt_secret
 
-    url = normalize_meilisearch_url(
+    raw_url = (
         workspace.meilisearch_url
-        or getattr(settings, 'MEILISEARCH_URL', ''),
+        or getattr(settings, 'MEILISEARCH_URL', '')
     )
+    try:
+        url = validate_meilisearch_url(raw_url)
+    except ValueError as exc:
+        logger.warning(
+            'Blocked unsafe meilisearch_url for workspace %s: %s',
+            getattr(workspace, 'pk', None),
+            exc,
+        )
+        return '', ''
+
     raw_key = (
         workspace.meilisearch_api_key
         or getattr(settings, 'MEILISEARCH_API_KEY', '')
     )
     try:
         api_key = decrypt_secret(raw_key) if raw_key else ''
-    except Exception as exc:
+    except SecretDecryptionError as exc:
         logger.warning(
             'Failed to decrypt meilisearch_api_key for workspace %s: %s',
             getattr(workspace, 'pk', None),
             exc,
         )
-        api_key = raw_key or ''
+        api_key = ''
     return url, api_key
 
 
@@ -323,7 +368,7 @@ def search_openedx_meilisearch(workspace, query, top_k=None, course_id=None):
         timeout_s = max(0.1, float(settings.MEILISEARCH_TIMEOUT_MS) / 1000.0)
         client = _get_meili_client(url, api_key or '', timeout_s)
     except Exception as exc:
-        logger.error('Meilisearch client init failed: %s', exc)
+        logger.exception('Meilisearch client init failed: %s', exc)
         return []
 
     scored = []
@@ -337,7 +382,7 @@ def search_openedx_meilisearch(workspace, query, top_k=None, course_id=None):
 
             result = index.search(query.strip(), params)
         except Exception as exc:
-            logger.error('Meilisearch search failed (%s): %s', index_uid, exc)
+            logger.exception('Meilisearch search failed (%s): %s', index_uid, exc)
             continue
 
         for hit in result.get('hits', []):

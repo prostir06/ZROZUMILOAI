@@ -162,33 +162,69 @@ class UserDetailView(generics.RetrieveUpdateDestroyAPIView):
         return UserSerializer
 
     def perform_update(self, serializer):
+        from django.db import transaction
+
         instance = serializer.instance
         new_is_staff = serializer.validated_data.get('is_staff')
+        new_is_active = serializer.validated_data.get('is_active')
 
         if instance.pk == self.request.user.pk and new_is_staff is False:
             raise ValidationError(
                 'Не можна зняти права адміністратора з власного облікового запису',
             )
 
-        if instance.is_superuser and new_is_staff is False:
-            superusers_count = User.objects.filter(is_superuser=True).count()
-            if superusers_count <= 1:
-                raise ValidationError(
-                    'Не можна зняти права останнього суперкористувача',
+        with transaction.atomic():
+            if instance.is_superuser and (
+                new_is_staff is False or new_is_active is False
+            ):
+                active_staff_superusers = list(
+                    User.objects.select_for_update()
+                    .filter(is_superuser=True, is_staff=True, is_active=True)
+                    .values_list('pk', flat=True)
                 )
+                remaining = [
+                    pk for pk in active_staff_superusers if pk != instance.pk
+                ]
+                if not remaining:
+                    raise ValidationError(
+                        'Не можна зняти права останнього суперкористувача',
+                    )
 
-        serializer.save()
+            serializer.save()
+            logger.info(
+                'Admin updated user: actor_id=%s target_user_id=%s',
+                self.request.user.pk,
+                instance.pk,
+            )
 
     def perform_destroy(self, instance):
+        from django.db import transaction
+
         if instance.pk == self.request.user.pk:
             raise ValidationError('Не можна видалити власний обліковий запис')
 
-        if instance.is_superuser:
-            superusers_count = User.objects.filter(is_superuser=True).count()
-            if superusers_count <= 1:
-                raise ValidationError('Не можна видалити останнього суперкористувача')
+        with transaction.atomic():
+            if instance.is_superuser:
+                active_staff_superusers = list(
+                    User.objects.select_for_update()
+                    .filter(is_superuser=True, is_staff=True, is_active=True)
+                    .values_list('pk', flat=True)
+                )
+                remaining = [
+                    pk for pk in active_staff_superusers if pk != instance.pk
+                ]
+                if not remaining:
+                    raise ValidationError(
+                        'Не можна видалити останнього суперкористувача',
+                    )
 
-        instance.delete()
+            target_pk = instance.pk
+            instance.delete()
+            logger.info(
+                'Admin deleted user: actor_id=%s target_user_id=%s',
+                self.request.user.pk,
+                target_pk,
+            )
 
 
 class CustomTokenObtainPairView(TokenObtainPairView):
@@ -198,12 +234,19 @@ class CustomTokenObtainPairView(TokenObtainPairView):
     throttle_scope = 'auth_login'
 
     def post(self, request, *args, **kwargs):
+        from rest_framework.exceptions import AuthenticationFailed
+        from rest_framework_simplejwt.exceptions import InvalidToken
+
         payload = as_dict_payload(request.data)
         raw_username = as_trimmed_str(payload, 'username') if payload is not None else None
         username = raw_username or ''
-        response = super().post(request, *args, **kwargs)
+        try:
+            response = super().post(request, *args, **kwargs)
+        except (AuthenticationFailed, InvalidToken, ValidationError) as exc:
+            logger.warning('Login failed: status=%s', getattr(exc, 'status_code', 401))
+            raise
+
         if response.status_code == 200:
-            logger.info('Login success: user=%s', username or '?')
             try:
                 user = (
                     User.objects.select_related('api_key')
@@ -214,11 +257,10 @@ class CustomTokenObtainPairView(TokenObtainPairView):
                     )
                     .get(username=username)
                 )
+                logger.info('Login success: user_id=%s', user.pk)
                 response.data['user'] = UserSerializer(user).data
             except User.DoesNotExist as exc:
-                logger.warning('User logged in but User object lookup failed for %s: %s', username, exc)
-        else:
-            logger.warning('Login failed: user=%s status=%s', username or '?', response.status_code)
+                logger.warning('User logged in but User object lookup failed: %s', exc)
         return response
 
 
@@ -228,7 +270,18 @@ class LogoutView(APIView):
     permission_classes = (permissions.IsAuthenticated,)
 
     def post(self, request):
-        refresh = request.data.get('refresh')
+        payload = as_dict_payload(request.data)
+        if payload is None:
+            return Response(
+                {'error': 'Некоректний формат запиту'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        refresh = as_trimmed_str(payload, 'refresh')
+        if refresh is None:
+            return Response(
+                {'error': 'Параметр refresh має бути рядком'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         if refresh:
             try:
                 token = RefreshToken(refresh)

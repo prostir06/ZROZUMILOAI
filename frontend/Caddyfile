@@ -41,7 +41,7 @@
 	handle /embed.html {
 		header Cache-Control "no-cache, no-store, must-revalidate"
 		# Embed може відкриватись у iframe з LMS (налаштовується через EMBED_FRAME_ANCESTORS).
-		header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors {$EMBED_FRAME_ANCESTORS:*}; base-uri 'self'; form-action 'self'"
+		header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors {$EMBED_FRAME_ANCESTORS:'self'}; base-uri 'self'; form-action 'self'"
 		header -X-Frame-Options
 		file_server
 	}

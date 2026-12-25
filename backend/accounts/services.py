@@ -1,7 +1,8 @@
 """Account services."""
 import logging
 
-from django.db import IntegrityError
+from django.contrib.auth import get_user_model
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 from rest_framework_simplejwt.token_blacklist.models import (
     BlacklistedToken,
@@ -33,24 +34,25 @@ def create_api_key(user):
 
 
 def rotate_api_key(user):
-    """Replace existing API key for user and return (raw_key, token_prefix)."""
-    ApiKey.objects.filter(user=user).delete()
-    raw_key, api_key = ApiKey.create_for_user(user)
+    """Replace existing API key for user atomically and return (raw_key, token_prefix)."""
+    user_model = get_user_model()
+    with transaction.atomic():
+        locked_user = user_model.objects.select_for_update().get(pk=user.pk)
+        ApiKey.objects.filter(user=locked_user).delete()
+        raw_key, api_key = ApiKey.create_for_user(locked_user)
     return raw_key, api_key.key_prefix
 
 
 def revoke_user_refresh_tokens(user):
-    """Blacklist all non-expired refresh tokens for the user."""
-    try:
-        tokens = OutstandingToken.objects.filter(
+    """Blacklist all non-expired refresh tokens for the user in O(1) queries."""
+    token_ids = list(
+        OutstandingToken.objects.filter(
             user=user,
             expires_at__gt=timezone.now(),
-        )
-        for token in tokens:
-            BlacklistedToken.objects.get_or_create(token=token)
-    except Exception as exc:
-        logger.warning(
-            'Failed to revoke refresh tokens for user %s: %s',
-            getattr(user, 'pk', None),
-            exc,
+        ).values_list('id', flat=True),
+    )
+    if token_ids:
+        BlacklistedToken.objects.bulk_create(
+            [BlacklistedToken(token_id=tid) for tid in token_ids],
+            ignore_conflicts=True,
         )

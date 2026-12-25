@@ -2,9 +2,7 @@
  * ZrozumiloAI — вбудовуваний віджет чату підтримки.
  *
  * data-атрибути тега <script>:
- *   data-widget-token   — токен віджета (або пара api-key + workspace)
- *   data-api-key        — API-ключ ZrozumiloAI
- *   data-workspace      — ім'я workspace (разом з api-key)
+ *   data-widget-token   — токен віджета (wt_...)
  *   data-api-url        — базовий URL API (за замовч. origin скрипта + /api)
  *   data-embed-url      — URL embed.html (за замовч. origin + /embed.html)
  *   data-title          — заголовок панелі чату
@@ -50,13 +48,10 @@
 
     const widgetToken = script.dataset.widgetToken
       || script.getAttribute('data-widget-token');
-    const apiKey = script.dataset.apiKey || script.getAttribute('data-api-key');
-    const workspaceName = script.dataset.workspace
-      || script.getAttribute('data-workspace');
 
-    if (!widgetToken && !(apiKey && workspaceName)) {
+    if (!widgetToken) {
       console.error(
-        '[ZrozumiloAI] Потрібен data-widget-token або data-api-key + data-workspace',
+        '[ZrozumiloAI] Потрібен data-widget-token',
       );
       return;
     }
@@ -73,9 +68,7 @@
     const config = {
       apiUrl: script.dataset.apiUrl || `${scriptOrigin}/api`,
       embedUrl: script.dataset.embedUrl || `${scriptOrigin}/embed.html`,
-      widgetToken: widgetToken || null,
-      apiKey: apiKey || null,
-      workspaceName: workspaceName ? String(workspaceName).trim() : '',
+      widgetToken,
       title: sanitizeTitle(script.dataset.title),
       color: sanitizeColor(script.dataset.color),
       position: script.dataset.position === 'left' ? 'left' : 'right',
@@ -169,7 +162,8 @@
     const embedOrigin = (function resolveEmbedOrigin() {
       try {
         return new URL(config.embedUrl, scriptOrigin).origin;
-      } catch {
+      } catch (error) {
+        console.warn('[ZrozumiloAI] Некоректний embedOrigin, використано scriptOrigin:', error);
         return scriptOrigin;
       }
     }());
@@ -202,10 +196,14 @@
     function buildEmbedUrl() {
       // Стабільний URL без Date.now() — дозволяє кешувати embed assets (P0).
       try {
-        return new URL(config.embedUrl, scriptOrigin).toString();
+        const parsed = new URL(config.embedUrl, scriptOrigin);
+        if (!['http:', 'https:'].includes(parsed.protocol)) {
+          return `${scriptOrigin}/embed.html`;
+        }
+        return parsed.toString();
       } catch (error) {
         console.error('[ZrozumiloAI] Некоректний embedUrl:', error);
-        return String(config.embedUrl || '');
+        return `${scriptOrigin}/embed.html`;
       }
     }
 

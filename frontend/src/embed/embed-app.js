@@ -183,7 +183,9 @@ async function handleSend(text) {
   store.setState({ isStreaming: true });
   render();
 
-  const chatMessages = store.getState().messages.map((msg) => ({ role: msg.role, content: msg.content }));
+  const chatMessages = store.getState().messages
+    .filter((msg) => String(msg?.content || '').trim().length > 0)
+    .map((msg) => ({ role: msg.role, content: msg.content }));
   store.addMessage({ role: 'assistant', content: '' });
   updateMessages();
 
@@ -247,7 +249,16 @@ async function handleSend(text) {
     const isCurrentStream = activeStreamController === controller;
     if (isCurrentStream) {
       activeStreamController = null;
-      store.setState({ isStreaming: false });
+      const currentMessages = store.getState().messages;
+      const lastMsg = currentMessages.at(-1);
+      if (lastMsg?.role === 'assistant' && !String(lastMsg.content || '').trim()) {
+        store.setState({
+          messages: currentMessages.slice(0, -1),
+          isStreaming: false,
+        });
+      } else {
+        store.setState({ isStreaming: false });
+      }
       render();
       root?.querySelector('#embed-input')?.focus();
     }
@@ -274,9 +285,19 @@ function normalizeEmbedConfig(nextConfig) {
   return { ...nextConfig, apiUrl: safeApiUrl };
 }
 
+let configSeq = 0;
+let appliedConfigKey = '';
+
 /** Застосувати конфіг від батьківського віджета. */
 async function applyConfig(nextConfig) {
   const safeConfig = normalizeEmbedConfig(nextConfig);
+  const configKey = JSON.stringify(safeConfig);
+  if (store.getState().config && configKey === appliedConfigKey) {
+    return;
+  }
+  appliedConfigKey = configKey;
+  const seq = ++configSeq;
+
   activeStreamController?.abort();
   activeStreamController = null;
   stopGreetingTypewriter();
@@ -292,8 +313,10 @@ async function applyConfig(nextConfig) {
   render();
   try {
     const { workspace, model, initError } = await fetchWorkspaceConfig(safeConfig);
+    if (seq !== configSeq) return;
     store.setState({ workspace, model, initError });
   } catch (err) {
+    if (seq !== configSeq) return;
     store.setState({
       workspace: null,
       model: '',
@@ -301,6 +324,7 @@ async function applyConfig(nextConfig) {
     });
     console.error('[ZrozumiloAI Embed] fetchWorkspaceConfig error:', err);
   }
+  if (seq !== configSeq) return;
   render();
 }
 

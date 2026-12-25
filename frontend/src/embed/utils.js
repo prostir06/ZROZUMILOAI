@@ -1,3 +1,5 @@
+import { safeJson as sharedSafeJson } from '../utils/safeJson.js';
+
 /** Привітання embed-віджета при відкритті. */
 export const EMBED_GREETING = 'Вітаю! Я Помічник на платформі Зрозуміло!';
 
@@ -15,13 +17,6 @@ export function sanitizeColor(color) {
     return value;
   }
   return '#0D9E96';
-}
-
-/** Прибрати небезпечні символи з текстового заголовка. */
-export function sanitizeTitle(title) {
-  const value = String(title || 'Підтримка').trim();
-  const cleaned = value.replace(/[<>"']/g, '');
-  return cleaned.slice(0, 80) || 'Підтримка';
 }
 
 /** Екранування HTML для безпечного рендеру тексту. */
@@ -57,14 +52,7 @@ export function formatMessageContent(text, role) {
 export { truncateText } from '../utils/text.js';
 
 /** Безпечний парсинг JSON з fetch Response (для embed API). */
-export async function safeJson(response, fallback = {}) {
-  try {
-    return await response.json();
-  } catch (err) {
-    console.warn('[ZrozumiloAI Embed] JSON parse failed:', err);
-    return fallback;
-  }
-}
+export const safeJson = (response, fallback = {}) => sharedSafeJson(response, fallback);
 
 /** Перевірка, що рядок містить лише ISO-8859-1 (ByteString) символи (код <= 255). */
 export function isIso88591(str) {
@@ -75,26 +63,16 @@ export function isIso88591(str) {
   return true;
 }
 
-/** Текст Authorization для widget token або API key. */
+/** Текст Authorization для widget token. */
 export function buildAuthHeader(config) {
-  if (!config) {
+  if (!config?.widgetToken) {
     return '';
   }
-  if (config.widgetToken) {
-    const token = String(config.widgetToken).trim();
-    if (!isIso88591(token)) {
-      return '';
-    }
-    return `Widget-Token ${token}`;
+  const token = String(config.widgetToken).trim();
+  if (!isIso88591(token)) {
+    return '';
   }
-  if (config.apiKey) {
-    const key = String(config.apiKey).trim();
-    if (!isIso88591(key)) {
-      return '';
-    }
-    return `Api-Key ${key}`;
-  }
-  return '';
+  return `Widget-Token ${token}`;
 }
 
 /** Текст статусу embed-чату залежно від workspace/model. */
@@ -106,11 +84,7 @@ export function getEmbedStatusText(config, workspace, model, initError = '') {
     return '';
   }
   if (!workspace) {
-    if (config.widgetToken) {
-      return 'Widget token недійсний або workspace недоступний.';
-    }
-    const name = escapeHtml(config.workspaceName || '');
-    return `Workspace «${name}» не знайдено. Перевірте API-ключ та data-workspace.`;
+    return 'Widget token недійсний або workspace недоступний.';
   }
   if (!model) {
     return 'Модель не налаштована для цього workspace.';

@@ -34,6 +34,15 @@ function SafeLink({ href = '', children, ...props }) {
   );
 }
 
+function SafeImage({ src = '', alt = '' }) {
+  const value = String(src || '').trim();
+  const isLocal = /^\/(?!\/)|^data:image\/(?:png|jpeg|gif|webp);base64,/i.test(value);
+  if (isLocal) {
+    return <img src={value} alt={alt} referrerPolicy="no-referrer" loading="lazy" />;
+  }
+  return <SafeLink href={value}>{alt || value}</SafeLink>;
+}
+
 /**
  * Safely copy text to clipboard with error logging.
  */
@@ -106,6 +115,9 @@ const markdownOptions = {
   overrides: {
     a: {
       component: SafeLink,
+    },
+    img: {
+      component: SafeImage,
     },
     pre: {
       component: CodeBlock,
