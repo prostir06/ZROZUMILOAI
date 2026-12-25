@@ -1,5 +1,5 @@
 # Build stage: компіляція залежностей без залишку gcc у runtime-образі.
-FROM python:3.12.10-slim AS builder
+FROM python:3.15.2-slim AS builder
 
 WORKDIR /app
 
@@ -18,7 +18,7 @@ RUN pip install --no-cache-dir -r requirements.txt \
     && pip install --no-cache-dir --no-binary=psycopg2 psycopg2==2.9.10
 
 # Runtime stage
-FROM python:3.12.10-slim
+FROM python:3.15.2-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
