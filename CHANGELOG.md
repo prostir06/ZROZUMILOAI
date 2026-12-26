@@ -4,6 +4,20 @@
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-26
+
+### Fixed
+- **Резервні копії (`backups/engine/archive.py`)**: додано створення `tmp_restore_dir` перед переміщенням медіа у `_swap_staged_media()` для збереження атомарного `os.rename`, ліміти `BACKUP_MAX_RESTORE_MEMBERS` / `BACKUP_MAX_RESTORE_BYTES` та логування `OSError` при очищенні застарілих `workspace_documents`.
+- **Telegram poller та handlers**: `_get_or_create_session()` перехоплює лише `IntegrityError` і прокидає `DatabaseError` для коректного retry у `poller.py`; `TelegramBotWorker` і `handle_telegram_update()` коректно закривають лише власні екземпляри `TelegramClient`.
+- **Пули з'єднань (`meilisearch_search.py`, `search_context.py`, `log_views.py`, `table_analysis.py`)**: спільний thread-safe `requests.Session` для Meilisearch (без витоку при eviction `@lru_cache`), `resp.close()` перед `TooManyRedirects`, попередження при зміні сигнатури SDK та виклики `release_idle_db_connection()` перед довгим зовнішнім HTTP I/O.
+
+### Security
+- **`TRUSTED_PROXY_COUNT` (`accounts/throttling.py`, `config/settings.py`)**: вибір правого недовіреного IP із `X-Forwarded-For` (`ips[-trusted_count]`) та fallback на `REMOTE_ADDR` при порожніх/битих заголовках.
+- **Meilisearch peer IP (`meilisearch_search.py`)**: перевірка фактичного peer IP підключеного сокета через `_assert_safe_peer_ip()` для захисту від DNS-rebinding TOCTOU.
+
+### Tests
+- Додано регресійні тести для транзієнтної `DatabaseError` у HNSW probe (`test_pgvector.py`), fork-безпечного пулу індексації та `connections.close_all()` (`test_tasks.py`), протоколу `data-embed-url` у `widget.js` (`widget.test.js`), `TRUSTED_PROXY_COUNT` (`test_throttling.py`), лімітів restore (`test_services.py`), редукції `LLMProviderError` та `release_idle_db_connection()` (`test_chat.py`).
+
 ## [1.2.0] - 2026-12-26
 
 ### Security
