@@ -113,6 +113,34 @@ class RunChatTests(TestCase):
         self.assertEqual(payload['error'], 'Час очікування відповіді LLM вичерпано')
         self.assertNotIn('internal timeout', body)
 
+        provider.chat.side_effect = LLMProviderError('Traceback: secret_key=xyz')
+        with patch('llm.chat.release_idle_db_connection') as mock_release_db:
+            generic_non_stream = run_chat(
+                model='llama3',
+                messages=[{'role': 'user', 'content': 'Hi'}],
+                stream=False,
+                workspace=self.workspace,
+                user=self.user,
+                prompt='Hi',
+            )
+        self.assertEqual(generic_non_stream.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
+        self.assertEqual(generic_non_stream.data['error'], 'Помилка звернення до LLM-сервісу')
+        self.assertNotIn('secret_key', generic_non_stream.data['error'])
+        self.assertGreaterEqual(mock_release_db.call_count, 2)
+
+        generic_stream = run_chat(
+            model='llama3',
+            messages=[{'role': 'user', 'content': 'Hi'}],
+            stream=True,
+            workspace=self.workspace,
+            user=self.user,
+            prompt='Hi',
+        )
+        generic_body = b''.join(generic_stream.streaming_content).decode('utf-8')
+        generic_payload = json.loads(generic_body.removeprefix('data: ').strip())
+        self.assertEqual(generic_payload['error'], 'Помилка звернення до LLM-сервісу')
+        self.assertNotIn('secret_key', generic_body)
+
     @patch('llm.chat.resolve_provider')
     @patch('llm.chat.prepare_chat_messages')
     def test_provider_error_does_not_call_a_second_provider(self, mock_prepare, mock_resolve):

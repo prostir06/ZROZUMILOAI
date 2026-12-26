@@ -86,4 +86,36 @@ describe('public/widget.js', () => {
       position: 'left',
     });
   });
+
+  it('rejects non-http/https data-embed-url and falls back to scriptOrigin', () => {
+    mountWidgetScript({ 'data-embed-url': 'data:text/html,<h1>x</h1>' });
+
+    const shadow = document.getElementById('zrozumiloai-widget-root').shadowRoot;
+    const launcher = shadow.querySelector('.launcher');
+    const panel = shadow.querySelector('.panel');
+
+    launcher.click();
+    expect(panel.getAttribute('src')).toBe('https://chat.example.com/embed.html');
+
+    const postMessageSpy = vi.fn();
+    Object.defineProperty(panel, 'contentWindow', {
+      configurable: true,
+      value: { postMessage: postMessageSpy },
+    });
+
+    window.dispatchEvent(new MessageEvent('message', {
+      origin: 'null',
+      data: { type: 'zrozumiloai-ready' },
+      source: panel.contentWindow,
+    }));
+    expect(postMessageSpy).not.toHaveBeenCalled();
+
+    window.dispatchEvent(new MessageEvent('message', {
+      origin: 'https://chat.example.com',
+      data: { type: 'zrozumiloai-ready' },
+      source: panel.contentWindow,
+    }));
+    expect(postMessageSpy).toHaveBeenCalledTimes(1);
+    expect(postMessageSpy.mock.calls[0][1]).toBe('https://chat.example.com');
+  });
 });

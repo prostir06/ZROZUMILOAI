@@ -937,6 +937,46 @@ class BackupServiceTests(TestCase):
         self.assertEqual(live_file.read_text(encoding='utf-8'), 'old')
         self.assertFalse((media_root / 'workspace_documents' / 'new.txt').exists())
 
+    def test_restore_archive_cleans_temp_media_dirs_on_failure_and_enforces_limits(self):
+        """restore_archive прибирає .tmp_media_* у MEDIA_ROOT при збої та перевіряє ліміти."""
+        from backups.engine.archive import restore_archive
+
+        tmp_path = Path(self.temp_dir)
+        media_dir = tmp_path / 'media_cleanup'
+        doc = media_dir / 'workspace_documents' / '1' / 'doc.txt'
+        doc.parent.mkdir(parents=True)
+        doc.write_text('data', encoding='utf-8')
+
+        backup_dir = tmp_path / 'backups_cleanup'
+        service = BackupService(backup_dir=backup_dir)
+        test_db = tmp_path / 'test_cleanup.sqlite3'
+        _create_valid_sqlite_db(test_db)
+
+        with override_settings(
+            MEDIA_ROOT=str(media_dir),
+            DATABASES={'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': str(test_db)}},
+        ):
+            info = service.create_backup(include_media=True)
+            archive_path = backup_dir / info['filename']
+
+            with self.assertRaises(RuntimeError):
+                restore_archive(
+                    backup_dir=backup_dir,
+                    backup_path=archive_path,
+                    engine_type='sqlite',
+                    restore_dump_fn=lambda _p: (_ for _ in ()).throw(RuntimeError('restore failed')),
+                )
+            self.assertEqual(list(media_dir.glob('.tmp_media_*')), [])
+
+            with override_settings(BACKUP_MAX_RESTORE_MEMBERS=1):
+                with self.assertRaises(ValueError):
+                    restore_archive(
+                        backup_dir=backup_dir,
+                        backup_path=archive_path,
+                        engine_type='sqlite',
+                        restore_dump_fn=lambda _p: None,
+                    )
+
 
 
 

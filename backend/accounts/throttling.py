@@ -71,13 +71,16 @@ class ClientIPScopedRateThrottle(ScopedRateThrottle):
         if getattr(settings, 'TRUST_X_FORWARDED_FOR', False):
             forwarded = request.META.get('HTTP_X_FORWARDED_FOR')
             if forwarded:
-                return forwarded.split(',')[0].strip()
+                ips = [part.strip() for part in forwarded.split(',') if part.strip()]
+                if ips:
+                    trusted_count = max(1, int(getattr(settings, 'TRUSTED_PROXY_COUNT', 1)))
+                    return ips[-trusted_count] if len(ips) >= trusted_count else ips[0]
 
             real_ip = request.META.get('HTTP_X_REAL_IP')
-            if real_ip:
+            if real_ip and real_ip.strip():
                 return real_ip.strip()
 
-        return super().get_ident(request)
+        return request.META.get('REMOTE_ADDR') or super().get_ident(request)
 
 
 class WidgetTokenScopedRateThrottle(ClientIPScopedRateThrottle):

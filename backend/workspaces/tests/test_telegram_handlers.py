@@ -447,13 +447,14 @@ class TelegramHandlerTests(TestCase):
 
     @patch("workspaces.telegram.handlers.run_chat")
     @patch("workspaces.telegram.handlers.TelegramChatSession.objects")
-    def test_session_db_error_on_create_and_fallback_returns_gracefully(
+    def test_session_db_error_propagates_while_integrity_error_falls_back(
         self,
         mock_sessions,
         mock_run_chat,
     ):
+        from django.db import IntegrityError
+
         mock_sessions.get_or_create.side_effect = DatabaseError("db down")
-        mock_sessions.filter.return_value.first.side_effect = DatabaseError("fallback db down")
 
         update = {
             "update_id": 12,
@@ -465,13 +466,15 @@ class TelegramHandlerTests(TestCase):
             },
         }
 
-        with self.assertLogs("workspaces.telegram.handlers", level="ERROR") as captured:
+        with self.assertRaises(DatabaseError):
             handle_telegram_update(self.bot, update, client=self.client_mock)
 
         mock_run_chat.assert_not_called()
-        self.assertTrue(
-            any("Fallback session lookup failed" in msg for msg in captured.output),
-        )
+
+        mock_sessions.get_or_create.side_effect = IntegrityError("duplicate key")
+        mock_sessions.filter.return_value.first.return_value = None
+        handle_telegram_update(self.bot, update, client=self.client_mock)
+        mock_sessions.filter.return_value.first.assert_called_once()
 
     @patch("workspaces.telegram.handlers.run_chat")
     def test_inflight_chat_does_not_contaminate_reset_or_overwrite_concurrent_turn(

@@ -14,6 +14,7 @@ from django.db import DatabaseError
 from django.db.models.functions import Greatest
 from django.utils import timezone
 
+from config.http_utils import release_idle_db_connection
 from config.middleware import set_request_id
 from workspaces.models import TelegramBot
 from workspaces.telegram.client import TelegramClient
@@ -78,6 +79,7 @@ class TelegramBotWorker(threading.Thread):
         super().__init__(name=f"TelegramBotWorker-{bot_id}", daemon=True)
         self.bot_id = bot_id
         self.stop_event = stop_event or threading.Event()
+        self._owns_client = client is None
         self.client = client or TelegramClient()
         self.lock_token = uuid.uuid4().hex
         self._error_streak = 0
@@ -154,8 +156,6 @@ class TelegramBotWorker(threading.Thread):
             logger.debug("Bot %s poll lock held by another instance, skipping iteration.", self.bot_id)
             self.stop_event.wait(3)
             return True
-
-        from config.http_utils import release_idle_db_connection
 
         offset = (bot.last_update_id + 1) if bot.last_update_id else None
         release_idle_db_connection()
@@ -261,7 +261,8 @@ class TelegramBotWorker(threading.Thread):
                     connection.close_if_unusable_or_obsolete()
         finally:
             self._release_lock()
-            self.client.close()
+            if self._owns_client:
+                self.client.close()
             from django.db import connections
 
             connections.close_all()

@@ -15,6 +15,8 @@ from django.conf import settings
 logger = logging.getLogger(__name__)
 
 ALLOWED_EXTENSIONS = {'.sql', '.sqlite3', '.db', '.tar.gz'}
+MAX_RESTORE_MEMBERS = 10000
+MAX_RESTORE_UNCOMPRESSED_BYTES = 2 * 1024 * 1024 * 1024  # 2 GiB
 _SAFE_BACKUP_FILENAME_RE = re.compile(r'^[A-Za-z0-9._-]+$')
 
 
@@ -110,6 +112,7 @@ def _swap_staged_media(
 ) -> None:
     """Атомарно перенести розпаковані медіа-файли зі staging у MEDIA_ROOT."""
     media_root_path.mkdir(parents=True, exist_ok=True)
+    tmp_restore_dir.mkdir(parents=True, exist_ok=True)
     staged_docs = media_staging_dir / 'workspace_documents'
     live_docs = media_root_path / 'workspace_documents'
     old_docs_backup = tmp_restore_dir / 'old_workspace_documents'
@@ -236,6 +239,12 @@ def restore_archive(
     try:
         with tarfile.open(backup_path, 'r:gz') as tar:
             members = tar.getmembers()
+            max_members = int(getattr(settings, 'BACKUP_MAX_RESTORE_MEMBERS', MAX_RESTORE_MEMBERS))
+            max_bytes = int(
+                getattr(settings, 'BACKUP_MAX_RESTORE_BYTES', MAX_RESTORE_UNCOMPRESSED_BYTES),
+            )
+            if len(members) > max_members or sum(max(0, m.size) for m in members) > max_bytes:
+                raise ValueError('Архів резервної копії перевищує допустимі ліміти')
             member_names = [m.name for m in members]
 
             manifest = None
@@ -317,7 +326,13 @@ def restore_archive(
             if media_root:
                 stale_docs = Path(media_root).resolve() / 'workspace_documents'
                 if stale_docs.exists():
-                    shutil.rmtree(stale_docs, ignore_errors=True)
+                    try:
+                        shutil.rmtree(stale_docs)
+                    except OSError as exc:
+                        logger.warning(
+                            'Failed to remove stale workspace_documents during restore: %s',
+                            exc,
+                        )
 
         if file_info_fn is not None:
             return file_info_fn(backup_path)

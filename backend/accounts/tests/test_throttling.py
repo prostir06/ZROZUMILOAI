@@ -42,15 +42,33 @@ class ClientIPScopedRateThrottleTests(SimpleTestCase):
         ident = self.throttle.get_ident(request)
         self.assertNotEqual(ident, '203.0.113.10')
 
-    @override_settings(TRUST_X_FORWARDED_FOR=True)
-    def test_uses_first_forwarded_hop(self):
+    @override_settings(TRUST_X_FORWARDED_FOR=True, TRUSTED_PROXY_COUNT=1)
+    def test_uses_rightmost_untrusted_forwarded_hop(self):
         request = self.factory.get(
             '/api/ollama/chat/',
-            HTTP_X_FORWARDED_FOR='203.0.113.10, 10.0.0.1',
+            HTTP_X_FORWARDED_FOR='198.51.100.99, 203.0.113.10',
             REMOTE_ADDR='127.0.0.1',
         )
         request.user = type('Anon', (), {'is_authenticated': False})()
         self.assertEqual(self.throttle.get_ident(request), '203.0.113.10')
+
+        with override_settings(TRUSTED_PROXY_COUNT=2):
+            multi = self.factory.get(
+                '/api/ollama/chat/',
+                HTTP_X_FORWARDED_FOR='198.51.100.99, 203.0.113.10, 10.0.0.1',
+                REMOTE_ADDR='127.0.0.1',
+            )
+            multi.user = type('Anon', (), {'is_authenticated': False})()
+            self.assertEqual(self.throttle.get_ident(multi), '203.0.113.10')
+
+        malformed = self.factory.get(
+            '/api/ollama/chat/',
+            HTTP_X_FORWARDED_FOR=',  ',
+            HTTP_X_REAL_IP='   ',
+            REMOTE_ADDR='127.0.0.1',
+        )
+        malformed.user = type('Anon', (), {'is_authenticated': False})()
+        self.assertEqual(self.throttle.get_ident(malformed), '127.0.0.1')
 
     @override_settings(TRUST_X_FORWARDED_FOR=True)
     def test_falls_back_to_real_ip(self):

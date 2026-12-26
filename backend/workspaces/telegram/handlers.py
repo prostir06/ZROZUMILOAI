@@ -6,7 +6,7 @@ from typing import Any
 
 from django.conf import settings
 from django.core.cache import cache
-from django.db import DatabaseError, transaction
+from django.db import IntegrityError, transaction
 
 from chats.feedback import apply_feedback_fields, save_log_feedback
 from chats.models import WorkspaceChatLog
@@ -47,7 +47,7 @@ def _get_or_create_session(
     chat_id: int,
     username: str,
 ) -> TelegramChatSession | None:
-    """Retrieve or create a Telegram chat session, returning None on DB failure."""
+    """Retrieve or create a Telegram chat session, propagating transient DB errors."""
     try:
         session, _ = TelegramChatSession.objects.get_or_create(
             bot=bot,
@@ -55,28 +55,17 @@ def _get_or_create_session(
             defaults={"telegram_username": username},
         )
         return session
-    except Exception as exc:
-        logger.error(
-            "Error retrieving/creating chat session for bot %s chat %s: %s",
+    except IntegrityError as exc:
+        logger.warning(
+            "Concurrent chat session creation for bot %s chat %s: %s",
             bot.id,
             chat_id,
             exc,
-            exc_info=True,
         )
-        try:
-            return TelegramChatSession.objects.filter(
-                bot=bot,
-                telegram_chat_id=chat_id,
-            ).first()
-        except DatabaseError as fallback_exc:
-            logger.error(
-                "Fallback session lookup failed for bot %s chat %s: %s",
-                bot.id,
-                chat_id,
-                fallback_exc,
-                exc_info=True,
-            )
-            return None
+        return TelegramChatSession.objects.filter(
+            bot=bot,
+            telegram_chat_id=chat_id,
+        ).first()
 
 
 def handle_telegram_update(
@@ -85,8 +74,19 @@ def handle_telegram_update(
     client: TelegramClient | None = None,
 ) -> None:
     """Process an incoming update from Telegram."""
-    if client is None:
-        client = TelegramClient()
+    if client is not None:
+        _process_telegram_update(bot, update, client)
+        return
+    with TelegramClient() as local_client:
+        _process_telegram_update(bot, update, local_client)
+
+
+def _process_telegram_update(
+    bot: TelegramBot,
+    update: dict[str, Any],
+    client: TelegramClient,
+) -> None:
+    """Process an incoming update from Telegram using an active client."""
 
     token = bot.get_token()
     if not token:

@@ -200,3 +200,38 @@ class IngestDocumentTaskFailurePurgeTests(TestCase):
         self.assertTrue(_is_permanent_http_error(err_404))
         self.assertFalse(_is_permanent_http_error(err_503))
         self.assertFalse(_is_permanent_http_error(ConnectionError('down')))
+
+    def test_run_fallback_ingest_closes_connections_on_error(self):
+        with (
+            patch(
+                'workspaces.rag.tasks.ingest_document_by_id',
+                side_effect=RuntimeError('boom'),
+            ),
+            patch('workspaces.rag.tasks.connections.close_all') as mock_close_all,
+        ):
+            with self.assertRaises(RuntimeError):
+                _run_fallback_ingest(42, 'req-1')
+        mock_close_all.assert_called_once()
+
+    def test_get_fallback_ingest_pool_recreates_on_pid_change(self):
+        import workspaces.rag.tasks as tasks_mod
+
+        orig_pool = tasks_mod._FALLBACK_INGEST_POOL
+        orig_pid = tasks_mod._FALLBACK_POOL_PID
+        tasks_mod._FALLBACK_INGEST_POOL = None
+        tasks_mod._FALLBACK_POOL_PID = None
+        created = []
+        try:
+            with patch('workspaces.rag.tasks.os.getpid', side_effect=[1001, 1001, 1002]):
+                p1 = tasks_mod._get_fallback_ingest_pool()
+                created.append(p1)
+                p2 = tasks_mod._get_fallback_ingest_pool()
+                self.assertIs(p1, p2)
+                p3 = tasks_mod._get_fallback_ingest_pool()
+                created.append(p3)
+                self.assertIsNot(p1, p3)
+        finally:
+            for pool in created:
+                pool.shutdown(wait=False)
+            tasks_mod._FALLBACK_INGEST_POOL = orig_pool
+            tasks_mod._FALLBACK_POOL_PID = orig_pid

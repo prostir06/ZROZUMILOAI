@@ -196,6 +196,9 @@ def cached_query_embedding(workspace_id, query, *, already_admitted=False):
             )
             return None
 
+    from config.http_utils import release_idle_db_connection
+
+    release_idle_db_connection()
     try:
         ollama = OllamaService()
         vector = ollama.embed(embed_model, query)

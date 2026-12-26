@@ -2,6 +2,7 @@
 import ipaddress
 import logging
 import socket
+import threading
 from functools import lru_cache, wraps
 from urllib.parse import urlparse
 
@@ -17,6 +18,46 @@ from .text_utils import strip_html, truncate_text
 
 logger = logging.getLogger(__name__)
 
+_MEILI_SESSION_LOCK = threading.Lock()
+_SHARED_MEILI_SESSION = None
+
+
+def _get_shared_meili_session():
+    """Спільний pooled requests.Session для Meilisearch (без витоку при cache eviction)."""
+    global _SHARED_MEILI_SESSION
+    if _SHARED_MEILI_SESSION is None:
+        with _MEILI_SESSION_LOCK:
+            if _SHARED_MEILI_SESSION is None:
+                session = requests.Session()
+                adapter = HTTPAdapter(pool_connections=16, pool_maxsize=64)
+                session.mount('http://', adapter)
+                session.mount('https://', adapter)
+                _SHARED_MEILI_SESSION = session
+    return _SHARED_MEILI_SESSION
+
+
+def _assert_safe_peer_ip(resp) -> None:
+    """Перевірити фактичний peer IP сокета після підключення (захист від DNS rebinding)."""
+    if getattr(settings, 'MEILISEARCH_ALLOW_PRIVATE_URLS', False):
+        return
+    sock = getattr(getattr(getattr(resp, 'raw', None), '_connection', None), 'sock', None)
+    if sock is None or not callable(getattr(sock, 'getpeername', None)):
+        return
+    try:
+        peer = sock.getpeername()
+    except OSError:
+        return
+    if not isinstance(peer, tuple) or not peer:
+        return
+    peer_host = str(peer[0]).split('%', 1)[0]
+    try:
+        peer_ip = ipaddress.ip_address(peer_host)
+    except ValueError:
+        return
+    if _is_forbidden_ip(peer_ip):
+        resp.close()
+        raise ValueError('Підключення до забороненої IP-адреси Meilisearch заблоковано')
+
 
 @lru_cache(maxsize=8)
 def _get_meili_client(url, api_key, timeout_s):
@@ -26,11 +67,7 @@ def _get_meili_client(url, api_key, timeout_s):
         api_key or None,
         timeout=timeout_s,
     )
-    session = requests.Session()
-    adapter = HTTPAdapter(pool_connections=16, pool_maxsize=64)
-    session.mount('http://', adapter)
-    session.mount('https://', adapter)
-
+    session = _get_shared_meili_session()
     http_client = getattr(client, 'http', None)
     orig_send = getattr(http_client, 'send_request', None)
     if callable(orig_send):
@@ -42,16 +79,22 @@ def _get_meili_client(url, api_key, timeout_s):
                 req_kwargs['allow_redirects'] = False
                 resp = session.request(method_name, request_url, **req_kwargs)
                 if 300 <= resp.status_code < 400:
+                    resp.close()
                     raise requests.exceptions.TooManyRedirects(
                         'Meilisearch redirects are forbidden',
                         response=resp,
                     )
+                _assert_safe_peer_ip(resp)
                 return resp
 
             _no_redirect_call.__name__ = getattr(http_method, '__name__', 'get')
             return orig_send(_no_redirect_call, path, *args, **kwargs)
 
         http_client.send_request = _send_no_redirects
+    else:
+        logger.warning(
+            'Meilisearch client http.send_request is not callable; redirect protection unavailable',
+        )
 
     client._no_redirect_session = session
     return client

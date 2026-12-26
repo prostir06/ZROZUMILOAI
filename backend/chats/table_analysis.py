@@ -160,6 +160,9 @@ def analyze_chat_table(logs, provider, model):
         result['summary'] = 'У таблиці немає записів для аналізу.'
         return result
 
+    from config.http_utils import release_idle_db_connection
+
+    release_idle_db_connection()
     response = provider.chat(
         model,
         [

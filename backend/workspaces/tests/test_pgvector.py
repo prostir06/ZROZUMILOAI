@@ -301,6 +301,22 @@ class PgvectorSearchTests(SimpleTestCase):
         self.assertTrue(_HNSW_CAPS['iterative_scan'])
         self.assertTrue(_HNSW_CAPS['ef_search'])
 
+    @patch('workspaces.rag.vector_search.transaction')
+    def test_configure_hnsw_session_probe_propagates_transient_db_error(self, mock_tx):
+        from workspaces.rag.vector_search import _HNSW_CAPS
+
+        _HNSW_CAPS.update({'iterative_scan': None, 'ef_search': None})
+        mock_tx.atomic.return_value.__enter__ = MagicMock()
+        mock_tx.atomic.return_value.__exit__ = MagicMock(return_value=False)
+        cursor = MagicMock()
+        cursor.execute.side_effect = DatabaseError('connection reset')
+
+        with self.assertRaises(DatabaseError):
+            _configure_hnsw_session(cursor, top_k=5)
+
+        self.assertIsNone(_HNSW_CAPS['iterative_scan'])
+        self.assertIsNone(_HNSW_CAPS['ef_search'])
+
     @patch('workspaces.rag.vector_search._configure_hnsw_session')
     @patch('workspaces.rag.vector_search.connection')
     @patch('workspaces.rag.vector_search.transaction')

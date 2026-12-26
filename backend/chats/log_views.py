@@ -252,6 +252,9 @@ class WorkspaceChatLogAnalysisView(APIView):
         if logs.count() == 0:
             return Response(analyze_chat_table(logs, provider=None, model=''))
 
+        from config.http_utils import release_idle_db_connection
+
+        release_idle_db_connection()
         provider = OllamaProvider()
         try:
             listed = provider.list_models().get('models', [])

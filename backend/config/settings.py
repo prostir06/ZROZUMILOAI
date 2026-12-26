@@ -353,6 +353,7 @@ TRUST_X_FORWARDED_FOR = os.getenv(
     'TRUST_X_FORWARDED_FOR',
     'False' if DEBUG else 'True',
 ).lower() in ('true', '1', 'yes')
+TRUSTED_PROXY_COUNT = max(1, int(os.getenv('TRUSTED_PROXY_COUNT', '1')))
 
 # RAG: мінімальний score для «знаю»; нижче — підказка ескалації.
 RAG_MIN_SCORE = float(os.getenv('RAG_MIN_SCORE', '0.25'))
