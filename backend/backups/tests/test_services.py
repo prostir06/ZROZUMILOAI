@@ -885,6 +885,58 @@ class BackupServiceTests(TestCase):
         with self.assertRaises(RuntimeError):
             service.restore_backup(wrong_ext)
 
+    def test_restore_has_media_false_removes_stale_workspace_documents(self):
+        """Відновлення .tar.gz архіву з has_media=False прибирає застарілі файли."""
+        tmp_path = Path(self.temp_dir)
+        media_dir = tmp_path / 'media'
+        media_dir.mkdir(parents=True, exist_ok=True)
+
+        backup_dir = tmp_path / 'backups'
+        service = BackupService(backup_dir=backup_dir)
+        test_db = tmp_path / 'test_nomedia.sqlite3'
+        _create_valid_sqlite_db(test_db)
+
+        with override_settings(
+            MEDIA_ROOT=str(media_dir),
+            DATABASES={'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': str(test_db)}},
+        ):
+            info = service.create_backup(include_media=True)
+            self.assertFalse(info['has_media'])
+
+            stale_doc = media_dir / 'workspace_documents' / '1' / 'stale.txt'
+            stale_doc.parent.mkdir(parents=True)
+            stale_doc.write_text('stale', encoding='utf-8')
+            self.assertTrue(stale_doc.exists())
+
+            service.restore_backup(info['filename'])
+            self.assertFalse((media_dir / 'workspace_documents').exists())
+
+    def test_swap_staged_media_rolls_back_when_extra_entry_fails(self):
+        """Збій копіювання додаткового медіа відкочує workspace_documents до попереднього стану."""
+        from backups.engine.archive import _swap_staged_media
+
+        tmp_path = Path(self.temp_dir)
+        media_root = tmp_path / 'media_root'
+        live_file = media_root / 'workspace_documents' / 'old.txt'
+        live_file.parent.mkdir(parents=True)
+        live_file.write_text('old', encoding='utf-8')
+
+        staging = tmp_path / 'staging'
+        staged_file = staging / 'workspace_documents' / 'new.txt'
+        staged_file.parent.mkdir(parents=True)
+        staged_file.write_text('new', encoding='utf-8')
+        (staging / 'extra.txt').write_text('extra', encoding='utf-8')
+
+        tmp_restore = tmp_path / 'tmp_restore'
+        tmp_restore.mkdir(parents=True)
+        with patch('backups.engine.archive.shutil.copy2', side_effect=OSError('disk full')):
+            with self.assertRaises(OSError):
+                _swap_staged_media(staging, media_root, tmp_restore)
+
+        self.assertTrue(live_file.exists())
+        self.assertEqual(live_file.read_text(encoding='utf-8'), 'old')
+        self.assertFalse((media_root / 'workspace_documents' / 'new.txt').exists())
+
 
 
 

@@ -141,4 +141,11 @@ class AdmissionTests(SimpleTestCase):
         self.assertFalse(is_current_context_admitted())
         with mark_ollama_admitted():
             self.assertTrue(is_current_context_admitted())
+            with mark_ollama_admitted():
+                self.assertTrue(is_current_context_admitted())
+            self.assertTrue(is_current_context_admitted())
+            with self.assertRaises(RuntimeError):
+                with mark_ollama_admitted():
+                    raise RuntimeError('inner failure')
+            self.assertTrue(is_current_context_admitted())
         self.assertFalse(is_current_context_admitted())

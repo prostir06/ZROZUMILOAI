@@ -5,12 +5,14 @@
 після transaction.on_commit — щоб upload API не блокувався.
 """
 import logging
+import os
+import threading
 from concurrent.futures import ThreadPoolExecutor
 
 import requests
 from celery import shared_task
 from django.conf import settings
-from django.db import close_old_connections, transaction
+from django.db import close_old_connections, connections, transaction
 
 from llm.admission import AdmissionUnavailable, OllamaBusy
 
@@ -147,16 +149,38 @@ def _enqueue_celery(document_id):
         return False
 
 
-_FALLBACK_INGEST_POOL = ThreadPoolExecutor(
-    max_workers=2,
-    thread_name_prefix='ingest-doc',
-)
+_FALLBACK_POOL_LOCK = threading.Lock()
+_FALLBACK_INGEST_POOL = None
+_FALLBACK_POOL_PID = None
+
+
+def _get_fallback_ingest_pool():
+    """Лінивий fork-безпечний пул потоків для fallback-індексації без Celery."""
+    global _FALLBACK_INGEST_POOL, _FALLBACK_POOL_PID
+    pid = os.getpid()
+    if _FALLBACK_INGEST_POOL is None or _FALLBACK_POOL_PID != pid:
+        with _FALLBACK_POOL_LOCK:
+            if _FALLBACK_INGEST_POOL is None or _FALLBACK_POOL_PID != pid:
+                _FALLBACK_INGEST_POOL = ThreadPoolExecutor(
+                    max_workers=2,
+                    thread_name_prefix='ingest-doc',
+                )
+                _FALLBACK_POOL_PID = pid
+    return _FALLBACK_INGEST_POOL
+
+
+def _run_fallback_ingest(document_id, request_id):
+    try:
+        return ingest_document_by_id(document_id, request_id)
+    finally:
+        # Потік пулу живе довго — гарантовано повертаємо DB-сокет після задачі.
+        connections.close_all()
 
 
 def _enqueue_thread(document_id, request_id='-'):
     """Fallback: обмежений пул фонових потоків (викликати вже після commit)."""
     try:
-        _FALLBACK_INGEST_POOL.submit(ingest_document_by_id, document_id, request_id)
+        _get_fallback_ingest_pool().submit(_run_fallback_ingest, document_id, request_id)
     except Exception as exc:
         logger.exception(
             'Thread pool submit failed for document %s: %s; running sync',

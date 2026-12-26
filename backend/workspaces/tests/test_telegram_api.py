@@ -194,3 +194,43 @@ class TelegramBotAPITests(APITestCase):
         bot = TelegramBot.objects.create(name='No Token Bot', workspace=self.workspace)
         res = self.client.post(f'/api/telegram-bots/{bot.id}/verify/')
         self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_malformed_token_rejected_on_create_and_patch(self):
+        create_res = self.client.post(
+            '/api/telegram-bots/',
+            {
+                'name': 'Bad Token Bot',
+                'workspace': self.workspace.id,
+                'token': 'not-a-token',
+            },
+            format='json',
+        )
+        self.assertEqual(create_res.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('token', create_res.data)
+
+        bot = TelegramBot(name='Valid Bot', workspace=self.workspace)
+        bot.set_token('111111:ABC-DEF1234ghIkl-zyx57W2v1u123ew11')
+        bot.save()
+
+        patch_res = self.client.patch(
+            f'/api/telegram-bots/{bot.id}/',
+            {'token': 'not-a-token'},
+            format='json',
+        )
+        self.assertEqual(patch_res.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('token', patch_res.data)
+
+    @patch('workspaces.telegram.client.TelegramClient.get_me')
+    def test_verify_redacts_raw_token_from_last_error(self, mock_get_me):
+        raw_token = '123456:ABC-DEF1234ghIkl-zyx57W2v1u123ew11'
+        mock_get_me.side_effect = RuntimeError(
+            f'Request failed for https://api.telegram.org/bot{raw_token}/getMe',
+        )
+        bot = TelegramBot(name='Leak Check Bot', workspace=self.workspace)
+        bot.set_token(raw_token)
+        bot.save()
+
+        res = self.client.post(f'/api/telegram-bots/{bot.id}/verify/')
+        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+        bot.refresh_from_db()
+        self.assertNotIn(raw_token, bot.last_error)

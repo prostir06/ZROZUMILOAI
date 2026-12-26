@@ -155,7 +155,10 @@ class TelegramBotWorker(threading.Thread):
             self.stop_event.wait(3)
             return True
 
+        from config.http_utils import release_idle_db_connection
+
         offset = (bot.last_update_id + 1) if bot.last_update_id else None
+        release_idle_db_connection()
         res: dict[str, Any] = self.client.get_updates(token, offset=offset, timeout=20)
 
         if res.get("ok") and "result" in res:

@@ -162,4 +162,37 @@ describe('useChatStream', () => {
     unmount();
     expect(capturedSignal.aborted).toBe(true);
   });
+
+  it('abortStream flushes buffered chunks, aborts signal, and resets streaming state', async () => {
+    const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation(() => 1);
+    const cafSpy = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+    const { result } = renderHook(() => useChatStream());
+    const onChunk = vi.fn();
+    let capturedSignal = null;
+
+    act(() => {
+      result.current.startStream({
+        apiCall: async (signal, handleChunk) => {
+          capturedSignal = signal;
+          handleChunk({ message: { content: 'Buffered' } });
+          await new Promise(() => {});
+        },
+        onChunk,
+      });
+    });
+
+    expect(result.current.streaming).toBe(true);
+    expect(onChunk).not.toHaveBeenCalled();
+
+    act(() => {
+      result.current.abortStream();
+    });
+
+    expect(capturedSignal.aborted).toBe(true);
+    expect(onChunk).toHaveBeenCalledWith('Buffered');
+    expect(result.current.streaming).toBe(false);
+
+    rafSpy.mockRestore();
+    cafSpy.mockRestore();
+  });
 });

@@ -351,14 +351,15 @@ def handle_telegram_update(
                         and locked_session.updated_at > pre_chat_updated_at
                         and locked_session.messages == []
                     )
-                    base_history = [] if was_reset else history
-                    new_messages = [
-                        *base_history,
-                        {"role": "user", "content": prompt},
-                        {"role": "assistant", "content": answer},
-                    ]
-                    locked_session.messages = new_messages[-12:]
-                    locked_session.save(update_fields=["messages", "updated_at"])
+                    if not was_reset:
+                        live_history = list(locked_session.messages or [])
+                        new_messages = [
+                            *live_history,
+                            {"role": "user", "content": prompt},
+                            {"role": "assistant", "content": answer},
+                        ]
+                        locked_session.messages = new_messages[-12:]
+                        locked_session.save(update_fields=["messages", "updated_at"])
         except Exception as exc:
             logger.warning("Failed to save session messages for chat %s: %s", chat_id, exc)
 

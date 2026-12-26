@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, patch
 from django.test import SimpleTestCase, override_settings
 
 from llm.admission import AdmissionUnavailable, OllamaBusy
-from workspaces.rag.tasks import ingest_document_by_id, schedule_document_ingest
+from workspaces.rag.tasks import _run_fallback_ingest, ingest_document_by_id, schedule_document_ingest
 
 
 class ScheduleDocumentIngestTests(SimpleTestCase):
@@ -12,19 +12,23 @@ class ScheduleDocumentIngestTests(SimpleTestCase):
 
     @override_settings(CELERY_TASK_ALWAYS_EAGER=False)
     @patch('workspaces.rag.tasks._enqueue_celery', return_value=False)
-    @patch('workspaces.rag.tasks._FALLBACK_INGEST_POOL.submit')
+    @patch('workspaces.rag.tasks._get_fallback_ingest_pool')
     @patch('workspaces.rag.tasks.transaction.on_commit')
     def test_schedule_falls_back_to_thread(
         self,
         mock_on_commit,
-        mock_submit,
+        mock_get_pool,
         _mock_celery,
     ):
         schedule_document_ingest(42)
         mock_on_commit.assert_called_once()
         callback = mock_on_commit.call_args[0][0]
         callback()
-        mock_submit.assert_called_once_with(ingest_document_by_id, 42, '-')
+        mock_get_pool.return_value.submit.assert_called_once_with(
+            _run_fallback_ingest,
+            42,
+            '-',
+        )
 
     @override_settings(CELERY_TASK_ALWAYS_EAGER=True)
     @patch('workspaces.rag.tasks._enqueue_thread')

@@ -472,3 +472,52 @@ class TelegramHandlerTests(TestCase):
         self.assertTrue(
             any("Fallback session lookup failed" in msg for msg in captured.output),
         )
+
+    @patch("workspaces.telegram.handlers.run_chat")
+    def test_inflight_chat_does_not_contaminate_reset_or_overwrite_concurrent_turn(
+        self,
+        mock_run_chat,
+    ):
+        from workspaces.models import TelegramChatSession
+
+        def reset_midflight(**_kwargs):
+            # Імітуємо /new під час виконання run_chat (з оновленням updated_at).
+            sess = TelegramChatSession.objects.get(
+                bot=self.bot,
+                telegram_chat_id=12345,
+            )
+            sess.messages = []
+            sess.save(update_fields=["messages", "updated_at"])
+            return Response({"message": {"content": "Стара відповідь"}}, status=200)
+
+        mock_run_chat.side_effect = reset_midflight
+        update = {
+            "update_id": 13,
+            "message": {
+                "message_id": 202,
+                "chat": {"id": 12345},
+                "from": {"id": 12345, "username": "student"},
+                "text": "Старе питання",
+            },
+        }
+        handle_telegram_update(self.bot, update, client=self.client_mock)
+
+        session = TelegramChatSession.objects.get(bot=self.bot, telegram_chat_id=12345)
+        self.assertEqual(session.messages, [])
+
+        def append_concurrent(**_kwargs):
+            sess = TelegramChatSession.objects.get(bot=self.bot, telegram_chat_id=12345)
+            sess.messages = [{"role": "user", "content": "Паралельне"}]
+            sess.save(update_fields=["messages", "updated_at"])
+            return Response({"message": {"content": "Друга відповідь"}}, status=200)
+
+        mock_run_chat.side_effect = append_concurrent
+        update["update_id"] = 14
+        update["message"]["text"] = "Друге питання"
+        handle_telegram_update(self.bot, update, client=self.client_mock)
+
+        session.refresh_from_db()
+        self.assertEqual(
+            [m["content"] for m in session.messages],
+            ["Паралельне", "Друге питання", "Друга відповідь"],
+        )

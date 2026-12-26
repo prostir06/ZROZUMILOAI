@@ -114,27 +114,29 @@ def _swap_staged_media(
     live_docs = media_root_path / 'workspace_documents'
     old_docs_backup = tmp_restore_dir / 'old_workspace_documents'
 
-    if staged_docs.exists():
-        moved_old = False
-        if live_docs.exists():
-            shutil.move(str(live_docs), str(old_docs_backup))
-            moved_old = True
-        try:
+    moved_old = False
+    try:
+        if staged_docs.exists():
+            if live_docs.exists():
+                shutil.move(str(live_docs), str(old_docs_backup))
+                moved_old = True
             shutil.move(str(staged_docs), str(live_docs))
-        except Exception:
-            if moved_old and old_docs_backup.exists() and not live_docs.exists():
-                shutil.move(str(old_docs_backup), str(live_docs))
-            raise
 
-    for entry in media_staging_dir.iterdir():
-        if entry.name == 'workspace_documents':
-            continue
-        dest = media_root_path / entry.name
-        if entry.is_dir():
-            shutil.copytree(entry, dest, dirs_exist_ok=True)
-        else:
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(entry, dest)
+        for entry in media_staging_dir.iterdir():
+            if entry.name == 'workspace_documents':
+                continue
+            dest = media_root_path / entry.name
+            if entry.is_dir():
+                shutil.copytree(entry, dest, dirs_exist_ok=True)
+            else:
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(entry, dest)
+    except Exception:
+        if moved_old and old_docs_backup.exists():
+            if live_docs.exists():
+                shutil.rmtree(live_docs, ignore_errors=True)
+            shutil.move(str(old_docs_backup), str(live_docs))
+        raise
 
 
 def pack_archive(
@@ -223,8 +225,10 @@ def restore_archive(
     """Розпакувати .tar.gz архів, відновити медіа-файли та передати дамп для відновлення БД."""
     backup_dir_path = Path(backup_dir)
     backup_path = Path(backup_path)
-    tmp_restore_dir = backup_dir_path / f'.tmp_restore_{datetime.now().strftime("%Y%m%d%H%M%S%f")}'
+    stamp = datetime.now().strftime("%Y%m%d%H%M%S%f")
+    tmp_restore_dir = backup_dir_path / f'.tmp_restore_{stamp}'
     tmp_restore_dir.mkdir(parents=True, exist_ok=True)
+    media_staging_dir = None
 
     if unpack_media_fn is None:
         unpack_media_fn = unpack_media_member
@@ -275,12 +279,14 @@ def restore_archive(
                 if m.name == 'media' or m.name.startswith(('media/', 'media\\'))
             ]
             media_root_path = None
-            media_staging_dir = tmp_restore_dir / 'media_staging'
             if media_members:
                 media_root = getattr(settings, 'MEDIA_ROOT', None)
                 if not media_root:
                     raise RuntimeError('MEDIA_ROOT не налаштовано')
                 media_root_path = Path(media_root).resolve()
+                media_root_path.mkdir(parents=True, exist_ok=True)
+                # Staging усередині MEDIA_ROOT, щоб shutil.move працював атомарно на одній ФС.
+                media_staging_dir = media_root_path / f'.tmp_media_staging_{stamp}'
                 media_staging_dir.mkdir(parents=True, exist_ok=True)
 
                 for m in media_members:
@@ -296,8 +302,22 @@ def restore_archive(
 
         restore_dump_fn(target_dump_file)
 
-        if media_members and media_root_path is not None:
-            _swap_staged_media(media_staging_dir, media_root_path, tmp_restore_dir)
+        if media_members and media_root_path is not None and media_staging_dir is not None:
+            media_backup_dir = media_root_path / f'.tmp_media_backup_{stamp}'
+            try:
+                _swap_staged_media(media_staging_dir, media_root_path, media_backup_dir)
+            finally:
+                shutil.rmtree(media_backup_dir, ignore_errors=True)
+        elif (
+            not media_members
+            and isinstance(manifest, dict)
+            and manifest.get('has_media') is False
+        ):
+            media_root = getattr(settings, 'MEDIA_ROOT', None)
+            if media_root:
+                stale_docs = Path(media_root).resolve() / 'workspace_documents'
+                if stale_docs.exists():
+                    shutil.rmtree(stale_docs, ignore_errors=True)
 
         if file_info_fn is not None:
             return file_info_fn(backup_path)
@@ -311,4 +331,6 @@ def restore_archive(
             'has_media': bool(media_members),
         }
     finally:
+        if media_staging_dir is not None:
+            shutil.rmtree(media_staging_dir, ignore_errors=True)
         shutil.rmtree(tmp_restore_dir, ignore_errors=True)

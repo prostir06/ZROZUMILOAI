@@ -336,6 +336,7 @@ def run_chat(
         return streaming_response
 
     try:
+        release_idle_db_connection()
         try:
             parsed = provider.chat(
                 model,
@@ -383,3 +384,4 @@ def run_chat(
         return Response(parsed)
     finally:
         release_ollama_slot(slot_token)
+        release_idle_db_connection()
