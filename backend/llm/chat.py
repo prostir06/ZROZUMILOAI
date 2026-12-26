@@ -60,11 +60,14 @@ def _provider_error_response(exc, *, stream=False):
         or exc == 'Сервіс тимчасово недоступний через збій черги запитів.'
     ):
         message = 'Сервіс тимчасово недоступний через збій черги запитів.'
-    elif isinstance(exc, LLMProviderError) and (
-        'Ollama недоступний' in str(exc)
-        or 'Час очікування відповіді LLM вичерпано' in str(exc)
-    ):
-        message = str(exc)
+    elif isinstance(exc, LLMProviderError):
+        raw_message = str(exc)
+        if 'Час очікування відповіді LLM вичерпано' in raw_message:
+            message = 'Час очікування відповіді LLM вичерпано'
+        elif 'Ollama недоступний' in raw_message:
+            message = 'Ollama недоступний'
+        else:
+            message = 'Помилка звернення до LLM-сервісу'
     else:
         message = 'Помилка звернення до LLM-сервісу'
     if stream:

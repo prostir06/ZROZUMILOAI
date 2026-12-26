@@ -76,6 +76,45 @@ class RunChatTests(TestCase):
 
     @patch('llm.chat.resolve_provider')
     @patch('llm.chat.prepare_chat_messages')
+    def test_provider_error_does_not_leak_internal_exception_details(self, mock_prepare, mock_resolve):
+        """Внутрішні деталі винятку не потрапляють у JSON або SSE відповідь."""
+        mock_prepare.return_value = ([{'role': 'user', 'content': 'Hi'}], [])
+        provider = MagicMock()
+        provider.chat.side_effect = LLMProviderError(
+            'Ollama недоступний: http://ollama:11434/internal-detail',
+        )
+        mock_resolve.return_value = provider
+
+        non_stream = run_chat(
+            model='llama3',
+            messages=[{'role': 'user', 'content': 'Hi'}],
+            stream=False,
+            workspace=self.workspace,
+            user=self.user,
+            prompt='Hi',
+        )
+        self.assertEqual(non_stream.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
+        self.assertEqual(non_stream.data['error'], 'Ollama недоступний')
+        self.assertNotIn('11434', non_stream.data['error'])
+
+        provider.chat.side_effect = LLMProviderError(
+            'Час очікування відповіді LLM вичерпано: internal timeout',
+        )
+        stream_resp = run_chat(
+            model='llama3',
+            messages=[{'role': 'user', 'content': 'Hi'}],
+            stream=True,
+            workspace=self.workspace,
+            user=self.user,
+            prompt='Hi',
+        )
+        body = b''.join(stream_resp.streaming_content).decode('utf-8')
+        payload = json.loads(body.removeprefix('data: ').strip())
+        self.assertEqual(payload['error'], 'Час очікування відповіді LLM вичерпано')
+        self.assertNotIn('internal timeout', body)
+
+    @patch('llm.chat.resolve_provider')
+    @patch('llm.chat.prepare_chat_messages')
     def test_provider_error_does_not_call_a_second_provider(self, mock_prepare, mock_resolve):
         mock_prepare.return_value = ([{'role': 'user', 'content': 'Hi'}], [])
         provider = MagicMock()
