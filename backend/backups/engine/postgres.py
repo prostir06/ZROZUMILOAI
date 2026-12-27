@@ -22,8 +22,8 @@ def quote_pg_ident(ident: str) -> str:
     return f'"{name}"'
 
 
-def _run_subprocess(*args, **kwargs) -> subprocess.CompletedProcess:
-    """У native threadpool під gevent викликати оригінальний subprocess.run без libev child watcher."""
+def _run_subprocess(command, **kwargs) -> subprocess.CompletedProcess:
+    """У native threadpool під gevent викликати оригінальний Popen без libev child watcher."""
     try:
         import gevent.monkey
         import gevent.subprocess
@@ -33,11 +33,32 @@ def _run_subprocess(*args, **kwargs) -> subprocess.CompletedProcess:
             and subprocess.run is gevent.subprocess.run
             and threading.current_thread() is not threading.main_thread()
         ):
-            orig_run = gevent.monkey.get_original('subprocess', 'run')
-            return orig_run(*args, **kwargs)
+            orig_popen = gevent.monkey.get_original('subprocess', 'Popen')
+            timeout = kwargs.get('timeout')
+            capture = bool(kwargs.get('capture_output'))
+            stdout_arg = subprocess.PIPE if capture else kwargs.get('stdout')
+            stderr_arg = subprocess.PIPE if capture else kwargs.get('stderr')
+            proc = orig_popen(
+                command,
+                env=kwargs.get('env'),
+                stdout=stdout_arg,
+                stderr=stderr_arg,
+                text=bool(kwargs.get('text', False)),
+            )
+            try:
+                stdout, stderr = proc.communicate(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.communicate()
+                raise
+            except BaseException:
+                proc.kill()
+                proc.wait()
+                raise
+            return subprocess.CompletedProcess(command, proc.returncode, stdout, stderr)
     except ImportError:
         pass
-    return subprocess.run(*args, **kwargs)
+    return subprocess.run(command, **kwargs)
 
 
 def run_psql(

@@ -1020,11 +1020,13 @@ class BackupServiceTests(TestCase):
 
         from backups.engine import postgres
 
-        fake_orig_run = MagicMock(return_value='orig-ok')
+        fake_proc = MagicMock(returncode=0)
+        fake_proc.communicate.return_value = ('ok', '')
+        fake_orig_popen = MagicMock(return_value=fake_proc)
         fake_gevent_run = MagicMock(return_value='gevent-ok')
         fake_monkey = SimpleNamespace(
             is_module_patched=MagicMock(return_value=True),
-            get_original=MagicMock(return_value=fake_orig_run),
+            get_original=MagicMock(return_value=fake_orig_popen),
         )
         fake_gevent_sub = SimpleNamespace(run=fake_gevent_run)
         fake_gevent = SimpleNamespace(monkey=fake_monkey, subprocess=fake_gevent_sub)
@@ -1040,9 +1042,10 @@ class BackupServiceTests(TestCase):
             patch('backups.engine.postgres.threading.current_thread', return_value=object()),
             patch('backups.engine.postgres.threading.main_thread', return_value=object()),
         ):
-            res = postgres._run_subprocess(['pg_dump', '--version'])
-        self.assertEqual(res, 'orig-ok')
-        fake_orig_run.assert_called_once_with(['pg_dump', '--version'])
+            res = postgres._run_subprocess(['pg_dump', '--version'], capture_output=True, text=True)
+        self.assertEqual(res.returncode, 0)
+        self.assertEqual(res.stdout, 'ok')
+        fake_orig_popen.assert_called_once()
         fake_gevent_run.assert_not_called()
 
         same_thread = object()
