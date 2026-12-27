@@ -42,6 +42,14 @@ class ClientIPScopedRateThrottleTests(SimpleTestCase):
         ident = self.throttle.get_ident(request)
         self.assertNotEqual(ident, '203.0.113.10')
 
+        empty_remote = self.factory.get(
+            '/api/ollama/chat/',
+            HTTP_X_FORWARDED_FOR='198.51.100.77',
+            REMOTE_ADDR='',
+        )
+        empty_remote.user = type('Anon', (), {'is_authenticated': False})()
+        self.assertEqual(self.throttle.get_ident(empty_remote), 'unknown')
+
     @override_settings(TRUST_X_FORWARDED_FOR=True, TRUSTED_PROXY_COUNT=1)
     def test_uses_rightmost_untrusted_forwarded_hop(self):
         request = self.factory.get(

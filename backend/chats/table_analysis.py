@@ -5,6 +5,8 @@ import re
 
 from django.db.models import Count, Q
 
+from config.http_utils import release_idle_db_connection
+
 from .models import WorkspaceChatLog
 from .services import extract_response_from_ollama_payload
 
@@ -159,8 +161,6 @@ def analyze_chat_table(logs, provider, model):
     if digest['total'] == 0:
         result['summary'] = 'У таблиці немає записів для аналізу.'
         return result
-
-    from config.http_utils import release_idle_db_connection
 
     release_idle_db_connection()
     response = provider.chat(

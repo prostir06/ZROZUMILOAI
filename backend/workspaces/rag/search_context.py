@@ -5,6 +5,7 @@ import logging
 from django.conf import settings
 from django.core.cache import cache
 
+from config.http_utils import release_idle_db_connection
 from llm.admission import (
     OllamaBusy,
     acquire_ollama_slot,
@@ -195,8 +196,6 @@ def cached_query_embedding(workspace_id, query, *, already_admitted=False):
                 ws_key,
             )
             return None
-
-    from config.http_utils import release_idle_db_connection
 
     release_idle_db_connection()
     try:

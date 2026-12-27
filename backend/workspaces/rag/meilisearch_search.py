@@ -10,6 +10,11 @@ import meilisearch
 import requests
 from django.conf import settings
 from requests.adapters import HTTPAdapter
+from urllib3.connection import HTTPConnection, HTTPSConnection
+from urllib3.connectionpool import HTTPConnectionPool, HTTPSConnectionPool
+from urllib3.exceptions import ConnectTimeoutError, NameResolutionError, NewConnectionError
+from urllib3.poolmanager import PoolManager
+from urllib3.util import connection as urllib3_conn
 
 from workspaces.crypto import SecretDecryptionError
 
@@ -22,6 +27,79 @@ _MEILI_SESSION_LOCK = threading.Lock()
 _SHARED_MEILI_SESSION = None
 
 
+def _connect_validated_socket(conn):
+    """Резолвити DNS один раз, перевірити всі IP і підключитись до валідованого IP (без DNS rebinding)."""
+    host = conn._dns_host
+    if not getattr(settings, 'MEILISEARCH_ALLOW_PRIVATE_URLS', False):
+        try:
+            addr_infos = socket.getaddrinfo(host, conn.port, type=socket.SOCK_STREAM)
+        except socket.gaierror as exc:
+            raise NameResolutionError(conn.host, conn, exc) from exc
+        if not addr_infos:
+            raise NewConnectionError(conn, f'Cannot resolve Meilisearch host: {host}')
+
+        validated_ips = []
+        for info in addr_infos:
+            ip_str = info[4][0].split('%', 1)[0]
+            if _is_forbidden_ip(ipaddress.ip_address(ip_str)):
+                raise ValueError('Підключення до забороненої IP-адреси Meilisearch заблоковано')
+            validated_ips.append(ip_str)
+        target_host = validated_ips[0]
+    else:
+        target_host = host
+
+    try:
+        return urllib3_conn.create_connection(
+            (target_host, conn.port),
+            conn.timeout,
+            source_address=conn.source_address,
+            socket_options=conn.socket_options,
+        )
+    except socket.gaierror as exc:
+        raise NameResolutionError(conn.host, conn, exc) from exc
+    except TimeoutError as exc:
+        raise ConnectTimeoutError(
+            conn,
+            f'Connection to {conn.host} timed out. (connect timeout={conn.timeout})',
+        ) from exc
+    except OSError as exc:
+        raise NewConnectionError(conn, f'Failed to establish a new connection: {exc}') from exc
+
+
+class _SSRFSafeHTTPConnection(HTTPConnection):
+    def _new_conn(self) -> socket.socket:
+        return _connect_validated_socket(self)
+
+
+class _SSRFSafeHTTPSConnection(HTTPSConnection):
+    def _new_conn(self) -> socket.socket:
+        return _connect_validated_socket(self)
+
+
+class _SSRFSafeHTTPPool(HTTPConnectionPool):
+    ConnectionCls = _SSRFSafeHTTPConnection
+
+
+class _SSRFSafeHTTPSPool(HTTPSConnectionPool):
+    ConnectionCls = _SSRFSafeHTTPSConnection
+
+
+class _SSRFSafeHTTPAdapter(HTTPAdapter):
+    """HTTPAdapter з connect-time SSRF-перевіркою та pinning валідованого IP."""
+
+    def init_poolmanager(self, connections, maxsize, block=False, **pool_kwargs):
+        self.poolmanager = PoolManager(
+            num_pools=connections,
+            maxsize=maxsize,
+            block=block,
+            **pool_kwargs,
+        )
+        self.poolmanager.pool_classes_by_scheme = {
+            'http': _SSRFSafeHTTPPool,
+            'https': _SSRFSafeHTTPSPool,
+        }
+
+
 def _get_shared_meili_session():
     """Спільний pooled requests.Session для Meilisearch (без витоку при cache eviction)."""
     global _SHARED_MEILI_SESSION
@@ -29,34 +107,11 @@ def _get_shared_meili_session():
         with _MEILI_SESSION_LOCK:
             if _SHARED_MEILI_SESSION is None:
                 session = requests.Session()
-                adapter = HTTPAdapter(pool_connections=16, pool_maxsize=64)
+                adapter = _SSRFSafeHTTPAdapter(pool_connections=16, pool_maxsize=64)
                 session.mount('http://', adapter)
                 session.mount('https://', adapter)
                 _SHARED_MEILI_SESSION = session
     return _SHARED_MEILI_SESSION
-
-
-def _assert_safe_peer_ip(resp) -> None:
-    """Перевірити фактичний peer IP сокета після підключення (захист від DNS rebinding)."""
-    if getattr(settings, 'MEILISEARCH_ALLOW_PRIVATE_URLS', False):
-        return
-    sock = getattr(getattr(getattr(resp, 'raw', None), '_connection', None), 'sock', None)
-    if sock is None or not callable(getattr(sock, 'getpeername', None)):
-        return
-    try:
-        peer = sock.getpeername()
-    except OSError:
-        return
-    if not isinstance(peer, tuple) or not peer:
-        return
-    peer_host = str(peer[0]).split('%', 1)[0]
-    try:
-        peer_ip = ipaddress.ip_address(peer_host)
-    except ValueError:
-        return
-    if _is_forbidden_ip(peer_ip):
-        resp.close()
-        raise ValueError('Підключення до забороненої IP-адреси Meilisearch заблоковано')
 
 
 @lru_cache(maxsize=8)
@@ -84,7 +139,6 @@ def _get_meili_client(url, api_key, timeout_s):
                         'Meilisearch redirects are forbidden',
                         response=resp,
                     )
-                _assert_safe_peer_ip(resp)
                 return resp
 
             _no_redirect_call.__name__ = getattr(http_method, '__name__', 'get')

@@ -7,6 +7,7 @@ from rest_framework.permissions import IsAdminUser, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from config.http_utils import release_idle_db_connection
 from llm.admission import (
     OLLAMA_BUSY_CODE,
     OLLAMA_BUSY_MESSAGE,
@@ -251,8 +252,6 @@ class WorkspaceChatLogAnalysisView(APIView):
         logs = filtered_chat_logs(params, user=request.user)
         if logs.count() == 0:
             return Response(analyze_chat_table(logs, provider=None, model=''))
-
-        from config.http_utils import release_idle_db_connection
 
         release_idle_db_connection()
         provider = OllamaProvider()

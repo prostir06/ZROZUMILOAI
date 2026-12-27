@@ -80,7 +80,8 @@ class ClientIPScopedRateThrottle(ScopedRateThrottle):
             if real_ip and real_ip.strip():
                 return real_ip.strip()
 
-        return request.META.get('REMOTE_ADDR') or super().get_ident(request)
+        remote_addr = (request.META.get('REMOTE_ADDR') or '').strip()
+        return remote_addr or 'unknown'
 
 
 class WidgetTokenScopedRateThrottle(ClientIPScopedRateThrottle):

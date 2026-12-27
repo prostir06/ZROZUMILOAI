@@ -524,3 +524,11 @@ class TelegramHandlerTests(TestCase):
             [m["content"] for m in session.messages],
             ["Паралельне", "Друге питання", "Друга відповідь"],
         )
+
+    def test_handle_telegram_update_closes_local_client_when_none_passed(self):
+        with patch("workspaces.telegram.handlers.TelegramClient") as mock_client_cls:
+            ctx_mgr = mock_client_cls.return_value
+            ctx_mgr.__enter__.return_value = MagicMock()
+            handle_telegram_update(self.bot, {"update_id": 99}, client=None)
+        ctx_mgr.__enter__.assert_called_once()
+        ctx_mgr.__exit__.assert_called_once()

@@ -977,6 +977,42 @@ class BackupServiceTests(TestCase):
                         restore_dump_fn=lambda _p: None,
                     )
 
+            with override_settings(BACKUP_MAX_RESTORE_BYTES=10):
+                with self.assertRaises(ValueError):
+                    restore_archive(
+                        backup_dir=backup_dir,
+                        backup_path=archive_path,
+                        engine_type='sqlite',
+                        restore_dump_fn=lambda _p: None,
+                    )
+
+        media_nomedia = tmp_path / 'media_nomedia_warn'
+        media_nomedia.mkdir(parents=True, exist_ok=True)
+        with override_settings(
+            MEDIA_ROOT=str(media_nomedia),
+            DATABASES={'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': str(test_db)}},
+        ):
+            info_nomedia = service.create_backup(include_media=True)
+            stale_doc = media_nomedia / 'workspace_documents' / 'stale.txt'
+            stale_doc.parent.mkdir(parents=True)
+            stale_doc.write_text('stale', encoding='utf-8')
+            with (
+                patch(
+                    'backups.engine.archive.shutil.rmtree',
+                    side_effect=[OSError('busy'), None],
+                ),
+                self.assertLogs('backups.engine.archive', level='WARNING') as captured,
+            ):
+                restore_archive(
+                    backup_dir=backup_dir,
+                    backup_path=backup_dir / info_nomedia['filename'],
+                    engine_type='sqlite',
+                    restore_dump_fn=lambda _p: None,
+                )
+            self.assertTrue(
+                any('Failed to remove stale workspace_documents' in m for m in captured.output),
+            )
+
 
 
 

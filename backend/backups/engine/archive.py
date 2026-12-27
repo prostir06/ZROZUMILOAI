@@ -1,4 +1,5 @@
 """Archive creation, validation, and extraction engine."""
+import gzip
 import io
 import json
 import logging
@@ -18,6 +19,35 @@ ALLOWED_EXTENSIONS = {'.sql', '.sqlite3', '.db', '.tar.gz'}
 MAX_RESTORE_MEMBERS = 10000
 MAX_RESTORE_UNCOMPRESSED_BYTES = 2 * 1024 * 1024 * 1024  # 2 GiB
 _SAFE_BACKUP_FILENAME_RE = re.compile(r'^[A-Za-z0-9._-]+$')
+
+
+class _BoundedReader:
+    """Обгортка для контролю сумарних розпакованих байтів gzip-потоку під час restore."""
+
+    def __init__(self, stream, max_bytes: int):
+        self._stream = stream
+        self._max_bytes = max_bytes
+        self._total_read = 0
+
+    def read(self, size: int = -1) -> bytes:
+        chunk = self._stream.read(size)
+        if chunk:
+            self._total_read += len(chunk)
+            if self._total_read > self._max_bytes:
+                raise ValueError('Архів резервної копії перевищує допустимі ліміти')
+        return chunk
+
+    def seek(self, offset: int, whence: int = 0) -> int:
+        return self._stream.seek(offset, whence)
+
+    def tell(self) -> int:
+        return self._stream.tell()
+
+    def readable(self) -> bool:
+        return True
+
+    def seekable(self) -> bool:
+        return self._stream.seekable()
 
 
 def resolve_safe_path(backup_dir: Union[Path, str], filename: str) -> Path:
@@ -237,12 +267,15 @@ def restore_archive(
         unpack_media_fn = unpack_media_member
 
     try:
-        with tarfile.open(backup_path, 'r:gz') as tar:
+        max_members = int(getattr(settings, 'BACKUP_MAX_RESTORE_MEMBERS', MAX_RESTORE_MEMBERS))
+        max_bytes = int(
+            getattr(settings, 'BACKUP_MAX_RESTORE_BYTES', MAX_RESTORE_UNCOMPRESSED_BYTES),
+        )
+        with (
+            gzip.open(backup_path, 'rb') as gz_stream,
+            tarfile.open(fileobj=_BoundedReader(gz_stream, max_bytes), mode='r:') as tar,
+        ):
             members = tar.getmembers()
-            max_members = int(getattr(settings, 'BACKUP_MAX_RESTORE_MEMBERS', MAX_RESTORE_MEMBERS))
-            max_bytes = int(
-                getattr(settings, 'BACKUP_MAX_RESTORE_BYTES', MAX_RESTORE_UNCOMPRESSED_BYTES),
-            )
             if len(members) > max_members or sum(max(0, m.size) for m in members) > max_bytes:
                 raise ValueError('Архів резервної копії перевищує допустимі ліміти')
             member_names = [m.name for m in members]

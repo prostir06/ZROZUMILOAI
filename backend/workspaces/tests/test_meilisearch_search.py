@@ -89,6 +89,58 @@ class MeilisearchHelperTests(SimpleTestCase):
             with self.assertRaises(requests.exceptions.TooManyRedirects):
                 client.http.send_request(requests.post, 'indexes/idx/search', {'q': 'hi'})
         self.assertFalse(mock_request.call_args.kwargs['allow_redirects'])
+        redirect_resp.close.assert_called_once()
+        _get_meili_client.cache_clear()
+
+    def test_connect_validated_socket_blocks_dns_rebinding_and_pins_public_ip(self):
+        from workspaces.rag.meilisearch_search import _connect_validated_socket
+
+        conn = MagicMock(
+            _dns_host='rebind.example.com',
+            host='rebind.example.com',
+            port=443,
+            timeout=2.0,
+            source_address=None,
+            socket_options=None,
+        )
+        with (
+            patch(
+                'workspaces.rag.meilisearch_search.socket.getaddrinfo',
+                return_value=[(2, 1, 6, '', ('169.254.169.254', 443))],
+            ),
+            patch('workspaces.rag.meilisearch_search.urllib3_conn.create_connection') as mock_conn,
+        ):
+            with self.assertRaises(ValueError):
+                _connect_validated_socket(conn)
+            mock_conn.assert_not_called()
+
+        with (
+            patch(
+                'workspaces.rag.meilisearch_search.socket.getaddrinfo',
+                return_value=[(2, 1, 6, '', ('93.184.216.34', 443))],
+            ),
+            patch('workspaces.rag.meilisearch_search.urllib3_conn.create_connection') as mock_conn,
+        ):
+            _connect_validated_socket(conn)
+            mock_conn.assert_called_once_with(
+                ('93.184.216.34', 443),
+                2.0,
+                source_address=None,
+                socket_options=None,
+            )
+
+    def test_get_meili_client_warns_when_send_request_missing(self):
+        from workspaces.rag.meilisearch_search import _get_meili_client
+
+        _get_meili_client.cache_clear()
+        fake_client = MagicMock()
+        fake_client.http.send_request = None
+        with (
+            patch('workspaces.rag.meilisearch_search.meilisearch.Client', return_value=fake_client),
+            self.assertLogs('workspaces.rag.meilisearch_search', level='WARNING') as captured,
+        ):
+            _get_meili_client('https://search.example.com', 'k', 2.0)
+        self.assertTrue(any('redirect protection unavailable' in msg for msg in captured.output))
         _get_meili_client.cache_clear()
 
     @patch('workspaces.rag.meilisearch_search.socket.getaddrinfo')

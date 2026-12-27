@@ -256,4 +256,19 @@ class TelegramPollerTests(TransactionTestCase):
         self.assertEqual(mock_handle.call_count, 2)
         cache.delete(f"tg:upd:{self.bot.id}:77")
 
+    def test_worker_closes_only_owned_client_on_exit(self):
+        self.bot.is_active = False
+        self.bot.save(update_fields=["is_active"])
+
+        shared_client = MagicMock()
+        worker_shared = TelegramBotWorker(bot_id=self.bot.id, client=shared_client)
+        worker_shared.run()
+        shared_client.close.assert_not_called()
+
+        with patch("workspaces.telegram.poller.TelegramClient") as mock_client_cls:
+            owned_client = mock_client_cls.return_value
+            worker_owned = TelegramBotWorker(bot_id=self.bot.id)
+            worker_owned.run()
+            owned_client.close.assert_called_once()
+
 
