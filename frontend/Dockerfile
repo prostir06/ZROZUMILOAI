@@ -12,6 +12,8 @@ RUN npm run build
 # Production stage
 FROM caddy:2.11.9-alpine
 
+RUN apk update && apk upgrade --no-cache
+
 COPY Caddyfile /etc/caddy/Caddyfile
 COPY --from=build /app/dist /srv
 

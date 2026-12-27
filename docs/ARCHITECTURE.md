@@ -1,0 +1,51 @@
+# Архітектура ZROZUMILOAI
+
+## Огляд системи
+
+ZROZUMILOAI — платформа AI-помічника для навчальних курсів і команд підтримки з ізольованими робочими просторами (`Workspace`), гібридним RAG, Telegram-ботами та вбудовуваним вебвіджетом.
+
+```
+[Browser / LMS Embed] ──▶ [Caddy (frontend :80/:443)]
+                                │
+                                ├── /          ──▶ React SPA + /embed.html + /widget.js
+                                └── /api/*     ──▶ [Django + Gunicorn/gevent (:8000, internal)]
+                                                        │
+                 ┌──────────────┬───────────────┬───────┴──────────┐
+                 ▼              ▼               ▼                  ▼
+        [PostgreSQL 16]    [Redis 7.2]    [Ollama (:11434)]   [Open edX Meilisearch]
+        (pgvector HNSW,    (Cache, Locks,  (Chat & Embed)      (Connect-time SSRF guard)
+         FTS, pg_trgm)      Celery Broker)
+                                ▲
+                                │
+                 ┌──────────────┼──────────────┐
+                 ▼              ▼              ▼
+          [Celery Worker]  [Celery Beat]  [Telegram Poller]
+          (RAG Ingest)     (JWT Cleanup)  (Long Polling + Locks)
+```
+
+## Основні сервіси (`docker-compose.yml`)
+
+| Сервіс | Роль | Примітки |
+| :--- | :--- | :--- |
+| `frontend` | Caddy + статичний React bundle | Єдина публічна точка входу; строгий CSP та `EMBED_FRAME_ANCESTORS` |
+| `backend` | Django REST API (Gunicorn `gevent`) | Слухає лише всередині мережі Compose; виконує міграції та `ensure_admin` |
+| `worker` | Celery worker | Асинхронна індексація документів (`.txt`, `.md`, `.pdf`, `.docx`, `.html`) |
+| `beat` | Celery Beat | Періодичні задачі (щоденне очищення прострочених JWT у `token_blacklist`) |
+| `telegram_poller` | Демон `run_telegram_bots` | Розподілений Redis poll lock (fail-closed) + дедуплікація `update_id` |
+| `db` | PostgreSQL 16 + `pgvector` + `pg_trgm` | Основне сховище, векторний і нечіткий пошук |
+| `redis` | Redis 7.2.7 (`BSD-3-Clause`) | Семафор слотів Ollama, кеш embeddings, брокер Celery, throttling |
+| `ollama` | Локальний LLM/Embedding runtime | Прив'язаний до `127.0.0.1:11434`; може бути винесений через `OLLAMA_BASE_URL` |
+
+## Ключові потоки даних
+
+1. **Веб-чат, Widget і Telegram:**
+   - Усі 3 канали сходяться в єдиній точці [run_chat](file:///d:/Antigravity/ZROZUMILOAI/backend/llm/chat.py), яка отримує RAG-контекст, бере слот допуску Ollama у Redis, стрімить або повертає відповідь і записує обмін у `WorkspaceChatLog` із тегом каналу (`web` / `telegram` / `widget`).
+   - Простоюючі DB-з'єднання звільняються перед довгим HTTP I/O (`release_idle_db_connection()`).
+2. **Гібридний RAG (RRF):**
+   - [search_workspace_context](file:///d:/Antigravity/ZROZUMILOAI/backend/workspaces/rag/search_context.py) об'єднує через Reciprocal Rank Fusion результати `pgvector` HNSW (з `iterative_scan`), PostgreSQL FTS + `pg_trgm` (українська морфологія) та опційного Meilisearch (Open edX).
+3. **Резервні копії (ACID):**
+   - [BackupService](file:///d:/Antigravity/ZROZUMILOAI/backend/backups/services.py) формує `.tar.gz` із дампом БД, `media/workspace_documents` та `manifest.json`; відновлення перевіряє path traversal, симлінки, ліміти розміру (`_BoundedReader`) й атомарно підміняє медіа-каталог.
+4. **Операційний моніторинг:**
+   - `/api/health/` — швидка liveness-перевірка (БД + кеш).
+   - `/api/health/?strict=1` — сувора перевірка готовності (включно з доступністю Ollama).
+   - Докладний runbook експлуатації: [docs/ops/vps-runbook.md](ops/vps-runbook.md).

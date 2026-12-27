@@ -19,12 +19,12 @@ if [ "$ROLE" = "web" ]; then
   fi
   python manage.py migrate --noinput
   python manage.py ensure_admin
-elif [ "$ROLE" = "worker" ] || [ "$ROLE" = "poller" ]; then
-  # Worker та poller стартують після готовності web (service_healthy) і не запускають міграції,
+elif [ "$ROLE" = "worker" ] || [ "$ROLE" = "poller" ] || [ "$ROLE" = "beat" ]; then
+  # Worker, beat та poller стартують після готовності web (service_healthy) і не запускають міграції,
   # що виключає гонку створення таблиць у Postgres (pg_type_typname_nsp_index).
   :
 else
-  echo "Unknown APP_ROLE=$ROLE (expected web|worker|poller)" >&2
+  echo "Unknown APP_ROLE=$ROLE (expected web|worker|poller|beat)" >&2
   exit 1
 fi
 
