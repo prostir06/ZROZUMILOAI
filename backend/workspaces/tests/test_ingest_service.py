@@ -246,7 +246,7 @@ class IngestWorkspaceDocumentTests(TestCase):
             chunk_index=0,
             content='dup',
             content_hash='',
-            embedding=None if connection.vendor == 'postgresql' else [],
+            embedding=[0.9] * 768 if connection.vendor == 'postgresql' else [],
         )
         mock_ollama = mock_ollama_cls.return_value
         mock_ollama.embed_batch.return_value = [[0.4] * 768, [0.5] * 768]
