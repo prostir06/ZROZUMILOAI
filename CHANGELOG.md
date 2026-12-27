@@ -4,6 +4,25 @@
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-27
+
+### Fixed
+- **Резервне копіювання під Gunicorn `gevent` (`backups/views.py`, `backups/services.py`)**: прибрано запуск `pg_dump` у нативному `threadpool` (що викликало `TypeError` на дочірніх процесах під `gevent.monkey.patch_all()`), натомість синхронні `archive.pack_archive()` і файловий `sqlite.dump_sqlite()` винесено у `gevent.get_hub().threadpool` через `_run_blocking_in_threadpool()`, щоб не блокувати event loop.
+- **UI та доступність (`/ui-code-review` і `/review-full`)**:
+  - Виправлено втрату фокусу та автоскрол при введенні тексту в `WorkspaceModal.jsx` (ref для `onFormCancel` + `useCallback` для `resetForm` у `useWorkspacesAdmin.js`) та додано захист від закриття форми по `Escape`, коли відкрито `ConfirmDialog`.
+  - Виправлено конфлікт `onClick` і `onMouseEnter`/`onFocus` у `TimelineChart.jsx` через розділення `pinnedIndex` та `hoveredIndex`.
+  - Виправлено роботу `isMountedRef` у `ChatExportMenu.jsx` під React 18 `<StrictMode>`.
+  - Усунено приховування банера помилки `DashboardPage.jsx` при живому `/api/health/` і відновлено контекст у `console.error`.
+  - Відновлено прокидання помилок піну чату в `Layout.jsx` для коректного відображення в `SidebarChatItem.jsx`.
+  - Додано захист від подвійного сабміту (`if (loading) return;`) у `PasswordPage.jsx` і `RegisterPage.jsx`, блокування всіх кнопок видалення під час активного видалення в `UsersPage.jsx` та очищення/ізоляцію модальних помилок у `TelegramBotsPage.jsx`.
+  - Покращено обробку `handleFeedback` в `embed-app.js` (екранування `logId` через `CSS.escape`, очищення `#embed-status` після успішної повторної спроби, контраст `--color-on-primary` у `embed-dom.js`).
+
+### Changed
+- Видалено застарілі історичні плани та специфікації з `docs/superpowers/`.
+
+### Tests
+- Додано регресійні тести для `_run_blocking_in_threadpool` (`test_services.py`), а також для клієнтської валідації, double-submit guard-ів, помилок API, фокусу `WorkspaceModal`, `TimelineChart` і `applyThemeColor` у фронтенді (`73` файли, `441` тест).
+
 ## [1.3.0] - 2026-12-27
 
 ### Added
