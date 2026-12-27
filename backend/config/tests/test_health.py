@@ -318,3 +318,6 @@ class HealthDetailsAndMetricsTests(TestCase):
         forbidden = self.api_client.get(reverse('api_metrics'))
         self.assertEqual(forbidden.status_code, 403)
 
+        # Порожній BACKUP_DIR не сканує поточну директорію
+        self.assertEqual(check_backups_status(backup_dir=''), {'count': 0, 'last_backup_age_sec': None})
+

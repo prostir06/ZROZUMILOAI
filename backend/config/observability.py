@@ -13,7 +13,7 @@ from django.db.models import Count, Q
 from backups.engine.archive import ALLOWED_EXTENSIONS
 from chats.models import WorkspaceChatLog
 from config.celery import app as celery_app
-from llm.admission import _slot_keys
+from llm.admission import _safe_positive_int, _slot_keys
 from ollama_proxy.services import OllamaService
 from workspaces.models import TelegramBot, WorkspaceDocument
 from workspaces.telegram.poller import TELEGRAM_POLLER_HEARTBEAT_CACHE_KEY
@@ -90,10 +90,14 @@ def check_ollama_status(
 def check_celery_status(
     celery=None,
     cache_backend=cache,
+    *,
+    cache_ok=True,
 ) -> dict:
     """Перевірити доступність Celery worker через control.ping з кешем (15 с)."""
     if getattr(settings, 'CELERY_TASK_ALWAYS_EAGER', False):
         return {'status': 'eager', 'workers': 0}
+    if not cache_ok:
+        return {'status': 'error', 'workers': 0}
 
     active_celery = celery_app if celery is None else celery
 
@@ -227,19 +231,21 @@ def record_http_status_counter(status_code: int, cache_backend=cache) -> None:
 def get_http_error_counters(cache_backend=cache) -> dict:
     """Прочитати лічильники HTTP 429 та 503 із кешу."""
     result = {'http_429_total': 0, 'http_503_total': 0}
-    try:
-        raw_429 = cache_backend.get(HTTP_429_COUNTER_KEY)
-        raw_503 = cache_backend.get(HTTP_503_COUNTER_KEY)
-        result['http_429_total'] = int(raw_429 or 0)
-        result['http_503_total'] = int(raw_503 or 0)
-    except Exception as exc:
-        logger.debug('Failed to read HTTP error counters: %s', exc)
+    for field, key in (
+        ('http_429_total', HTTP_429_COUNTER_KEY),
+        ('http_503_total', HTTP_503_COUNTER_KEY),
+    ):
+        try:
+            raw = cache_backend.get(key)
+            result[field] = int(raw or 0)
+        except Exception as exc:
+            logger.debug('Failed to read %s counter: %s', field, exc)
     return result
 
 
 def check_ollama_admission_status(redis_client=None) -> dict:
     """Перевірити зайнятість слотів допуску Ollama у Redis."""
-    limit = max(1, int(getattr(settings, 'OLLAMA_ADMISSION_LIMIT', 1)))
+    limit = _safe_positive_int(getattr(settings, 'OLLAMA_ADMISSION_LIMIT', 1), default=1)
     slot_keys = _slot_keys(limit)
     active_slots = 0
 
@@ -260,8 +266,14 @@ def check_ollama_admission_status(redis_client=None) -> dict:
 
 def check_backups_status(backup_dir=None, now_fn=time.time) -> dict:
     """Підрахувати кількість бекапів та вік останнього файлу без відкриття архівів."""
-    target_dir = Path(backup_dir or getattr(settings, 'BACKUP_DIR', ''))
-    if not str(target_dir) or not target_dir.is_dir():
+    raw_dir = (
+        str(backup_dir if backup_dir is not None else getattr(settings, 'BACKUP_DIR', ''))
+        .strip()
+    )
+    if not raw_dir:
+        return {'count': 0, 'last_backup_age_sec': None}
+    target_dir = Path(raw_dir)
+    if not target_dir.is_dir():
         return {'count': 0, 'last_backup_age_sec': None}
 
     count = 0
@@ -306,7 +318,11 @@ def collect_system_health_details(
         service_cls=service_cls,
         cache_backend=cache_backend,
     )
-    celery_info = check_celery_status(celery=celery, cache_backend=cache_backend)
+    celery_info = check_celery_status(
+        celery=celery,
+        cache_backend=cache_backend,
+        cache_ok=(cache_state == 'ok'),
+    )
     poller_info = check_telegram_poller_status(
         cache_backend=cache_backend,
         now_fn=now_fn,

@@ -125,10 +125,17 @@ export function buildCustomVars(colors) {
 }
 
 export function computeOnPrimaryColor(hex) {
-  if (typeof hex !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(hex.trim())) {
+  if (typeof hex !== 'string') {
     return '#ffffff';
   }
-  const clean = hex.trim().slice(1);
+  const trimmed = hex.trim();
+  const match = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.exec(trimmed);
+  if (!match) {
+    return '#ffffff';
+  }
+  const clean = match[1].length === 3
+    ? match[1].split('').map((c) => c + c).join('')
+    : match[1];
   const channels = [0, 2, 4].map((idx) => {
     const srgb = parseInt(clean.slice(idx, idx + 2), 16) / 255;
     return srgb <= 0.03928 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
@@ -144,7 +151,9 @@ export function applyThemeVars(vars) {
     resolved['--color-on-primary'] = computeOnPrimaryColor(resolved['--color-primary']);
   }
   Object.entries(resolved).forEach(([key, value]) => {
-    root.style.setProperty(key, value);
+    if (key.startsWith('--')) {
+      root.style.setProperty(key, value);
+    }
   });
 }
 
@@ -155,10 +164,13 @@ export function loadThemeState() {
       return { type: 'preset', presetId: DEFAULT_PRESET_ID, custom: {} };
     }
     const parsed = JSON.parse(raw);
+    const custom = parsed?.custom && typeof parsed.custom === 'object' && !Array.isArray(parsed.custom)
+      ? parsed.custom
+      : {};
     return {
-      type: parsed.type === 'custom' ? 'custom' : 'preset',
-      presetId: parsed.presetId || DEFAULT_PRESET_ID,
-      custom: parsed.custom || {},
+      type: parsed?.type === 'custom' ? 'custom' : 'preset',
+      presetId: parsed?.presetId || DEFAULT_PRESET_ID,
+      custom,
     };
   } catch (err) {
     console.warn('Failed to load theme state from localStorage:', err);
@@ -173,7 +185,12 @@ export function loadCachedThemeVars(presetId) {
       return null;
     }
     const parsed = JSON.parse(raw);
-    if (parsed?.presetId === presetId && parsed.vars && typeof parsed.vars === 'object') {
+    if (
+      parsed?.presetId === presetId
+      && parsed.vars
+      && typeof parsed.vars === 'object'
+      && !Array.isArray(parsed.vars)
+    ) {
       return parsed.vars;
     }
     return null;

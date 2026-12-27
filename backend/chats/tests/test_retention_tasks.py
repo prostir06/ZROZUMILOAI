@@ -76,3 +76,47 @@ class ChatLogRetentionTests(TestCase):
         result = cleanup_expired_chat_logs()
         self.assertEqual(result['status'], 'ok')
         self.assertEqual(result['affected'], 1)
+
+    def test_exact_cutoff_boundary_and_bot_sent_by_edge_cases(self):
+        boundary_log = WorkspaceChatLog.objects.create(
+            user=None,
+            sent_by='tg:42',
+            workspace=self.workspace,
+            prompt='Exact cutoff',
+            response='Answer',
+        )
+        WorkspaceChatLog.objects.filter(pk=boundary_log.pk).update(
+            created_at=self.now - timedelta(days=30),
+        )
+        tg_old = WorkspaceChatLog.objects.create(
+            user=None,
+            sent_by='tg:99',
+            workspace=self.workspace,
+            prompt='Old TG',
+            response='Answer',
+        )
+        WorkspaceChatLog.objects.filter(pk=tg_old.pk).update(
+            created_at=self.now - timedelta(days=31),
+        )
+
+        # retention_days <= 0 або bool вимкнені
+        self.assertEqual(
+            apply_chat_log_retention(retention_days=-5, now=self.now)['status'],
+            'disabled',
+        )
+        self.assertEqual(
+            apply_chat_log_retention(retention_days=True, now=self.now)['status'],
+            'disabled',
+        )
+
+        res = apply_chat_log_retention(
+            retention_days=30,
+            mode='invalid_mode',
+            now=self.now,
+            batch_size=1,
+        )
+        self.assertEqual(res, {'status': 'ok', 'mode': 'anonymize', 'affected': 2})
+        boundary_log.refresh_from_db()
+        tg_old.refresh_from_db()
+        self.assertEqual(boundary_log.sent_by, 'tg:42')
+        self.assertEqual(tg_old.sent_by, 'anonymized')

@@ -21,8 +21,6 @@ const ThemeContext = createContext(null);
 export function ThemeProvider({ children }) {
   const [themeState, setThemeState] = useState(loadThemeState);
 
-  const [presets, setPresets] = useState([]);
-
   useEffect(() => {
     let cancelled = false;
     try {
@@ -40,11 +38,10 @@ export function ThemeProvider({ children }) {
     }
 
     import('../themes/presets')
-      .then(({ THEME_PRESETS, resolveThemeVars }) => {
+      .then(({ resolveThemeVars }) => {
         if (cancelled) {
           return;
         }
-        setPresets(Object.values(THEME_PRESETS));
         const vars = resolveThemeVars(themeState);
         applyThemeVars(vars);
         if (themeState.type === 'preset' && themeState.presetId) {
@@ -89,7 +86,6 @@ export function ThemeProvider({ children }) {
 
   const value = useMemo(() => ({
     themeState,
-    presets,
     customColors: { ...DEFAULT_CUSTOM_COLORS, ...themeState.custom },
     setPreset,
     setCustomColor,
@@ -97,7 +93,7 @@ export function ThemeProvider({ children }) {
     resetTheme,
     isCustom: themeState.type === 'custom',
     activePresetId: themeState.type === 'preset' ? themeState.presetId : null,
-  }), [themeState, presets, setPreset, setCustomColor, setCustomColors, resetTheme]);
+  }), [themeState, setPreset, setCustomColor, setCustomColors, resetTheme]);
 
   return (
     <ThemeContext.Provider value={value}>

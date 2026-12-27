@@ -269,6 +269,18 @@ class WorkspaceSerializer(
                 'Некоректний або заборонений URL Meilisearch',
             ) from exc
 
+    def validate_openai_api_key(self, value):
+        cleaned = (value or '').strip()
+        if any(ch in cleaned for ch in ('\r', '\n', '\x00')):
+            raise serializers.ValidationError('API-ключ містить недопустимі символи')
+        return cleaned
+
+    def validate_meilisearch_api_key(self, value):
+        cleaned = (value or '').strip()
+        if any(ch in cleaned for ch in ('\r', '\n', '\x00')):
+            raise serializers.ValidationError('API-ключ містить недопустимі символи')
+        return cleaned
+
     def validate_openai_base_url(self, value):
         cleaned = (value or '').strip()
         if not cleaned:

@@ -22,14 +22,11 @@ def resolve_provider(workspace=None, model_name=''):
         and getattr(workspace, 'llm_provider', Workspace.LLMProvider.OLLAMA)
         == Workspace.LLMProvider.OPENAI_COMPAT
     ):
-        base_url = (
-            (getattr(workspace, 'openai_base_url', '') or '').strip()
-            or getattr(settings, 'OPENAI_COMPAT_BASE_URL', '')
-        )
-        raw_key = (
-            (getattr(workspace, 'openai_api_key', '') or '').strip()
-            or getattr(settings, 'OPENAI_COMPAT_API_KEY', '')
-        )
+        ws_url = (getattr(workspace, 'openai_base_url', '') or '').strip()
+        base_url = ws_url or getattr(settings, 'OPENAI_COMPAT_BASE_URL', '')
+        ws_key = (getattr(workspace, 'openai_api_key', '') or '').strip()
+        # Глобальний ключ використовуємо лише коли workspace не задає власний URL.
+        raw_key = ws_key or ('' if ws_url else getattr(settings, 'OPENAI_COMPAT_API_KEY', ''))
         try:
             api_key = decrypt_secret(raw_key) if raw_key else ''
         except SecretDecryptionError as exc:

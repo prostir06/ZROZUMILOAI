@@ -58,6 +58,8 @@ def normalize_meilisearch_url(url):
     value = (url or '').strip()
     if not value:
         return ''
+    if any(ch in value for ch in ('\r', '\n', '\t', '\x00')):
+        raise ValueError('URL Meilisearch містить недопустимі символи')
 
     if '://' in value:
         parsed = urlparse(value)
@@ -91,6 +93,8 @@ def validate_meilisearch_url(url: str) -> str:
     parsed = urlparse(normalized)
     if parsed.scheme not in ('http', 'https'):
         raise ValueError('URL Meilisearch має використовувати http або https')
+    if parsed.username or parsed.password:
+        raise ValueError('URL Meilisearch не повинен містити облікові дані')
 
     host = (parsed.hostname or '').strip().lower()
     if not host:
@@ -158,7 +162,10 @@ def _connect_validated_socket(conn):
         for info in addr_infos:
             ip_str = info[4][0].split('%', 1)[0]
             if _is_forbidden_ip(ipaddress.ip_address(ip_str)):
-                raise ValueError('Підключення до забороненої IP-адреси Meilisearch заблоковано')
+                raise NewConnectionError(
+                    conn,
+                    'Підключення до забороненої IP-адреси Meilisearch заблоковано',
+                )
             validated_ips.append(ip_str)
         target_host = validated_ips[0]
     else:
@@ -223,6 +230,7 @@ def _get_shared_meili_session():
         with _MEILI_SESSION_LOCK:
             if _SHARED_MEILI_SESSION is None:
                 session = requests.Session()
+                session.trust_env = False
                 adapter = _SSRFSafeHTTPAdapter(pool_connections=16, pool_maxsize=64)
                 session.mount('http://', adapter)
                 session.mount('https://', adapter)

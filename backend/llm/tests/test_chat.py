@@ -799,3 +799,45 @@ class RunChatTests(TestCase):
         self.assertEqual(res.data['message']['content'], 'Remote OK')
         mock_acquire.assert_not_called()
         mock_release.assert_not_called()
+
+    @patch('llm.chat.mark_ollama_admitted')
+    @patch('llm.chat.release_ollama_slot')
+    @patch('llm.chat.acquire_ollama_slot')
+    @patch('llm.chat.resolve_provider')
+    @patch('llm.chat.prepare_chat_messages')
+    def test_openai_compat_stream_works_with_sse_adapter_and_skips_slot(
+        self,
+        mock_prepare,
+        mock_resolve,
+        mock_acquire,
+        mock_release,
+        mock_mark_admitted,
+    ):
+        from llm.openai_compat_provider import _OpenAIToOllamaStreamResponse
+
+        mock_prepare.return_value = ([{'role': 'user', 'content': 'Hi'}], [])
+        raw_resp = MagicMock()
+        raw_resp.iter_lines.return_value = [
+            b'data: {"choices":[{"delta":{"content":"Hello from vLLM"}}]}',
+            b'data: [DONE]',
+        ]
+        provider = MagicMock()
+        provider.provider_id = 'openai_compat'
+        provider.chat.return_value = _OpenAIToOllamaStreamResponse(raw_resp)
+        mock_resolve.return_value = provider
+
+        res = run_chat(
+            model='Qwen/Qwen2.5-7B',
+            messages=[{'role': 'user', 'content': 'Hi'}],
+            stream=True,
+            workspace=self.workspace,
+            user=self.user,
+            prompt='Hi',
+        )
+        body = b''.join(res.streaming_content).decode('utf-8')
+        self.assertIn('Hello from vLLM', body)
+        self.assertIn('"done": true', body)
+        mock_acquire.assert_not_called()
+        mock_mark_admitted.assert_not_called()
+        mock_release.assert_not_called()
+        raw_resp.close.assert_called_once()

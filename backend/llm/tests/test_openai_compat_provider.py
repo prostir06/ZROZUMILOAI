@@ -4,6 +4,7 @@ from unittest.mock import MagicMock, patch
 
 import requests
 from django.test import SimpleTestCase, override_settings
+from urllib3.exceptions import NewConnectionError
 
 from llm.base import LLMProviderError
 from llm.openai_compat_provider import (
@@ -32,13 +33,26 @@ class OpenAICompatUrlValidationTests(SimpleTestCase):
             'http://127.0.0.1:8000/v1',
         )
 
-    @patch(
-        'llm.openai_compat_provider.socket.getaddrinfo',
-        return_value=[(2, 1, 6, '', ('169.254.169.254', 443))],
-    )
-    def test_blocks_dns_resolving_to_metadata_ip(self, _mock_dns):
-        with self.assertRaises(ValueError):
-            validate_openai_base_url('https://evil.nip.io/v1')
+    def test_blocks_userinfo_query_fragment_and_control_chars_in_url(self):
+        for bad in (
+            'https://user:secret@llm.example.com/v1',
+            'https://llm.example.com/v1?x=1',
+            'https://llm.example.com/v1#frag',
+            'https://llm.example.com/v1\r\n',
+        ):
+            with self.assertRaises(ValueError):
+                validate_openai_base_url(bad)
+
+    def test_init_rejects_empty_url_and_control_chars_in_key(self):
+        with self.assertRaises(LLMProviderError):
+            OpenAICompatibleProvider('  ')
+        with self.assertRaises(LLMProviderError):
+            OpenAICompatibleProvider('https://127.0.0.1:8000/v1')
+
+    @override_settings(OPENAI_COMPAT_ALLOW_PRIVATE_URLS=True)
+    def test_init_rejects_crlf_in_api_key(self):
+        with self.assertRaises(LLMProviderError):
+            OpenAICompatibleProvider('http://vllm:8000/v1', api_key='sk-bad\r\nX-Inject: 1')
 
     def test_connect_validated_socket_blocks_dns_rebinding_and_pins_public_ip(self):
         conn = MagicMock(
@@ -56,7 +70,7 @@ class OpenAICompatUrlValidationTests(SimpleTestCase):
             ),
             patch('llm.openai_compat_provider.urllib3_conn.create_connection') as mock_conn,
         ):
-            with self.assertRaises(ValueError):
+            with self.assertRaises(NewConnectionError):
                 _connect_validated_socket(conn)
             mock_conn.assert_not_called()
 
@@ -156,15 +170,20 @@ class OpenAICompatProviderTests(SimpleTestCase):
         raw_resp.iter_lines.return_value = [
             b'',
             b': keepalive',
+            b'data: {bad-json',
+            b'data: null',
+            b'data: {"choices":[]}',
             b'data: {"choices":[{"delta":{"role":"assistant"}}]}',
             b'data: {"choices":[{"delta":{"content":"Hello "}}]}',
             b'data: {"choices":[{"delta":{"content":"world"}}]}',
             b'data: [DONE]',
         ]
         adapter = _OpenAIToOllamaStreamResponse(raw_resp)
-        chunks = [json.loads(line) for line in adapter.iter_lines()]
+        raw_lines = list(adapter.iter_lines())
         adapter.close()
 
+        self.assertTrue(all(isinstance(line, bytes) for line in raw_lines))
+        chunks = [json.loads(line.decode('utf-8')) for line in raw_lines]
         self.assertEqual(
             chunks,
             [
@@ -174,3 +193,31 @@ class OpenAICompatProviderTests(SimpleTestCase):
             ],
         )
         raw_resp.close.assert_called_once()
+
+    @override_settings(OPENAI_COMPAT_ALLOW_PRIVATE_URLS=True)
+    @patch('llm.openai_compat_provider._get_shared_openai_session')
+    def test_http_error_and_health_and_stream_error_payload(self, mock_session_fn):
+        err_resp = MagicMock(status_code=500)
+        ok_resp = MagicMock(status_code=200)
+        mock_session = MagicMock()
+        mock_session.request.side_effect = [err_resp, ok_resp, err_resp]
+        mock_session_fn.return_value = mock_session
+
+        provider = OpenAICompatibleProvider('http://vllm:8000/V1')
+        self.assertEqual(provider._endpoint('/chat/completions'), 'http://vllm:8000/V1/chat/completions')
+
+        with self.assertRaises(LLMProviderError):
+            provider.list_models()
+        err_resp.close.assert_called_once()
+
+        self.assertTrue(provider.health())
+        ok_resp.close.assert_called_once()
+        self.assertFalse(provider.health())
+
+        stream_err_resp = MagicMock()
+        stream_err_resp.iter_lines.return_value = [
+            b'data: {"error":{"message":"context exceeded"}}',
+        ]
+        adapter = _OpenAIToOllamaStreamResponse(stream_err_resp)
+        with self.assertRaises(LLMProviderError):
+            list(adapter.iter_lines())

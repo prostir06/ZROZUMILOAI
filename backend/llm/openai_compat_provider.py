@@ -55,17 +55,24 @@ def validate_openai_base_url(url: str) -> str:
     cleaned = (url or '').strip().rstrip('/')
     if not cleaned:
         return ''
+    if any(ch in cleaned for ch in ('\r', '\n', '\t', '\x00')):
+        raise ValueError('URL LLM-провайдера містить недопустимі символи')
 
     parsed = urlparse(cleaned)
     if parsed.scheme not in ('http', 'https'):
         raise ValueError('URL LLM-провайдера має використовувати http або https')
+    if parsed.username or parsed.password:
+        raise ValueError('URL LLM-провайдера не повинен містити облікові дані')
+    if parsed.query or parsed.fragment:
+        raise ValueError('URL LLM-провайдера не повинен містити query або fragment')
 
     host = (parsed.hostname or '').strip().lower()
     if not host:
         raise ValueError('Некоректний hostname у URL LLM-провайдера')
+    normalized = f'{parsed.scheme}://{parsed.netloc}{parsed.path}'.rstrip('/')
 
     if getattr(settings, 'OPENAI_COMPAT_ALLOW_PRIVATE_URLS', False):
-        return cleaned
+        return normalized
 
     if (
         host in _INTERNAL_SERVICE_HOSTS
@@ -86,7 +93,7 @@ def validate_openai_base_url(url: str) -> str:
             raise ValueError(
                 'Приватні або link-local IP-адреси заборонені для URL LLM-провайдера',
             )
-        return cleaned
+        return normalized
 
     port = parsed.port or (443 if parsed.scheme == 'https' else 80)
     try:
@@ -107,7 +114,7 @@ def validate_openai_base_url(url: str) -> str:
                 'Приватні або link-local IP-адреси заборонені для URL LLM-провайдера',
             )
 
-    return cleaned
+    return normalized
 
 
 def _connect_validated_socket(conn):
@@ -125,7 +132,10 @@ def _connect_validated_socket(conn):
         for info in addr_infos:
             ip_str = info[4][0].split('%', 1)[0]
             if _is_forbidden_ip(ipaddress.ip_address(ip_str)):
-                raise ValueError('Підключення до забороненої IP-адреси LLM заблоковано')
+                raise NewConnectionError(
+                    conn,
+                    'Підключення до забороненої IP-адреси LLM заблоковано',
+                )
             validated_ips.append(ip_str)
         target_host = validated_ips[0]
     else:
@@ -190,6 +200,7 @@ def _get_shared_openai_session():
         with _OPENAI_SESSION_LOCK:
             if _SHARED_OPENAI_SESSION is None:
                 session = requests.Session()
+                session.trust_env = False
                 adapter = _SSRFSafeHTTPAdapter(pool_connections=16, pool_maxsize=64)
                 session.mount('http://', adapter)
                 session.mount('https://', adapter)
@@ -221,23 +232,34 @@ class _OpenAIToOllamaStreamResponse:
             if payload_str == '[DONE]':
                 yield json.dumps(
                     {'message': {'role': 'assistant', 'content': ''}, 'done': True},
-                )
+                ).encode('utf-8')
                 return
 
             try:
                 chunk = json.loads(payload_str)
             except json.JSONDecodeError:
+                logger.debug('Skipping malformed OpenAI SSE chunk')
                 continue
 
-            choices = chunk.get('choices') or []
-            if not choices:
+            if not isinstance(chunk, dict):
                 continue
-            delta = choices[0].get('delta') or {}
+            if chunk.get('error'):
+                raise LLMProviderError('Помилка зовнішнього LLM-сервера')
+
+            choices = chunk.get('choices')
+            if not isinstance(choices, list) or not choices:
+                continue
+            first_choice = choices[0]
+            if not isinstance(first_choice, dict):
+                continue
+            delta = first_choice.get('delta')
+            if not isinstance(delta, dict):
+                continue
             content = delta.get('content')
             if isinstance(content, str) and content:
                 yield json.dumps(
                     {'message': {'role': 'assistant', 'content': content}, 'done': False},
-                )
+                ).encode('utf-8')
 
     def close(self):
         if hasattr(self._response, 'close'):
@@ -258,12 +280,15 @@ class OpenAICompatibleProvider(BaseLLMProvider):
             raise LLMProviderError('Не вказано базовий URL OpenAI-сумісного провайдера')
 
         self.base_url = validated
-        self.api_key = (api_key or '').strip()
+        raw_key = (api_key or '').strip()
+        if any(ch in raw_key for ch in ('\r', '\n', '\x00')):
+            raise LLMProviderError('API-ключ містить недопустимі символи')
+        self.api_key = raw_key
         default_timeout = float(getattr(settings, 'OPENAI_COMPAT_TIMEOUT_SECONDS', 120.0))
         self.timeout = (10.0, timeout if timeout is not None else default_timeout)
 
     def _endpoint(self, path: str) -> str:
-        if self.base_url.endswith('/v1'):
+        if self.base_url.lower().endswith('/v1'):
             return f'{self.base_url}{path}'
         return f'{self.base_url}/v1{path}'
 
@@ -287,19 +312,21 @@ class OpenAICompatibleProvider(BaseLLMProvider):
                 allow_redirects=False,
             )
         except requests.Timeout as exc:
-            logger.debug('OpenAI-compat request timed out: %s', exc)
+            logger.warning('OpenAI-compat request timed out (%s)', path)
             raise LLMProviderError('Час очікування відповіді LLM вичерпано') from exc
         except requests.RequestException as exc:
-            logger.debug('OpenAI-compat request failed: %s', exc)
+            logger.warning('OpenAI-compat transport error (%s): %s', path, type(exc).__name__)
             raise LLMProviderError('Помилка з’єднання з LLM-сервером') from exc
 
         if 300 <= response.status_code < 400:
             response.close()
+            logger.warning('OpenAI-compat redirect blocked (%s): status=%s', path, response.status_code)
             raise LLMProviderError('Редиректи для LLM-провайдера заборонені')
 
         if response.status_code >= 400:
             status_code = response.status_code
             response.close()
+            logger.warning('OpenAI-compat HTTP error (%s): status=%s', path, status_code)
             raise LLMProviderError(f'LLM-сервер повернув помилку HTTP {status_code}')
 
         return response
@@ -359,13 +386,18 @@ class OpenAICompatibleProvider(BaseLLMProvider):
         finally:
             response.close()
 
-        choices = data.get('choices') if isinstance(data, dict) else None
-        content = ''
-        if isinstance(choices, list) and choices:
-            message = choices[0].get('message') or {}
-            raw_content = message.get('content')
-            if isinstance(raw_content, str):
-                content = raw_content
+        if not isinstance(data, dict):
+            raise LLMProviderError('Некоректна JSON-відповідь LLM-сервера')
+        if data.get('error'):
+            raise LLMProviderError('LLM-сервер повернув помилку генерації')
+        choices = data.get('choices')
+        if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+            raise LLMProviderError('LLM-сервер повернув порожню або некоректну відповідь')
+        message = choices[0].get('message')
+        if not isinstance(message, dict):
+            raise LLMProviderError('LLM-сервер повернув некоректний формат повідомлення')
+        raw_content = message.get('content')
+        content = raw_content if isinstance(raw_content, str) else ''
 
         return {
             'message': {

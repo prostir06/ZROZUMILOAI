@@ -216,4 +216,48 @@ class IngestWorkspaceDocumentTests(TestCase):
         self.assertEqual(self.document.status, WorkspaceDocument.Status.READY)
         self.assertEqual(self.document.chunk_count, 2)
 
+        # 4. Зміна RAG_EMBED_MODEL інвалідує кешовані хеші та перераховує вектори.
+        self.document.file = MagicMock()
+        self.document.file.path = '/tmp/faq.md'
+        mock_ollama.embed_batch.reset_mock()
+        mock_ollama.embed_batch.return_value = [[0.7] * 768, [0.8] * 768]
+        with override_settings(RAG_EMBED_MODEL='bge-m3'):
+            ingest_workspace_document(self.document)
+        mock_ollama.embed_batch.assert_called_once_with('bge-m3', ['chunk A', 'chunk C'])
+
+    @override_settings(
+        RAG_EMBED_BATCH_SIZE=16,
+        RAG_EMBED_BATCH_PAUSE_SECONDS=0.0,
+    )
+    @patch('workspaces.rag.ingest.OllamaService')
+    @patch('workspaces.rag.ingest.split_text_into_chunks', return_value=['dup', 'unique', 'dup'])
+    @patch('workspaces.rag.ingest.extract_text_from_file', return_value='text')
+    def test_incremental_ingest_deduplicates_identical_chunks_and_ignores_empty_vectors(
+        self,
+        _extract,
+        _split,
+        mock_ollama_cls,
+    ):
+        DocumentChunk.objects.create(
+            document=self.document,
+            workspace=self.workspace,
+            chunk_index=0,
+            content='dup',
+            content_hash='',
+            embedding=[],
+        )
+        mock_ollama = mock_ollama_cls.return_value
+        mock_ollama.embed_batch.return_value = [[0.4] * 768, [0.5] * 768]
+
+        ingest_workspace_document(self.document)
+
+        mock_ollama.embed_batch.assert_called_once_with(
+            'nomic-embed-text',
+            ['dup', 'unique'],
+        )
+        chunks = list(DocumentChunk.objects.filter(document=self.document).order_by('chunk_index'))
+        self.assertEqual(len(chunks), 3)
+        self.assertAlmostEqual(chunks[0].embedding[0], 0.4, places=5)
+        self.assertAlmostEqual(chunks[2].embedding[0], 0.4, places=5)
+
 

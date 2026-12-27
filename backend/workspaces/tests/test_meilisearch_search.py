@@ -93,6 +93,8 @@ class MeilisearchHelperTests(SimpleTestCase):
         _get_meili_client.cache_clear()
 
     def test_connect_validated_socket_blocks_dns_rebinding_and_pins_public_ip(self):
+        from urllib3.exceptions import NewConnectionError
+
         from workspaces.rag.meilisearch_search import _connect_validated_socket
 
         conn = MagicMock(
@@ -110,7 +112,7 @@ class MeilisearchHelperTests(SimpleTestCase):
             ),
             patch('workspaces.rag.meilisearch_http.urllib3_conn.create_connection') as mock_conn,
         ):
-            with self.assertRaises(ValueError):
+            with self.assertRaises(NewConnectionError):
                 _connect_validated_socket(conn)
             mock_conn.assert_not_called()
 

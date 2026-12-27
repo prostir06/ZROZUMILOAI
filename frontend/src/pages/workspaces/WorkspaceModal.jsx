@@ -177,10 +177,21 @@ export default function WorkspaceModal({
                 <select
                   id="workspace_llm_provider"
                   value={form.llm_provider || 'ollama'}
-                  onChange={(e) => setForm((prev) => ({
-                    ...prev,
-                    llm_provider: e.target.value,
-                  }))}
+                  onChange={(e) => {
+                    const nextProvider = e.target.value;
+                    setForm((prev) => {
+                      const shouldResetModel = (
+                        nextProvider === 'ollama'
+                        && prev.model_name
+                        && !providerModels.some((m) => m.name === prev.model_name)
+                      );
+                      return {
+                        ...prev,
+                        llm_provider: nextProvider,
+                        model_name: shouldResetModel ? '' : prev.model_name,
+                      };
+                    });
+                  }}
                 >
                   <option value="ollama">Ollama (локальний)</option>
                   <option value="openai_compat">OpenAI-сумісний (vLLM / LiteLLM)</option>

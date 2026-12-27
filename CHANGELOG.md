@@ -4,6 +4,23 @@
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-27
+
+### Added
+- **OpenAI-сумісний LLM-провайдер (`backend/llm/openai_compat_provider.py`, `WorkspaceModal.jsx`)**: підтримка `vLLM`, `LiteLLM` та віддалених GPU-кластерів (`llm_provider=openai_compat`, `openai_base_url`, шифрування `openai_api_key` через `enc:v2:`) із адаптацією SSE-стріму під контракт Ollama, connect-time захистом від SSRF/DNS-rebinding та обходом локального admission-слота Ollama.
+- **Спостережуваність і retention (`config/observability.py`, `chats/tasks.py`)**: маршрут `/api/metrics/`, метрики зайнятості слотів Ollama, кількості й віку бекапів, лічильників HTTP `429`/`503` та щоденна політика зберігання чат-логів (`CHAT_LOG_RETENTION_DAYS`, `CHAT_LOG_RETENTION_MODE=anonymize|delete`) у `celery beat`.
+- **Ops, CI та документація**: сервіс `celery beat`, авторелізний workflow `.github/workflows/release.yml`, таймаути CI/CodeQL, `SECURITY.md`, шаблони PR/Issue та [ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+### Changed
+- **Декомпозиція та продуктивність**: розділено `meilisearch_search.py` на `meilisearch_http.py`, `meilisearch_openedx.py` і фасад; впроваджено інкрементальну SHA-256 RAG-індексацію (`DocumentChunk.content_hash`, міграція `0021`); винесено легкий runtime тем (`frontend/src/themes/runtime.js`) із лінивим завантаженням `presets.js`.
+- **Оновлення базових образів і залежностей**: `python:3.12.16-slim`, `node:24.24.0-alpine`, `ollama/ollama:0.9.0`, `react-router-dom@7.18.8`, `globals@17.15.1`, `actions/upload-artifact@v7`, `github/codeql-action@v4`, `ruff@0.17.4`.
+
+### Security
+- Посилено SSRF-фільтрацію URL (`trust_env=False`, заборона userinfo/query/fragment і керуючих символів, `NewConnectionError` при DNS-rebinding) та усунуто expression injection у `.github/workflows/release.yml`.
+
+### Fixed
+- Виправлено streaming-адаптер `_OpenAIToOllamaStreamResponse.iter_lines()` (повернення UTF-8 `bytes` і валідація SSE-відповідей), ізоляцію глобального `OPENAI_COMPAT_API_KEY` від кастомних workspace URL, сканування `BACKUP_DIR` при порожньому значенні, батчинг у `apply_chat_log_retention()` та `close_old_connections()`.
+
 ## [1.2.2] - 2026-12-27
 
 ### Security

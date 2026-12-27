@@ -91,3 +91,28 @@ class ResolveProviderTests(SimpleTestCase):
         self.assertIsInstance(provider, OpenAICompatibleProvider)
         self.assertEqual(provider.base_url, 'http://vllm:8000/v1')
         self.assertEqual(provider.api_key, 'sk-secret-123')
+
+    @override_settings(
+        OPENAI_COMPAT_ALLOW_PRIVATE_URLS=True,
+        OPENAI_COMPAT_API_KEY='sk-global-secret',
+    )
+    def test_custom_workspace_url_does_not_inherit_global_api_key(self):
+        ws = Workspace(
+            name='Custom vLLM WS',
+            llm_provider=Workspace.LLMProvider.OPENAI_COMPAT,
+            openai_base_url='http://custom-vllm:8000/v1',
+            openai_api_key='',
+        )
+        provider = resolve_provider(workspace=ws)
+        self.assertEqual(provider.api_key, '')
+
+    @override_settings(OPENAI_COMPAT_ALLOW_PRIVATE_URLS=True)
+    def test_bad_encrypted_key_raises_llm_provider_error(self):
+        ws = Workspace(
+            name='Broken Key WS',
+            llm_provider=Workspace.LLMProvider.OPENAI_COMPAT,
+            openai_base_url='http://vllm:8000/v1',
+            openai_api_key='enc:v2:not-valid-cipher',
+        )
+        with self.assertRaises(LLMProviderError):
+            resolve_provider(workspace=ws)
