@@ -11,6 +11,10 @@ export const emptyForm = {
   curator_ids: [],
   telegram_bot_ids: [],
   model_name: '',
+  llm_provider: 'ollama',
+  openai_base_url: '',
+  openai_api_key: '',
+  openai_api_key_set: false,
   search_source: 'internal',
   meilisearch_url: '',
   meilisearch_api_key: '',
@@ -91,6 +95,9 @@ export function useWorkspacesAdmin({
 
   const providerModels = models.filter(
     (model) => (model.provider || 'ollama') === 'ollama',
+  );
+  const openaiModels = models.filter(
+    (model) => model.provider === 'openai_compat',
   );
 
   const loadData = useCallback(async () => {
@@ -175,6 +182,10 @@ export function useWorkspacesAdmin({
       curator_ids: workspace.curators ? workspace.curators.map((user) => user.id) : [],
       telegram_bot_ids: (workspace.telegram_bots || []).map((bot) => bot.id),
       model_name: workspace.model_names?.[0] || '',
+      llm_provider: workspace.llm_provider || 'ollama',
+      openai_base_url: workspace.openai_base_url || '',
+      openai_api_key: '',
+      openai_api_key_set: Boolean(workspace.openai_api_key_set),
       search_source: workspace.search_source || 'internal',
       meilisearch_url: workspace.meilisearch_url || '',
       meilisearch_api_key: '',
@@ -274,6 +285,8 @@ export function useWorkspacesAdmin({
           curator_ids: currentForm.curator_ids || [],
           telegram_bot_ids: currentForm.telegram_bot_ids || [],
           model_names: currentForm.model_name ? [currentForm.model_name] : [],
+          llm_provider: currentForm.llm_provider || 'ollama',
+          openai_base_url: (currentForm.openai_base_url || '').trim(),
           search_source: currentForm.search_source,
           meilisearch_url: currentForm.meilisearch_url.trim(),
           meilisearch_index_prefix: currentForm.meilisearch_index_prefix.trim(),
@@ -284,6 +297,9 @@ export function useWorkspacesAdmin({
 
     if (isAdmin && currentForm.meilisearch_api_key.trim()) {
       payload.meilisearch_api_key = currentForm.meilisearch_api_key.trim();
+    }
+    if (isAdmin && (currentForm.openai_api_key || '').trim()) {
+      payload.openai_api_key = currentForm.openai_api_key.trim();
     }
 
     try {
@@ -398,6 +414,7 @@ export function useWorkspacesAdmin({
     telegramBots,
     setTelegramBots,
     providerModels,
+    openaiModels,
     loading,
     setLoading,
     get formMode() {

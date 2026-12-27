@@ -33,6 +33,7 @@ class Workspace(models.Model):
 
     class LLMProvider(models.TextChoices):
         OLLAMA = 'ollama', 'Ollama'
+        OPENAI_COMPAT = 'openai_compat', 'OpenAI-сумісний (vLLM / LiteLLM)'
 
     name = models.CharField(max_length=200, unique=True)
     system_prompt = models.TextField(blank=True, default='')
@@ -45,6 +46,17 @@ class Workspace(models.Model):
         max_length=20,
         choices=LLMProvider.choices,
         default=LLMProvider.OLLAMA,
+    )
+    openai_base_url = models.URLField(
+        max_length=500,
+        blank=True,
+        default='',
+        help_text='Базовий URL OpenAI-сумісного API (напр. https://llm.example.com/v1)',
+    )
+    openai_api_key = models.TextField(
+        blank=True,
+        default='',
+        help_text='Зашифрований API-ключ для OpenAI-сумісного провайдера',
     )
     search_source = models.CharField(
         max_length=20,

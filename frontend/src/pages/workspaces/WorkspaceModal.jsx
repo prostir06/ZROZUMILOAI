@@ -36,6 +36,7 @@ export default function WorkspaceModal({
   setForm,
   users = [],
   providerModels = [],
+  openaiModels = [],
   telegramBots = [],
   toggleTelegramBotId,
   handleNameChange,
@@ -172,24 +173,90 @@ export default function WorkspaceModal({
               />
 
               <div className="form__group">
-                <label htmlFor="workspace_model">Модель</label>
-                {providerModels.length === 0 ? (
-                  <p className="empty-state">Немає встановлених моделей Ollama</p>
-                ) : (
-                  <select
-                    id="workspace_model"
-                    value={form.model_name}
-                    onChange={handleModelChange}
-                  >
-                    <option value="">— Не обрано —</option>
-                    {providerModels.map((model) => (
-                      <option key={model.name} value={model.name}>
-                        {model.name}
-                      </option>
-                    ))}
-                  </select>
-                )}
+                <label htmlFor="workspace_llm_provider">LLM-провайдер</label>
+                <select
+                  id="workspace_llm_provider"
+                  value={form.llm_provider || 'ollama'}
+                  onChange={(e) => setForm((prev) => ({
+                    ...prev,
+                    llm_provider: e.target.value,
+                  }))}
+                >
+                  <option value="ollama">Ollama (локальний)</option>
+                  <option value="openai_compat">OpenAI-сумісний (vLLM / LiteLLM)</option>
+                </select>
               </div>
+
+              {form.llm_provider === 'openai_compat' ? (
+                <>
+                  <div className="form__group">
+                    <label htmlFor="workspace_openai_base_url">Base URL провайдера</label>
+                    <input
+                      id="workspace_openai_base_url"
+                      type="url"
+                      value={form.openai_base_url || ''}
+                      onChange={(e) => setForm((prev) => ({
+                        ...prev,
+                        openai_base_url: e.target.value,
+                      }))}
+                      placeholder="https://llm.example.com/v1"
+                    />
+                  </div>
+                  <div className="form__group">
+                    <label htmlFor="workspace_openai_api_key">
+                      API Key {form.openai_api_key_set ? '(збережено)' : '(опційно)'}
+                    </label>
+                    <input
+                      id="workspace_openai_api_key"
+                      type="password"
+                      autoComplete="new-password"
+                      value={form.openai_api_key || ''}
+                      onChange={(e) => setForm((prev) => ({
+                        ...prev,
+                        openai_api_key: e.target.value,
+                      }))}
+                      placeholder={form.openai_api_key_set ? '•••••••• (залиште порожнім, щоб не змінювати)' : 'sk-...'}
+                    />
+                  </div>
+                  <div className="form__group">
+                    <label htmlFor="workspace_model">Модель</label>
+                    <input
+                      id="workspace_model"
+                      list="workspace_openai_models_list"
+                      value={form.model_name}
+                      onChange={handleModelChange}
+                      placeholder="Напр. Qwen/Qwen2.5-7B-Instruct"
+                    />
+                    {openaiModels.length > 0 && (
+                      <datalist id="workspace_openai_models_list">
+                        {openaiModels.map((model) => (
+                          <option key={model.name} value={model.name} />
+                        ))}
+                      </datalist>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <div className="form__group">
+                  <label htmlFor="workspace_model">Модель</label>
+                  {providerModels.length === 0 ? (
+                    <p className="empty-state">Немає встановлених моделей Ollama</p>
+                  ) : (
+                    <select
+                      id="workspace_model"
+                      value={form.model_name}
+                      onChange={handleModelChange}
+                    >
+                      <option value="">— Не обрано —</option>
+                      {providerModels.map((model) => (
+                        <option key={model.name} value={model.name}>
+                          {model.name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+              )}
             </div>
 
             <div className="form__group">

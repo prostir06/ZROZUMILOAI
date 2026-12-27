@@ -763,3 +763,39 @@ class RunChatTests(TestCase):
             {'document_name': 'a.txt', 'content': 'Below', 'score': 0.249},
         ])
         self.assertIn('релевантність знайденого контексту низька', below_boundary)
+
+    @patch('llm.chat.release_ollama_slot')
+    @patch('llm.chat.acquire_ollama_slot')
+    @patch('llm.chat.resolve_provider')
+    @patch('llm.chat.prepare_chat_messages')
+    @patch('llm.chat.log_workspace_chat_exchange')
+    def test_openai_compat_provider_bypasses_local_ollama_admission_slot(
+        self,
+        _mock_log,
+        mock_prepare,
+        mock_resolve,
+        mock_acquire,
+        mock_release,
+    ):
+        mock_prepare.return_value = ([{'role': 'user', 'content': 'Hi'}], [])
+        provider = MagicMock()
+        provider.provider_id = 'openai_compat'
+        provider.chat.return_value = {
+            'message': {'role': 'assistant', 'content': 'Remote OK'},
+            'done': True,
+        }
+        mock_resolve.return_value = provider
+
+        res = run_chat(
+            model='Qwen/Qwen2.5-7B',
+            messages=[{'role': 'user', 'content': 'Hi'}],
+            stream=False,
+            workspace=self.workspace,
+            user=self.user,
+            prompt='Hi',
+        )
+
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertEqual(res.data['message']['content'], 'Remote OK')
+        mock_acquire.assert_not_called()
+        mock_release.assert_not_called()

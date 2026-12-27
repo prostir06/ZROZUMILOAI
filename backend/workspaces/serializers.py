@@ -106,6 +106,12 @@ class WorkspaceSerializer(
         allow_blank=True,
     )
     meilisearch_api_key_set = serializers.SerializerMethodField()
+    openai_api_key = serializers.CharField(
+        write_only=True,
+        required=False,
+        allow_blank=True,
+    )
+    openai_api_key_set = serializers.SerializerMethodField()
 
     class Meta:
         model = Workspace
@@ -116,6 +122,9 @@ class WorkspaceSerializer(
             'temperature',
             'model_names',
             'llm_provider',
+            'openai_base_url',
+            'openai_api_key',
+            'openai_api_key_set',
             'search_source',
             'meilisearch_url',
             'meilisearch_api_key',
@@ -138,6 +147,9 @@ class WorkspaceSerializer(
 
     def get_meilisearch_api_key_set(self, obj) -> bool:
         return bool(obj.meilisearch_api_key)
+
+    def get_openai_api_key_set(self, obj) -> bool:
+        return bool(obj.openai_api_key)
 
     def validate_model_names(self, value):
         cleaned = []
@@ -188,10 +200,26 @@ class WorkspaceSerializer(
             'llm_provider',
             getattr(self.instance, 'llm_provider', Workspace.LLMProvider.OLLAMA),
         )
-        if llm_provider != Workspace.LLMProvider.OLLAMA:
+        if llm_provider not in LLM_PROVIDER_CHOICES:
             raise serializers.ValidationError({
-                'llm_provider': 'Підтримується лише Ollama',
+                'llm_provider': 'Невідомий LLM провайдер',
             })
+        if llm_provider == Workspace.LLMProvider.OPENAI_COMPAT:
+            from django.conf import settings as django_settings
+
+            openai_url = attrs.get(
+                'openai_base_url',
+                getattr(self.instance, 'openai_base_url', ''),
+            )
+            has_openai_url = bool(openai_url) or bool(
+                getattr(django_settings, 'OPENAI_COMPAT_BASE_URL', ''),
+            )
+            if not has_openai_url:
+                raise serializers.ValidationError({
+                    'openai_base_url': (
+                        'Base URL обовʼязковий для OpenAI-сумісного провайдера'
+                    ),
+                })
 
         source = attrs.get(
             'search_source',
@@ -241,12 +269,32 @@ class WorkspaceSerializer(
                 'Некоректний або заборонений URL Meilisearch',
             ) from exc
 
+    def validate_openai_base_url(self, value):
+        cleaned = (value or '').strip()
+        if not cleaned:
+            return ''
+        from llm.openai_compat_provider import validate_openai_base_url
+
+        try:
+            return validate_openai_base_url(cleaned)
+        except ValueError as exc:
+            raise serializers.ValidationError(
+                'Некоректний або заборонений URL LLM-провайдера',
+            ) from exc
+
     def _apply_api_key(self, instance, api_key):
         """Зберегти Meilisearch key у зашифрованому вигляді (або очистити)."""
         if api_key is not None:
             from .crypto import encrypt_secret
 
             instance.meilisearch_api_key = encrypt_secret(api_key)
+
+    def _apply_openai_api_key(self, instance, api_key):
+        """Зберегти OpenAI-compat API key у зашифрованому вигляді (або очистити)."""
+        if api_key is not None:
+            from .crypto import encrypt_secret
+
+            instance.openai_api_key = encrypt_secret(api_key) if api_key else ''
 
     def _sync_telegram_bots(self, instance, telegram_bots_or_ids):
         if telegram_bots_or_ids is None:
@@ -267,11 +315,18 @@ class WorkspaceSerializer(
         users = validated_data.pop('users', [])
         curators = validated_data.pop('curators', [])
         api_key = validated_data.pop('meilisearch_api_key', None)
+        openai_key = validated_data.pop('openai_api_key', None)
         telegram_bots = validated_data.pop('telegram_bot_ids', None)
         workspace = Workspace.objects.create(**validated_data)
         self._apply_api_key(workspace, api_key)
+        self._apply_openai_api_key(workspace, openai_key)
+        secret_fields = []
         if api_key is not None:
-            workspace.save(update_fields=['meilisearch_api_key'])
+            secret_fields.append('meilisearch_api_key')
+        if openai_key is not None:
+            secret_fields.append('openai_api_key')
+        if secret_fields:
+            workspace.save(update_fields=secret_fields)
         if users:
             workspace.users.set(users)
         if curators:
@@ -285,10 +340,12 @@ class WorkspaceSerializer(
         users = validated_data.pop('users', None)
         curators = validated_data.pop('curators', None)
         api_key = validated_data.pop('meilisearch_api_key', None)
+        openai_key = validated_data.pop('openai_api_key', None)
         telegram_bots = validated_data.pop('telegram_bot_ids', None)
         for attr, value in validated_data.items():
             setattr(instance, attr, value)
         self._apply_api_key(instance, api_key)
+        self._apply_openai_api_key(instance, openai_key)
         instance.save()
         if users is not None:
             instance.users.set(users)

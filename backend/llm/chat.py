@@ -193,27 +193,37 @@ def run_chat(
         return _provider_error_response(err, stream=False)
     log_prompt = prompt if prompt is not None else ''
 
-    try:
-        slot_token = acquire_ollama_slot()
-    except OllamaBusy:
-        logger.warning(
-            'Ollama busy (workspace=%s)',
-            getattr(workspace, 'pk', None),
-        )
-        return _ollama_busy_response()
-    except AdmissionUnavailable as exc:
-        logger.error('Admission infrastructure unavailable: %s', exc)
-        if stream:
-            return _stream_error_http_response(
-                'Сервіс тимчасово недоступний через збій черги запитів.',
+    use_ollama_slot = getattr(provider, 'provider_id', None) != 'openai_compat'
+    slot_token = None
+    if use_ollama_slot:
+        try:
+            slot_token = acquire_ollama_slot()
+        except OllamaBusy:
+            logger.warning(
+                'Ollama busy (workspace=%s)',
+                getattr(workspace, 'pk', None),
             )
-        return Response(
-            {'error': 'Сервіс тимчасово недоступний. Спробуйте пізніше.'},
-            status=status.HTTP_503_SERVICE_UNAVAILABLE,
-        )
+            return _ollama_busy_response()
+        except AdmissionUnavailable as exc:
+            logger.error('Admission infrastructure unavailable: %s', exc)
+            if stream:
+                return _stream_error_http_response(
+                    'Сервіс тимчасово недоступний через збій черги запитів.',
+                )
+            return Response(
+                {'error': 'Сервіс тимчасово недоступний. Спробуйте пізніше.'},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
 
     try:
-        with mark_ollama_admitted():
+        if use_ollama_slot:
+            with mark_ollama_admitted():
+                prepared_messages, sources = _prepare_chat_context(
+                    messages,
+                    workspace,
+                    meilisearch_course_id,
+                )
+        else:
             prepared_messages, sources = _prepare_chat_context(
                 messages,
                 workspace,
@@ -222,15 +232,16 @@ def run_chat(
         needs_handoff = _needs_handoff_from_sources(sources, workspace=workspace)
         options = get_ollama_options(workspace)
     except Exception:
-        release_ollama_slot(slot_token)
+        if slot_token is not None:
+            release_ollama_slot(slot_token)
         raise
 
     if stream:
-        slot_released = False
+        slot_released = slot_token is None
 
         def release_once():
             nonlocal slot_released
-            if not slot_released:
+            if not slot_released and slot_token is not None:
                 slot_released = True
                 release_ollama_slot(slot_token)
 
@@ -383,5 +394,6 @@ def run_chat(
                 )
         return Response(parsed)
     finally:
-        release_ollama_slot(slot_token)
+        if slot_token is not None:
+            release_ollama_slot(slot_token)
         release_idle_db_connection()

@@ -2,15 +2,19 @@
 from unittest.mock import patch
 
 import requests
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, override_settings
 
+from llm.base import LLMProviderError
 from llm.factory import list_all_models, resolve_provider
 from llm.ollama_provider import OllamaProvider
+from llm.openai_compat_provider import OpenAICompatibleProvider
+from workspaces.crypto import encrypt_secret
+from workspaces.models import Workspace
 
 
 class ListAllModelsTests(SimpleTestCase):
     @patch('llm.factory.OllamaProvider')
-    def test_includes_only_ollama_models(self, mock_provider_cls):
+    def test_includes_only_ollama_models_when_openai_not_configured(self, mock_provider_cls):
         mock_provider_cls.provider_id = 'ollama'
         mock_provider_cls.return_value.list_models.return_value = {
             'models': [{'name': 'llama3', 'size': 100}],
@@ -19,6 +23,47 @@ class ListAllModelsTests(SimpleTestCase):
         names = [model['name'] for model in data['models']]
         self.assertEqual(names, ['llama3'])
         self.assertEqual(data['models'][0]['provider'], 'ollama')
+
+    @override_settings(
+        OPENAI_COMPAT_BASE_URL='http://vllm:8000/v1',
+        OPENAI_COMPAT_ALLOW_PRIVATE_URLS=True,
+    )
+    @patch('llm.factory.OpenAICompatibleProvider')
+    @patch('llm.factory.OllamaProvider')
+    def test_merges_global_openai_compat_models(self, mock_ollama_cls, mock_openai_cls):
+        mock_ollama_cls.provider_id = 'ollama'
+        mock_ollama_cls.return_value.list_models.return_value = {
+            'models': [{'name': 'llama3'}],
+        }
+        mock_openai_cls.return_value.list_models.return_value = {
+            'models': [{'name': 'Qwen/Qwen2.5-7B', 'provider': 'openai_compat'}],
+        }
+
+        data = list_all_models()
+
+        self.assertEqual(
+            [m['name'] for m in data['models']],
+            ['llama3', 'Qwen/Qwen2.5-7B'],
+        )
+
+    @override_settings(
+        OPENAI_COMPAT_BASE_URL='http://vllm:8000/v1',
+        OPENAI_COMPAT_ALLOW_PRIVATE_URLS=True,
+    )
+    @patch('llm.factory.OpenAICompatibleProvider')
+    @patch('llm.factory.OllamaProvider')
+    def test_openai_compat_outage_does_not_break_ollama_models(
+        self, mock_ollama_cls, mock_openai_cls,
+    ):
+        mock_ollama_cls.provider_id = 'ollama'
+        mock_ollama_cls.return_value.list_models.return_value = {
+            'models': [{'name': 'llama3'}],
+        }
+        mock_openai_cls.return_value.list_models.side_effect = LLMProviderError('down')
+
+        data = list_all_models()
+
+        self.assertEqual([m['name'] for m in data['models']], ['llama3'])
 
     @patch('llm.factory.OllamaProvider')
     def test_ollama_failure_propagates_request_exception(self, mock_provider_cls):
@@ -30,6 +75,19 @@ class ListAllModelsTests(SimpleTestCase):
 
 
 class ResolveProviderTests(SimpleTestCase):
-    def test_gemini_model_name_still_uses_ollama(self):
-        provider = resolve_provider(model_name='gemini-2.0-flash')
+    def test_default_workspace_uses_ollama(self):
+        provider = resolve_provider(model_name='llama3')
         self.assertIsInstance(provider, OllamaProvider)
+
+    @override_settings(OPENAI_COMPAT_ALLOW_PRIVATE_URLS=True)
+    def test_openai_compat_workspace_decrypts_key(self):
+        ws = Workspace(
+            name='vLLM WS',
+            llm_provider=Workspace.LLMProvider.OPENAI_COMPAT,
+            openai_base_url='http://vllm:8000/v1',
+            openai_api_key=encrypt_secret('sk-secret-123'),
+        )
+        provider = resolve_provider(workspace=ws, model_name='Qwen/Qwen2.5-7B')
+        self.assertIsInstance(provider, OpenAICompatibleProvider)
+        self.assertEqual(provider.base_url, 'http://vllm:8000/v1')
+        self.assertEqual(provider.api_key, 'sk-secret-123')

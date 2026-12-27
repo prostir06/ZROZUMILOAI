@@ -118,3 +118,32 @@ class WorkspaceSerializerTests(TestCase):
         self.assertNotIn('system_prompt', data_with)
         self.assertTrue(data_with['has_system_prompt'])
         self.assertFalse(data_without['has_system_prompt'])
+
+    def test_openai_compat_requires_base_url_unless_global_set(self):
+        serializer = WorkspaceSerializer(data={
+            'name': 'Remote vLLM',
+            'llm_provider': Workspace.LLMProvider.OPENAI_COMPAT,
+            'model_names': ['Qwen/Qwen2.5-7B'],
+        })
+        self.assertFalse(serializer.is_valid())
+        self.assertIn('openai_base_url', serializer.errors)
+
+    @patch(
+        'llm.openai_compat_provider.socket.getaddrinfo',
+        return_value=[(2, 1, 6, '', ('93.184.216.34', 443))],
+    )
+    def test_openai_compat_encrypts_api_key_and_exposes_flag(self, _mock_dns):
+        serializer = WorkspaceSerializer(data={
+            'name': 'Remote vLLM',
+            'llm_provider': Workspace.LLMProvider.OPENAI_COMPAT,
+            'openai_base_url': 'https://llm.example.com/v1',
+            'openai_api_key': 'sk-live-secret',
+            'model_names': ['Qwen/Qwen2.5-7B'],
+        })
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+        ws = serializer.save()
+
+        self.assertTrue(ws.openai_api_key.startswith('enc:v2:'))
+        data = WorkspaceSerializer(ws).data
+        self.assertTrue(data['openai_api_key_set'])
+        self.assertNotIn('openai_api_key', data)

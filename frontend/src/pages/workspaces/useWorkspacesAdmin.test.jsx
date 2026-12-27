@@ -536,4 +536,27 @@ describe('WorkspaceModal component', () => {
     await expect(hookValue.loadDocuments(1)).resolves.not.toThrow();
     expect(consoleSpy).toHaveBeenCalledWith('Failed to load workspace documents:', expect.any(Error));
   });
+
+  it('renders OpenAI-compatible provider fields when llm_provider is openai_compat', () => {
+    const html = renderToString(
+      <WorkspaceModal
+        {...defaultProps}
+        formMode="create"
+        form={{
+          ...emptyForm,
+          llm_provider: 'openai_compat',
+          openai_base_url: 'https://llm.example.com/v1',
+          openai_api_key_set: true,
+          model_name: 'Qwen/Qwen2.5-7B-Instruct',
+        }}
+        openaiModels={[{ name: 'Qwen/Qwen2.5-7B-Instruct', provider: 'openai_compat' }]}
+      />,
+    );
+
+    expect(html).toContain('workspace_llm_provider');
+    expect(html).toContain('workspace_openai_base_url');
+    expect(html).toContain('workspace_openai_api_key');
+    expect(html).toContain('(збережено)');
+    expect(html).toContain('Qwen/Qwen2.5-7B-Instruct');
+  });
 });
