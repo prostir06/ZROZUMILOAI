@@ -36,19 +36,19 @@ class ErrorBoundary extends React.Component {
   render() {
     if (this.state.hasError) {
       return (
-        <div className="page" role="alert">
-          <div className="card" style={{ maxWidth: '480px', margin: '48px auto', textAlign: 'center' }}>
-            <h2 style={{ marginBottom: '12px' }}>
+        <div className="page error-boundary" role="alert">
+          <div className="card card--narrow error-boundary__card">
+            <h1 className="error-boundary__title">
               {this.state.isChunkError
                 ? 'Додаток було оновлено'
                 : 'Щось пішло не так'}
-            </h2>
-            <p style={{ marginBottom: '24px', opacity: 0.85 }}>
+            </h1>
+            <p className="card__text error-boundary__text">
               {this.state.isChunkError
                 ? 'Не вдалося завантажити частину сторінки. Будь ласка, оновіть сторінку, щоб отримати актуальну версію.'
                 : 'Виникла непередбачена помилка під час відображення сторінки.'}
             </p>
-            <div style={{ display: 'flex', gap: '12px', justifyContent: 'center', flexWrap: 'wrap' }}>
+            <div className="error-boundary__actions">
               <button
                 type="button"
                 className="btn btn--primary"

@@ -1,3 +1,4 @@
+import { computeOnPrimaryColor } from '../themes/runtime.js';
 import {
   escapeHtml,
   formatMessageContent,
@@ -55,7 +56,7 @@ export function renderFaqCloud({ model, isStreaming = false, questions = [] }) {
 export function renderMessages({ messages = [], isStreaming = false, typedGreeting = '' }) {
   if (messages.length === 0) {
     return `
-      <div class="embed__welcome">
+      <div class="embed__welcome" aria-live="off">
         ${wrapAssistantMessage(`
           <div class="embed__message embed__message--assistant">
             <span id="embed-greeting">${escapeHtml(typedGreeting)}</span><span
@@ -195,6 +196,7 @@ export function applyThemeColor(color) {
   const sanitized = sanitizeColor(color);
   document.documentElement.style.setProperty('--color-primary', sanitized);
   document.documentElement.style.setProperty('--color-user', sanitized);
+  document.documentElement.style.setProperty('--color-on-primary', computeOnPrimaryColor(sanitized));
 }
 
 /** Перевірка близькості скролу до низу. */

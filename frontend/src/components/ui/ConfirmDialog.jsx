@@ -36,15 +36,17 @@ export default function ConfirmDialog({ state, onResolve }) {
         role="alertdialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        aria-describedby={descId}
+        aria-describedby={state.message ? descId : undefined}
         tabIndex={-1}
       >
         <h3 id={titleId} className="confirm-dialog__title">
           {state.title}
         </h3>
-        <p id={descId} className="confirm-dialog__message">
-          {state.message}
-        </p>
+        {state.message && (
+          <p id={descId} className="confirm-dialog__message">
+            {state.message}
+          </p>
+        )}
         <div className="confirm-dialog__actions">
           <button
             type="button"

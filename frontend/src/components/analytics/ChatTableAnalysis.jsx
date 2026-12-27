@@ -38,12 +38,16 @@ export default function ChatTableAnalysis({
 
       {loading ? (
         <div className="page-loading">
-          <div className="spinner" aria-label="Модель аналізує таблицю" />
+          <div className="spinner" role="status" aria-label="Модель аналізує таблицю" />
         </div>
       ) : null}
 
       {error ? (
         <div className="alert alert--error" role="alert">{error}</div>
+      ) : null}
+
+      {!loading && !error && !analysis ? (
+        <p className="empty-state">Натисніть «Оновити», щоб сформувати аналіз таблиці.</p>
       ) : null}
 
       {!loading && analysis ? (
@@ -86,8 +90,8 @@ export default function ChatTableAnalysis({
             <div>
               <h4 className="chat-analysis__subtitle">Теми</h4>
               <ul className="chat-analysis__list">
-                {topics.map((topic) => (
-                  <li key={`${topic.title}-${topic.detail}`}>
+                {topics.map((topic, idx) => (
+                  <li key={`${idx}-${topic.title}-${topic.detail}`}>
                     <strong>{topic.title}</strong>
                     {topic.detail ? ` — ${topic.detail}` : ''}
                   </li>
@@ -100,7 +104,7 @@ export default function ChatTableAnalysis({
             <div>
               <h4 className="chat-analysis__subtitle">Проблеми</h4>
               <ul className="chat-analysis__list">
-                {problems.map((item) => <li key={item}>{item}</li>)}
+                {problems.map((item, idx) => <li key={`${idx}-${item}`}>{item}</li>)}
               </ul>
             </div>
           ) : null}

@@ -28,6 +28,7 @@ export default function ChatExportMenu({
   const copyTimerRef = useRef(null);
   const printRafRef = useRef(null);
   const printTimerRef = useRef(null);
+  const isMountedRef = useRef(true);
 
   const isDisabled = disabled || !hasExportableMessages(messages);
 
@@ -38,6 +39,7 @@ export default function ChatExportMenu({
   }, [isDisabled, open]);
 
   useEffect(() => () => {
+    isMountedRef.current = false;
     if (copyTimerRef.current) {
       clearTimeout(copyTimerRef.current);
     }
@@ -102,12 +104,14 @@ export default function ChatExportMenu({
     setOpen(false);
     try {
       await copyTextToClipboard(content);
+      if (!isMountedRef.current) return;
       setCopied(true);
       setSrStatus('Діалог скопійовано як Markdown');
       if (copyTimerRef.current) {
         clearTimeout(copyTimerRef.current);
       }
       copyTimerRef.current = setTimeout(() => {
+        if (!isMountedRef.current) return;
         setCopied(false);
         setSrStatus('');
       }, COPY_FEEDBACK_MS);

@@ -101,7 +101,9 @@ function BackupPage() {
         </div>
 
         {loading ? (
-          <div className="page-loading"><div className="spinner" /></div>
+          <div className="page-loading" role="status" aria-label="Завантаження копій">
+            <div className="spinner" />
+          </div>
         ) : backups.length === 0 ? (
           <p className="empty-state">Резервних копій ще немає. Створіть першу backup.</p>
         ) : (
@@ -109,11 +111,11 @@ function BackupPage() {
             <table className="table">
               <thead>
                 <tr>
-                  <th>Файл</th>
-                  <th>Розмір</th>
-                  <th>Тип БД</th>
-                  <th>Дата</th>
-                  <th>Дії</th>
+                  <th scope="col">Файл</th>
+                  <th scope="col">Розмір</th>
+                  <th scope="col">Тип БД</th>
+                  <th scope="col">Дата</th>
+                  <th scope="col">Дії</th>
                 </tr>
               </thead>
               <tbody>

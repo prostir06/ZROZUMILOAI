@@ -401,7 +401,12 @@ function ChatPage() {
             messages={messages}
             disabled={loading || streaming}
           />
-          <button type="button" className="btn btn--ghost" onClick={handleClear}>
+          <button
+            type="button"
+            className="btn btn--ghost"
+            onClick={handleClear}
+            disabled={loading || streaming}
+          >
             {chatId ? 'Видалити' : 'Очистити'}
           </button>
         </div>
@@ -427,7 +432,8 @@ function ChatPage() {
           className="chat-messages"
           ref={messagesContainerRef}
           role="log"
-          aria-live="polite"
+          aria-live={streaming ? 'off' : 'polite'}
+          aria-busy={streaming}
         >
           {messages.length === 0 && (
             <ChatEmptyState

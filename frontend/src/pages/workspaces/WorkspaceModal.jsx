@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import AnalyticsSection from './AnalyticsSection';
 import DocumentsRagSection from './DocumentsRagSection';
 import MeilisearchSection from './MeilisearchSection';
@@ -75,10 +76,25 @@ export default function WorkspaceModal({
   handleUploadMaterial,
   onUploadMaterial,
 }) {
-  if (!formMode) return null;
-
+  const sectionRef = useRef(null);
   const onFormSubmit = handleSubmit || handleSave;
   const onFormCancel = onClose || closeForm || resetForm;
+
+  useEffect(() => {
+    if (!formMode || !sectionRef.current) return undefined;
+    sectionRef.current.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+    sectionRef.current.focus?.();
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        onFormCancel?.();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [formMode, editingId, onFormCancel]);
+
+  if (!formMode) return null;
+
   const onTokenCreate = onCreateWidgetToken || handleCreateWidgetToken;
   const onTokenDelete = onDeleteWidgetToken || handleDeleteWidgetToken;
   const onDocUpload = onDocumentUpload || handleDocumentUpload;
@@ -88,8 +104,13 @@ export default function WorkspaceModal({
   const onMaterialUpload = onUploadMaterial || handleUploadMaterial;
 
   return (
-    <section className="section card">
-      <h3 className="section__title">
+    <section
+      ref={sectionRef}
+      tabIndex={-1}
+      className="section card"
+      aria-labelledby="workspace-form-title"
+    >
+      <h3 id="workspace-form-title" className="section__title">
         {formMode === 'edit' ? 'Редагування workspace' : 'Новий workspace'}
       </h3>
       <form onSubmit={onFormSubmit} className="form">

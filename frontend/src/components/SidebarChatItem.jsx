@@ -14,6 +14,7 @@ function SidebarChatItem({
   const [mode, setMode] = useState('idle');
   const [draftTitle, setDraftTitle] = useState(chat.title || '');
   const [submitting, setSubmitting] = useState(false);
+  const [pinning, setPinning] = useState(false);
   const [actionError, setActionError] = useState('');
 
   const prevModeRef = useRef('idle');
@@ -199,10 +200,20 @@ function SidebarChatItem({
                 aria-label={chat.is_pinned ? 'Відкріпити чат' : 'Закріпити чат'}
                 aria-pressed={Boolean(chat.is_pinned)}
                 title={chat.is_pinned ? 'Відкріпити' : 'Закріпити'}
-                onClick={(e) => {
+                disabled={pinning || submitting}
+                onClick={async (e) => {
                   e.preventDefault();
                   e.stopPropagation();
-                  onTogglePin(chat);
+                  if (pinning || submitting) return;
+                  setPinning(true);
+                  setActionError('');
+                  try {
+                    await onTogglePin(chat);
+                  } catch (err) {
+                    setActionError(err?.message || 'Не вдалося оновити закріплення');
+                  } finally {
+                    setPinning(false);
+                  }
                 }}
               >
                 📌

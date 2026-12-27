@@ -196,7 +196,7 @@ export default function TimelineChart({ timeline = [], isLoading = false }) {
             <svg
               className="timeline-chart__svg"
               viewBox={`0 0 ${SVG_WIDTH} ${SVG_HEIGHT}`}
-              role="img"
+              role="graphics-document document"
               aria-label="Графік динаміки запитів за каналами Web, Telegram та Widget"
             >
               {yTicks.map((tick) => {
@@ -264,6 +264,13 @@ export default function TimelineChart({ timeline = [], isLoading = false }) {
                     tabIndex={0}
                     role="group"
                     aria-label={summaryText}
+                    onClick={() => setActiveIndex((prev) => (prev === idx ? null : idx))}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setActiveIndex((prev) => (prev === idx ? null : idx));
+                      }
+                    }}
                     onMouseEnter={() => setActiveIndex(idx)}
                     onMouseLeave={() => setActiveIndex(null)}
                     onFocus={() => setActiveIndex(idx)}

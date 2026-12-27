@@ -108,9 +108,9 @@
 
 .status-badge--warn,
 .status-pill--warn {
-  background: rgba(245, 158, 11, 0.14);
-  color: #b45309;
-  border: 1px solid rgba(245, 158, 11, 0.28);
+  background: color-mix(in srgb, var(--color-warning) 16%, transparent);
+  color: var(--color-warning-text, var(--color-warning));
+  border: 1px solid color-mix(in srgb, var(--color-warning) 35%, transparent);
 }
 
 .badge {
@@ -162,9 +162,9 @@
 }
 
 .badge--widget {
-  background: rgba(245, 158, 11, 0.12);
-  color: #d97706;
-  border-color: rgba(245, 158, 11, 0.25);
+  background: color-mix(in srgb, var(--color-warning) 16%, transparent);
+  color: var(--color-warning-text, var(--color-warning));
+  border-color: color-mix(in srgb, var(--color-warning) 35%, transparent);
 }
 
 .handoff-cell {

@@ -23,6 +23,10 @@ function RegisterPage() {
   const handleSubmit = async (event) => {
     event.preventDefault();
     setError('');
+    if (form.password !== form.password_confirm) {
+      setError('Паролі не співпадають');
+      return;
+    }
     setLoading(true);
     setApiKey('');
 
@@ -45,7 +49,7 @@ function RegisterPage() {
     return (
       <div className="auth-page">
         <div className="auth-card auth-card--wide">
-          <h2 className="auth-card__title">Реєстрація успішна</h2>
+          <h1 className="auth-card__title">Реєстрація успішна</h1>
           <p className="auth-card__subtitle">
             Збережіть API ключ — він більше не буде показаний
           </p>
@@ -61,7 +65,7 @@ function RegisterPage() {
   return (
     <div className="auth-page">
       <div className="auth-card auth-card--wide">
-        <h2 className="auth-card__title">Реєстрація</h2>
+        <h1 className="auth-card__title">Реєстрація</h1>
         <p className="auth-card__subtitle">Створіть обліковий запис</p>
 
         {error && <div className="alert alert--error" role="alert">{error}</div>}

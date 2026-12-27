@@ -1,7 +1,8 @@
 :root {
   --color-primary: #0d9e96;
+  --color-on-primary: #ffffff;
   --color-text: #1c3d3a;
-  --color-text-muted: #5e7a78;
+  --color-text-muted: #46615f;
   --color-border: rgba(13, 158, 150, 0.14);
   --color-bg: #f4fbfa;
   --color-user: #0d9e96;
@@ -39,7 +40,7 @@ body {
   gap: 12px;
   padding: 14px 16px;
   background: var(--color-primary);
-  color: #fff;
+  color: var(--color-on-primary, #fff);
 }
 
 .embed__title {
@@ -53,11 +54,14 @@ body {
 }
 
 .embed__close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   border: none;
   background: rgba(255, 255, 255, 0.15);
-  color: #fff;
-  width: 32px;
-  height: 32px;
+  color: var(--color-on-primary, #fff);
+  min-width: 44px;
+  min-height: 44px;
   border-radius: 8px;
   cursor: pointer;
   font-size: 1.1rem;
@@ -220,14 +224,16 @@ body {
   border: 1px solid var(--color-border);
   background: #fff;
   border-radius: 6px;
-  padding: 0.2rem 0.45rem;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0.45rem 0.65rem;
   font-size: 0.78rem;
   cursor: pointer;
 }
 
 .embed__feedback-btn[aria-pressed="true"] {
   border-color: var(--color-primary);
-  background: rgba(13, 158, 150, 0.08);
+  background: color-mix(in srgb, var(--color-primary) 10%, transparent);
 }
 
 .embed__typing {
@@ -274,9 +280,21 @@ body {
   max-height: 120px;
 }
 
-.embed__input-row textarea:focus {
-  outline: 2px solid rgba(13, 158, 150, 0.25);
+:where(button, textarea, input):focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.embed__input-row textarea:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
   border-color: var(--color-primary);
+}
+
+.embed__input-row textarea:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  background: var(--color-bg);
 }
 
 .embed__send {
@@ -284,11 +302,22 @@ body {
   border: none;
   border-radius: 10px;
   background: var(--color-primary);
-  color: #fff;
+  color: var(--color-on-primary, #fff);
   padding: 10px 16px;
   font: inherit;
   font-weight: 500;
   cursor: pointer;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .embed__cursor,
+  .embed__typing span {
+    animation: none;
+  }
+
+  .embed__faq-chip {
+    transition: none;
+  }
 }
 
 .embed__send:disabled {

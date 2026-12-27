@@ -22,7 +22,13 @@ export default function WidgetTokensSection({
         Опційний course id фіксує Meilisearch-фільтр (клієнт не зможе перевизначити).
       </p>
 
-      <div className="form__row">
+      <form
+        className="form__row form__row--tokens"
+        onSubmit={(e) => {
+          e.preventDefault();
+          onCreateToken?.();
+        }}
+      >
         <div className="form__group">
           <label htmlFor="widget_token_label">Мітка (опційно)</label>
           <input
@@ -42,11 +48,11 @@ export default function WidgetTokensSection({
           />
         </div>
         <div className="form__group form__group--end">
-          <button type="button" className="btn btn--primary" onClick={onCreateToken}>
+          <button type="submit" className="btn btn--primary">
             Створити token
           </button>
         </div>
-      </div>
+      </form>
 
       {newWidgetToken && (
         <div className="form__group">

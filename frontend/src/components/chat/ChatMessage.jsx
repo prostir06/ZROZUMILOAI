@@ -70,11 +70,11 @@ const ChatMessage = memo(function ChatMessage({
   }, [content, isStreaming]);
 
   useEffect(() => {
-    if ((!canEdit || actionsDisabled) && isEditing) {
+    if (!canEdit && isEditing) {
       setIsEditing(false);
       setEditError('');
     }
-  }, [actionsDisabled, canEdit, isEditing]);
+  }, [canEdit, isEditing]);
 
   useEffect(() => {
     if (isEditing && editTextareaRef.current) {
@@ -228,10 +228,10 @@ const ChatMessage = memo(function ChatMessage({
           height={28}
         />
         {isPendingAssistant ? (
-          <div className="chat-typing" aria-label="Помічник друкує">
-            <span />
-            <span />
-            <span />
+          <div className="chat-typing" role="status" aria-label="Помічник друкує">
+            <span aria-hidden="true" />
+            <span aria-hidden="true" />
+            <span aria-hidden="true" />
           </div>
         ) : (
           <div className="chat-message chat-message--assistant">
@@ -353,6 +353,7 @@ const ChatMessage = memo(function ChatMessage({
                 type="button"
                 className="btn btn--ghost btn--sm"
                 onClick={cancelEdit}
+                disabled={actionsDisabled}
               >
                 Скасувати
               </button>

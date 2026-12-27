@@ -584,7 +584,11 @@
 
 .timeline-chart__day {
   cursor: pointer;
-  outline: none;
+}
+
+.timeline-chart__day:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
 }
 
 .timeline-chart__day:focus-visible .timeline-chart__bar,

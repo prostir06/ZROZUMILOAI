@@ -111,7 +111,13 @@ function ModelsPage() {
 
       <section className="section">
         <h3 className="section__title">Завантажити модель</h3>
-        <div className="pull-form">
+        <form
+          className="pull-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            handlePull();
+          }}
+        >
           <input
             type="text"
             value={pullName}
@@ -122,14 +128,13 @@ function ModelsPage() {
             className="input"
           />
           <button
-            type="button"
+            type="submit"
             className="btn btn--primary"
-            onClick={() => handlePull()}
             disabled={pulling || !pullName.trim()}
           >
             {pulling ? 'Завантаження...' : 'Завантажити'}
           </button>
-        </div>
+        </form>
 
         {pullProgress && (
           <div
@@ -185,7 +190,9 @@ function ModelsPage() {
         </div>
 
         {loading ? (
-          <div className="page-loading"><div className="spinner" /></div>
+          <div className="page-loading" role="status" aria-label="Завантаження моделей">
+            <div className="spinner" />
+          </div>
         ) : models.length === 0 ? (
           <p className="empty-state">Моделі не знайдено. Завантажте першу модель.</p>
         ) : (
@@ -193,10 +200,10 @@ function ModelsPage() {
             <table className="table">
               <thead>
                 <tr>
-                  <th>Назва</th>
-                  <th>Розмір</th>
-                  <th>Оновлено</th>
-                  <th>Дії</th>
+                  <th scope="col">Назва</th>
+                  <th scope="col">Розмір</th>
+                  <th scope="col">Оновлено</th>
+                  <th scope="col">Дії</th>
                 </tr>
               </thead>
               <tbody>

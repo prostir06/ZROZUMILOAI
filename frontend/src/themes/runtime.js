@@ -33,7 +33,7 @@ export const LIGHT_PRESET_VARS = {
   '--color-border': 'rgba(255, 255, 255, 0.68)',
   '--color-border-subtle': 'rgba(13, 158, 150, 0.14)',
   '--color-text': '#1C3D3A',
-  '--color-text-muted': '#5E7A78',
+  '--color-text-muted': '#46615F',
   '--color-primary': '#0D9E96',
   '--color-primary-hover': '#0B857E',
   '--color-primary-soft': 'rgba(26, 203, 195, 0.14)',
@@ -50,8 +50,8 @@ export const LIGHT_PRESET_VARS = {
   '--btn-ghost-bg': 'rgba(255, 255, 255, 0.48)',
   '--btn-ghost-hover': 'rgba(255, 255, 255, 0.78)',
   '--chat-assistant-bg': 'rgba(255, 255, 255, 0.64)',
-  '--chat-user-start': 'rgba(78, 205, 196, 0.95)',
-  '--chat-user-end': 'rgba(13, 158, 150, 0.95)',
+  '--chat-user-start': '#0f766e',
+  '--chat-user-end': '#0b6b64',
   '--body-background': LIGHT_BODY_BACKGROUND,
 };
 

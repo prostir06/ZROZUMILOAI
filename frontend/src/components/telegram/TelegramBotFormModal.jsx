@@ -6,15 +6,19 @@ export default function TelegramBotFormModal({
   form,
   workspaces,
   saving,
+  error = '',
   onClose,
   onChange,
   onSubmit,
 }) {
   const modalRef = useRef(null);
+  const handleSafeClose = () => {
+    if (!saving) onClose();
+  };
   useDialogFocusTrap({
     isOpen: Boolean(formMode),
     containerRef: modalRef,
-    onClose,
+    onClose: handleSafeClose,
   });
 
   if (!formMode) return null;
@@ -22,14 +26,18 @@ export default function TelegramBotFormModal({
   return (
     <div
       className="modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="bot-modal-title"
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget) handleSafeClose();
       }}
     >
-      <div className="modal" ref={modalRef}>
+      <div
+        className="modal"
+        ref={modalRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="bot-modal-title"
+        tabIndex={-1}
+      >
         <div className="modal__header">
           <h3 id="bot-modal-title" className="modal__title">
             {formMode === 'edit' ? 'Редагувати бота' : 'Додати телеграм-бота'}
@@ -37,7 +45,8 @@ export default function TelegramBotFormModal({
           <button
             type="button"
             className="modal__close"
-            onClick={onClose}
+            onClick={handleSafeClose}
+            disabled={saving}
             aria-label="Закрити"
           >
             ✕
@@ -45,6 +54,10 @@ export default function TelegramBotFormModal({
         </div>
         <form
           onSubmit={(e) => {
+            if (saving) {
+              e.preventDefault();
+              return;
+            }
             try {
               Promise.resolve(onSubmit?.(e)).catch((err) => {
                 console.error('Failed to submit telegram bot form:', err);
@@ -56,6 +69,11 @@ export default function TelegramBotFormModal({
           className="form"
         >
           <div className="modal__body">
+            {error && (
+              <div className="alert alert--error" role="alert">
+                {error}
+              </div>
+            )}
             <div className="form__group">
               <label htmlFor="bot_name">Назва</label>
               <input

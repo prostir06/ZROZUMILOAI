@@ -20,6 +20,10 @@ function PasswordPage() {
     event.preventDefault();
     setError('');
     setSuccess('');
+    if (form.new_password !== form.new_password_confirm) {
+      setError('Паролі не співпадають');
+      return;
+    }
     setLoading(true);
 
     try {

@@ -316,12 +316,22 @@ describe('ChatMessage', () => {
     fireEvent.keyDown(textarea, { key: 'Enter', isComposing: true });
     expect(onEditMessage).not.toHaveBeenCalled();
 
-    // Turning actionsDisabled true (e.g. regeneration started) closes inline edit automatically
+    // Turning actionsDisabled true disables the edit textarea without wiping draft/error; canEdit=false closes it
     rerender(
       <ChatMessage
         message={{ role: 'user', content: 'Тест IME' }}
         canEdit={true}
         actionsDisabled={true}
+        onEditMessage={onEditMessage}
+      />,
+    );
+    expect(screen.getByRole('textbox', { name: 'Редагувати текст повідомлення' }).disabled).toBe(true);
+
+    rerender(
+      <ChatMessage
+        message={{ role: 'user', content: 'Тест IME' }}
+        canEdit={false}
+        actionsDisabled={false}
         onEditMessage={onEditMessage}
       />,
     );

@@ -80,6 +80,7 @@ function TourOverlay() {
   const [popoverSize, setPopoverSize] = useState(DEFAULT_POPOVER_SIZE);
 
   const popoverRef = useRef(null);
+  const nextBtnRef = useRef(null);
   const previousFocusRef = useRef(null);
   const wasOpenRef = useRef(false);
 
@@ -365,12 +366,18 @@ function TourOverlay() {
             <button
               type="button"
               className="btn btn--ghost btn--sm"
-              onClick={prevStep}
+              onClick={() => {
+                if (stepIndex === 1) {
+                  nextBtnRef.current?.focus({ preventScroll: true });
+                }
+                prevStep();
+              }}
               disabled={stepIndex === 0}
             >
               Назад
             </button>
             <button
+              ref={nextBtnRef}
               type="button"
               className="btn btn--primary btn--sm"
               onClick={isLastStep ? finishTour : nextStep}

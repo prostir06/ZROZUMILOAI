@@ -117,6 +117,7 @@ export function useWorkspaceChats({ initialWorkspaces = [] } = {}) {
   }, [loadLogs]);
 
   useEffect(() => {
+    if (!exportOpen) return undefined;
     const handleClickOutside = (event) => {
       if (exportRef.current && !exportRef.current.contains(event.target)) {
         setExportOpen(false);
@@ -133,7 +134,7 @@ export function useWorkspaceChats({ initialWorkspaces = [] } = {}) {
       document.removeEventListener('mousedown', handleClickOutside);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, []);
+  }, [exportOpen]);
 
   const handleDelete = async (logId) => {
     const confirmed = await confirm({

@@ -313,6 +313,7 @@ export default function TelegramBotsPage({
       <TelegramBotFormModal
         formMode={formMode}
         form={form}
+        error={error}
         workspaces={workspaces}
         saving={saving}
         onClose={closeModal}

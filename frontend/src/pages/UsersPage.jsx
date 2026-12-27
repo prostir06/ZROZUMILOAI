@@ -18,6 +18,8 @@ function UsersPage() {
   const { confirm } = useNotifications();
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState(null);
   const [formMode, setFormMode] = useState(null);
   const [editingUserId, setEditingUserId] = useState(null);
   const [error, setError] = useState('');
@@ -80,6 +82,8 @@ function UsersPage() {
 
   const handleSubmit = async (event) => {
     event.preventDefault();
+    if (saving) return;
+    setSaving(true);
     setError('');
     setCreatedApiKey('');
 
@@ -105,10 +109,13 @@ function UsersPage() {
     } catch (err) {
       console.error('Failed to save user:', err);
       setError(err.message || 'Помилка збереження користувача');
+    } finally {
+      setSaving(false);
     }
   };
 
   const handleDelete = async (userId, username) => {
+    if (deletingId !== null) return;
     const confirmed = await confirm({
       title: 'Видалити користувача',
       message: `Видалити користувача "${username}"?`,
@@ -117,6 +124,7 @@ function UsersPage() {
     });
     if (!confirmed) return;
 
+    setDeletingId(userId);
     setError('');
     try {
       await api.deleteUser(userId);
@@ -127,6 +135,8 @@ function UsersPage() {
     } catch (err) {
       console.error('Failed to delete user:', err);
       setError(err.message || 'Помилка видалення користувача');
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -249,10 +259,10 @@ function UsersPage() {
             </label>
 
             <div className="form__actions">
-              <button type="submit" className="btn btn--primary">
-                {formMode === 'edit' ? 'Зберегти' : 'Створити'}
+              <button type="submit" className="btn btn--primary" disabled={saving}>
+                {saving ? 'Збереження...' : formMode === 'edit' ? 'Зберегти' : 'Створити'}
               </button>
-              <button type="button" className="btn btn--ghost" onClick={resetForm}>
+              <button type="button" className="btn btn--ghost" onClick={resetForm} disabled={saving}>
                 Скасувати
               </button>
             </div>
@@ -262,18 +272,22 @@ function UsersPage() {
 
       <section className="section">
         {loading ? (
-          <div className="page-loading"><div className="spinner" /></div>
+          <div className="page-loading" role="status" aria-label="Завантаження користувачів">
+            <div className="spinner" />
+          </div>
+        ) : users.length === 0 ? (
+          <p className="empty-state">Користувачів не знайдено.</p>
         ) : (
           <div className="table-wrapper">
             <table className="table">
               <thead>
                 <tr>
-                  <th>Користувач</th>
-                  <th>Email</th>
-                  <th>Ім&apos;я</th>
-                  <th>Роль</th>
-                  <th>API ключ</th>
-                  <th>Дії</th>
+                  <th scope="col">Користувач</th>
+                  <th scope="col">Email</th>
+                  <th scope="col">Ім&apos;я</th>
+                  <th scope="col">Роль</th>
+                  <th scope="col">API ключ</th>
+                  <th scope="col">Дії</th>
                 </tr>
               </thead>
               <tbody>
@@ -311,10 +325,10 @@ function UsersPage() {
                       <button
                         type="button"
                         className="btn btn--danger btn--sm"
-                        disabled={u.id === currentUser?.id}
+                        disabled={u.id === currentUser?.id || deletingId === u.id}
                         onClick={() => handleDelete(u.id, u.username)}
                       >
-                        Видалити
+                        {deletingId === u.id ? 'Видалення...' : 'Видалити'}
                       </button>
                     </td>
                   </tr>

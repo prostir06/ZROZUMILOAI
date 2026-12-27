@@ -29,7 +29,7 @@ function LoginPage() {
   return (
     <div className="auth-page">
       <div className="auth-card">
-        <h2 className="auth-card__title">Вхід</h2>
+        <h1 className="auth-card__title">Вхід</h1>
         <p className="auth-card__subtitle">Панель керування персональним помічником</p>
 
         {error && <div className="alert alert--error" role="alert">{error}</div>}

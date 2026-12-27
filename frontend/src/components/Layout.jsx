@@ -40,6 +40,11 @@ function Layout() {
   const location = useLocation();
   const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [isMobileDrawer, setIsMobileDrawer] = useState(
+    () => (typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(max-width: 768px)').matches
+      : false),
+  );
   const [searchQuery, setSearchQuery] = useState('');
   const sidebarRef = useRef(null);
   const isAdminSection = location.pathname.startsWith('/admin');
@@ -51,10 +56,25 @@ function Layout() {
     }
   }, [chats.length]);
 
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+      return undefined;
+    }
+    const mq = window.matchMedia('(max-width: 768px)');
+    const onChange = (e) => {
+      setIsMobileDrawer(e.matches);
+      if (!e.matches) {
+        setMenuOpen(false);
+      }
+    };
+    mq.addEventListener?.('change', onChange);
+    return () => mq.removeEventListener?.('change', onChange);
+  }, []);
+
   const closeMenu = useCallback(() => setMenuOpen(false), []);
 
   useDialogFocusTrap({
-    isOpen: menuOpen,
+    isOpen: menuOpen && isMobileDrawer,
     containerRef: sidebarRef,
     onClose: closeMenu,
   });
@@ -116,7 +136,8 @@ function Layout() {
           <button
             type="button"
             className="header__menu-btn"
-            aria-label="Відкрити меню"
+            aria-label={menuOpen ? 'Закрити меню' : 'Відкрити меню'}
+            aria-controls="main-sidebar"
             aria-expanded={menuOpen}
             onClick={() => setMenuOpen(!menuOpen)}
           >
@@ -125,7 +146,7 @@ function Layout() {
             <span />
           </button>
 
-          <h1 className="header__logo">ZROZUMILOAI</h1>
+          <span className="header__logo">ZROZUMILOAI</span>
 
           <div className="header__user">
             <span className="header__username">{user?.username}</span>
@@ -155,6 +176,7 @@ function Layout() {
 
       <div className="layout__body">
         <nav
+          id="main-sidebar"
           ref={sidebarRef}
           className={`sidebar ${menuOpen ? 'sidebar--open' : ''}`}
           aria-label="Головна навігація"

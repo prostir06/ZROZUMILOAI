@@ -64,6 +64,14 @@ function startGreetingTypewriter() {
     return;
   }
 
+  const prefersReducedMotion = typeof window !== 'undefined'
+    && window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+  if (prefersReducedMotion) {
+    store.setState({ typedGreeting: greeting });
+    updateGreetingElement();
+    return;
+  }
+
   store.setState({ typedGreeting: '' });
   let index = 0;
   typewriterTimer = setInterval(() => {
@@ -101,8 +109,18 @@ function updateMessages() {
   attachFeedbackListeners(container, handleFeedback);
 }
 
+const pendingFeedbackIds = new Set();
+
 /** Надіслати feedback з embed через Widget-Token. */
 async function handleFeedback(logId, payload, feedbackToken) {
+  if (pendingFeedbackIds.has(logId)) {
+    return;
+  }
+  pendingFeedbackIds.add(logId);
+  const block = root?.querySelector(`.embed__feedback[data-log-id="${logId}"]`);
+  block?.querySelectorAll('button').forEach((btn) => {
+    btn.disabled = true;
+  });
   try {
     await sendFeedback({
       config: store.getState().config,
@@ -114,6 +132,17 @@ async function handleFeedback(logId, payload, feedbackToken) {
     updateMessages();
   } catch (err) {
     console.error('[ZrozumiloAI Embed] feedback error:', err);
+    const statusEl = root?.querySelector('#embed-status');
+    if (statusEl) {
+      statusEl.className = 'embed__status embed__status--error';
+      statusEl.setAttribute('role', 'alert');
+      statusEl.textContent = err.message || 'Не вдалося надіслати відгук.';
+    }
+  } finally {
+    pendingFeedbackIds.delete(logId);
+    block?.querySelectorAll('button').forEach((btn) => {
+      btn.disabled = false;
+    });
   }
 }
 
@@ -148,8 +177,13 @@ function render() {
     handleSend(input?.value || '');
   });
 
+  input?.addEventListener('input', () => {
+    input.style.height = 'auto';
+    input.style.height = `${Math.min(input.scrollHeight, 120)}px`;
+  });
+
   input?.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter' && !event.shiftKey) {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
       event.preventDefault();
       form?.requestSubmit();
     }
