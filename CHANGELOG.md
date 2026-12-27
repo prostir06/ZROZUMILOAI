@@ -4,6 +4,19 @@
 
 ## [Unreleased]
 
+## [1.2.2] - 2026-12-27
+
+### Security
+- **Connect-time SSRF pinning (`meilisearch_search.py`)**: замінено постфактум-перевірку `_assert_safe_peer_ip(resp)` на `_SSRFSafeHTTPAdapter` + `_connect_validated_socket()` із одноразовим DNS-резолвом, перевіркою всіх IP та pinning валідованого IP (зі збереженням TLS SNI і `Host`).
+- **Ізоляція `ClientIPScopedRateThrottle.get_ident()` (`accounts/throttling.py`)**: при `TRUST_X_FORWARDED_FOR=False` або порожніх заголовках проксі повертається `REMOTE_ADDR` або `'unknown'` без fallback у DRF `super().get_ident()`.
+- **Потоковий ліміт розпакування (`backups/engine/archive.py`)**: додано `_BoundedReader` навколо `gzip.open(...)` у `restore_archive()` для обмеження фактично прочитаних байтів до `BACKUP_MAX_RESTORE_BYTES`.
+
+### Changed
+- Перенесено `release_idle_db_connection` у top-level імпорти в `search_context.py`, `log_views.py` та `table_analysis.py`.
+
+### Tests
+- Додано негативні тести для connect-time SSRF-блокування, `resp.close()` на `302`, попередження при відсутньому `send_request`, `_owns_client` у `TelegramBotWorker`, контекстного менеджера `TelegramClient` у `handle_telegram_update`, `BACKUP_MAX_RESTORE_BYTES`, `OSError`-логування на `stale_docs` та `REMOTE_ADDR=''` у `throttling.py`.
+
 ## [1.2.1] - 2026-12-26
 
 ### Fixed
