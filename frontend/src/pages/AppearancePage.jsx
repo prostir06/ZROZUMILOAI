@@ -1,9 +1,10 @@
 import { useTheme } from '../context/ThemeContext';
-import { CUSTOM_FIELDS, DEFAULT_CUSTOM_COLORS } from '../themes/presets';
+import { CUSTOM_FIELDS, DEFAULT_CUSTOM_COLORS, THEME_PRESETS } from '../themes/presets';
+
+const PRESET_LIST = Object.values(THEME_PRESETS);
 
 function AppearancePage() {
   const {
-    presets,
     customColors,
     setPreset,
     setCustomColor,
@@ -31,7 +32,7 @@ function AppearancePage() {
       <section className="section">
         <h3 className="section__title">Готові шаблони</h3>
         <div className="theme-grid">
-          {presets.map((preset) => {
+          {PRESET_LIST.map((preset) => {
             const isActive = !isCustom && activePresetId === preset.id;
             return (
               <button

@@ -20,10 +20,10 @@ User = get_user_model()
 class MeilisearchTimeoutTests(SimpleTestCase):
     @override_settings(MEILISEARCH_TIMEOUT_MS=5000, RAG_TOP_K=3)
     @patch(
-        'workspaces.rag.meilisearch_search.socket.getaddrinfo',
+        'workspaces.rag.meilisearch_http.socket.getaddrinfo',
         return_value=[(2, 1, 6, '', ('93.184.216.34', 443))],
     )
-    @patch('workspaces.rag.meilisearch_search.meilisearch.Client')
+    @patch('workspaces.rag.meilisearch_http.meilisearch.Client')
     def test_client_timeout_is_seconds(self, mock_client_cls, _mock_dns):
         """MEILISEARCH_TIMEOUT_MS конвертується в секунди для SDK."""
         workspace = Workspace(

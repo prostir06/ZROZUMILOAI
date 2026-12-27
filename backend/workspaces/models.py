@@ -224,6 +224,7 @@ class DocumentChunk(models.Model):
     )
     chunk_index = models.PositiveIntegerField()
     content = models.TextField()
+    content_hash = models.CharField(max_length=64, blank=True, default='', db_index=True)
     embedding = _embedding_field()
 
     class Meta:

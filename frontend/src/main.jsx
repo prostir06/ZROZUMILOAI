@@ -9,7 +9,7 @@ import { NotificationProvider } from './context/NotificationContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { TourProvider, useTour } from './context/TourContext';
 import { WorkspaceProvider } from './context/WorkspaceContext';
-import { applyThemeVars, loadThemeState, resolveThemeVars } from './themes/presets';
+import { applyInitialTheme } from './themes/runtime';
 import './styles/index.css';
 
 const TourOverlay = React.lazy(() => import('./components/tour/TourOverlay'));
@@ -26,7 +26,7 @@ function LazyTourOverlay() {
   );
 }
 
-applyThemeVars(resolveThemeVars(loadThemeState()));
+applyInitialTheme();
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>

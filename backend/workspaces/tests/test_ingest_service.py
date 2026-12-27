@@ -157,3 +157,63 @@ class IngestWorkspaceDocumentTests(TestCase):
         self.document.pk = deleted_pk
         mark_document_failed_atomic(self.document, RuntimeError('deleted mid-ingest'))
 
+    @override_settings(
+        RAG_EMBED_BATCH_SIZE=16,
+        RAG_EMBED_BATCH_PAUSE_SECONDS=0.0,
+    )
+    @patch('workspaces.rag.ingest.OllamaService')
+    @patch('workspaces.rag.ingest.split_text_into_chunks')
+    @patch('workspaces.rag.ingest.extract_text_from_file', return_value='text')
+    def test_incremental_ingest_reuses_unchanged_chunk_embeddings(
+        self,
+        _extract,
+        mock_split,
+        mock_ollama_cls,
+    ):
+        mock_ollama = mock_ollama_cls.return_value
+        vec_a = [0.1] * 768
+        vec_b = [0.2] * 768
+        vec_c = [0.3] * 768
+
+        # 1. Перша індексація: зберігає 64-символьний SHA-256 content_hash.
+        mock_split.return_value = ['chunk A', 'chunk B']
+        mock_ollama.embed_batch.return_value = [vec_a, vec_b]
+        ingest_workspace_document(self.document)
+
+        chunks_v1 = list(
+            DocumentChunk.objects.filter(document=self.document).order_by('chunk_index'),
+        )
+        self.assertEqual(len(chunks_v1), 2)
+        self.assertEqual(len(chunks_v1[0].content_hash), 64)
+        self.assertEqual(len(chunks_v1[1].content_hash), 64)
+        mock_ollama.embed_batch.assert_called_once_with(
+            'nomic-embed-text',
+            ['chunk A', 'chunk B'],
+        )
+
+        # 2. Часткове оновлення: 'chunk A' без змін, 'chunk C' новий → embed лише для 'chunk C'.
+        mock_ollama.embed_batch.reset_mock()
+        mock_split.return_value = ['chunk A', 'chunk C']
+        mock_ollama.embed_batch.return_value = [vec_c]
+        ingest_workspace_document(self.document)
+
+        mock_ollama.embed_batch.assert_called_once_with(
+            'nomic-embed-text',
+            ['chunk C'],
+        )
+        chunks_v2 = list(
+            DocumentChunk.objects.filter(document=self.document).order_by('chunk_index'),
+        )
+        self.assertEqual([c.content for c in chunks_v2], ['chunk A', 'chunk C'])
+        self.assertAlmostEqual(chunks_v2[0].embedding[0], 0.1, places=5)
+        self.assertAlmostEqual(chunks_v2[1].embedding[0], 0.3, places=5)
+
+        # 3. Повторна індексація без змін → 0 викликів embed_batch.
+        mock_ollama.embed_batch.reset_mock()
+        ingest_workspace_document(self.document)
+        mock_ollama.embed_batch.assert_not_called()
+        self.document.refresh_from_db()
+        self.assertEqual(self.document.status, WorkspaceDocument.Status.READY)
+        self.assertEqual(self.document.chunk_count, 2)
+
+

@@ -9,30 +9,56 @@ import {
 import {
   DEFAULT_CUSTOM_COLORS,
   DEFAULT_PRESET_ID,
-  THEME_PRESETS,
   THEME_STORAGE_KEY,
   applyThemeVars,
   loadThemeState,
-  resolveThemeVars,
-} from '../themes/presets';
+  resolveRuntimeThemeVars,
+  saveCachedThemeVars,
+} from '../themes/runtime';
 
 const ThemeContext = createContext(null);
 
 export function ThemeProvider({ children }) {
   const [themeState, setThemeState] = useState(loadThemeState);
 
-  const applyState = useCallback((state) => {
-    applyThemeVars(resolveThemeVars(state));
-  }, []);
+  const [presets, setPresets] = useState([]);
 
   useEffect(() => {
-    applyState(themeState);
+    let cancelled = false;
     try {
       localStorage.setItem(THEME_STORAGE_KEY, JSON.stringify(themeState));
     } catch (err) {
       console.warn('Failed to persist theme state:', err);
     }
-  }, [themeState, applyState]);
+
+    const syncVars = resolveRuntimeThemeVars(themeState);
+    if (syncVars) {
+      applyThemeVars(syncVars);
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    import('../themes/presets')
+      .then(({ THEME_PRESETS, resolveThemeVars }) => {
+        if (cancelled) {
+          return;
+        }
+        setPresets(Object.values(THEME_PRESETS));
+        const vars = resolveThemeVars(themeState);
+        applyThemeVars(vars);
+        if (themeState.type === 'preset' && themeState.presetId) {
+          saveCachedThemeVars(themeState.presetId, vars);
+        }
+      })
+      .catch((err) => {
+        console.warn('Failed to load theme presets:', err);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [themeState]);
 
   const setPreset = useCallback((presetId) => {
     setThemeState({ type: 'preset', presetId, custom: {} });
@@ -63,7 +89,7 @@ export function ThemeProvider({ children }) {
 
   const value = useMemo(() => ({
     themeState,
-    presets: Object.values(THEME_PRESETS),
+    presets,
     customColors: { ...DEFAULT_CUSTOM_COLORS, ...themeState.custom },
     setPreset,
     setCustomColor,
@@ -71,7 +97,7 @@ export function ThemeProvider({ children }) {
     resetTheme,
     isCustom: themeState.type === 'custom',
     activePresetId: themeState.type === 'preset' ? themeState.presetId : null,
-  }), [themeState, setPreset, setCustomColor, setCustomColors, resetTheme]);
+  }), [themeState, presets, setPreset, setCustomColor, setCustomColors, resetTheme]);
 
   return (
     <ThemeContext.Provider value={value}>

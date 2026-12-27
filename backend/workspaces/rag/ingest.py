@@ -1,4 +1,5 @@
 """Індексація документів workspace (chunking + embeddings)."""
+import hashlib
 import logging
 import re
 import time
@@ -43,7 +44,42 @@ def ingest_workspace_document(document, *, mark_failed_on_error=True):
 
         ollama = OllamaService()
         embed_model = settings.RAG_EMBED_MODEL
-        embeddings = _embed_texts_batched(ollama, embed_model, chunk_texts)
+        chunk_hashes = [_hash_chunk_content(chunk_text) for chunk_text in chunk_texts]
+
+        existing_embeddings = {}
+        for content_hash, embedding in (
+            DocumentChunk.objects.filter(document=document)
+            .exclude(content_hash='')
+            .values_list('content_hash', 'embedding')
+        ):
+            if embedding is not None and content_hash not in existing_embeddings:
+                existing_embeddings[content_hash] = (
+                    embedding if isinstance(embedding, list) else list(embedding)
+                )
+
+        missing_hashes = []
+        missing_texts = []
+        seen_missing = set()
+        for chunk_text, chunk_hash in zip(chunk_texts, chunk_hashes, strict=True):
+            if chunk_hash not in existing_embeddings and chunk_hash not in seen_missing:
+                seen_missing.add(chunk_hash)
+                missing_hashes.append(chunk_hash)
+                missing_texts.append(chunk_text)
+
+        embeddings_by_hash = dict(existing_embeddings)
+        if missing_texts:
+            new_embeddings = _embed_texts_batched(ollama, embed_model, missing_texts)
+            for chunk_hash, embedding in zip(missing_hashes, new_embeddings, strict=True):
+                embeddings_by_hash[chunk_hash] = embedding
+
+        reused_count = len(chunk_texts) - len(missing_texts)
+        if reused_count > 0:
+            logger.info(
+                'Document %s incremental ingest reused %s/%s chunk embeddings',
+                document.pk,
+                reused_count,
+                len(chunk_texts),
+            )
 
         prepared_chunks = [
             DocumentChunk(
@@ -51,10 +87,11 @@ def ingest_workspace_document(document, *, mark_failed_on_error=True):
                 workspace=document.workspace,
                 chunk_index=index,
                 content=chunk_text,
-                embedding=embedding,
+                content_hash=chunk_hash,
+                embedding=embeddings_by_hash[chunk_hash],
             )
-            for index, (chunk_text, embedding) in enumerate(
-                zip(chunk_texts, embeddings, strict=True),
+            for index, (chunk_text, chunk_hash) in enumerate(
+                zip(chunk_texts, chunk_hashes, strict=True),
             )
         ]
 
@@ -161,6 +198,11 @@ def mark_document_failed_atomic(document, exc):
             doc_pk,
             cleanup_exc,
         )
+
+
+def _hash_chunk_content(text: str) -> str:
+    """Обчислити SHA-256 хеш тексту фрагмента для інкрементальної індексації."""
+    return hashlib.sha256(text.encode('utf-8')).hexdigest()
 
 
 def _embed_single_batch(ollama, embed_model, batch):

@@ -66,7 +66,7 @@ class MeilisearchHelperTests(SimpleTestCase):
                 validate_meilisearch_url(bad)
 
     @patch(
-        'workspaces.rag.meilisearch_search.socket.getaddrinfo',
+        'workspaces.rag.meilisearch_http.socket.getaddrinfo',
         side_effect=OSError('DNS resolution failed'),
     )
     def test_validate_meilisearch_url_raises_on_dns_oserror(self, _mock_getaddrinfo):
@@ -105,10 +105,10 @@ class MeilisearchHelperTests(SimpleTestCase):
         )
         with (
             patch(
-                'workspaces.rag.meilisearch_search.socket.getaddrinfo',
+                'workspaces.rag.meilisearch_http.socket.getaddrinfo',
                 return_value=[(2, 1, 6, '', ('169.254.169.254', 443))],
             ),
-            patch('workspaces.rag.meilisearch_search.urllib3_conn.create_connection') as mock_conn,
+            patch('workspaces.rag.meilisearch_http.urllib3_conn.create_connection') as mock_conn,
         ):
             with self.assertRaises(ValueError):
                 _connect_validated_socket(conn)
@@ -116,10 +116,10 @@ class MeilisearchHelperTests(SimpleTestCase):
 
         with (
             patch(
-                'workspaces.rag.meilisearch_search.socket.getaddrinfo',
+                'workspaces.rag.meilisearch_http.socket.getaddrinfo',
                 return_value=[(2, 1, 6, '', ('93.184.216.34', 443))],
             ),
-            patch('workspaces.rag.meilisearch_search.urllib3_conn.create_connection') as mock_conn,
+            patch('workspaces.rag.meilisearch_http.urllib3_conn.create_connection') as mock_conn,
         ):
             _connect_validated_socket(conn)
             mock_conn.assert_called_once_with(
@@ -136,14 +136,14 @@ class MeilisearchHelperTests(SimpleTestCase):
         fake_client = MagicMock()
         fake_client.http.send_request = None
         with (
-            patch('workspaces.rag.meilisearch_search.meilisearch.Client', return_value=fake_client),
-            self.assertLogs('workspaces.rag.meilisearch_search', level='WARNING') as captured,
+            patch('workspaces.rag.meilisearch_http.meilisearch.Client', return_value=fake_client),
+            self.assertLogs('workspaces.rag.meilisearch_http', level='WARNING') as captured,
         ):
             _get_meili_client('https://search.example.com', 'k', 2.0)
         self.assertTrue(any('redirect protection unavailable' in msg for msg in captured.output))
         _get_meili_client.cache_clear()
 
-    @patch('workspaces.rag.meilisearch_search.socket.getaddrinfo')
+    @patch('workspaces.rag.meilisearch_http.socket.getaddrinfo')
     def test_validate_meilisearch_url_blocks_dns_resolving_to_private_or_metadata_ip(
         self, mock_getaddrinfo,
     ):
@@ -161,7 +161,7 @@ class MeilisearchHelperTests(SimpleTestCase):
             'https://search.example.com',
         )
 
-    @patch('workspaces.rag.meilisearch_search.socket.getaddrinfo')
+    @patch('workspaces.rag.meilisearch_http.socket.getaddrinfo')
     def test_resolve_meilisearch_credentials_blocks_unsafe_url_at_runtime(
         self, mock_getaddrinfo,
     ):
@@ -251,7 +251,7 @@ class MeilisearchHelperTests(SimpleTestCase):
 
 class MeilisearchSearchTests(SimpleTestCase):
     @override_settings(MEILISEARCH_ALLOW_PRIVATE_URLS=True)
-    @patch('workspaces.rag.meilisearch_search.meilisearch.Client')
+    @patch('workspaces.rag.meilisearch_http.meilisearch.Client')
     def test_search_returns_ranked_chunks(self, mock_client_cls):
         workspace = Workspace(
             search_source=Workspace.SearchSource.MEILISEARCH,

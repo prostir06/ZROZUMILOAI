@@ -65,7 +65,7 @@ class WorkspaceSerializerTests(TestCase):
         self.assertIn('meilisearch_url', serializer.errors)
 
     @patch(
-        'workspaces.rag.meilisearch_search.socket.getaddrinfo',
+        'workspaces.rag.meilisearch_http.socket.getaddrinfo',
         return_value=[(2, 1, 6, '', ('93.184.216.34', 443))],
     )
     def test_meilisearch_requires_api_key(self, _mock_dns):
