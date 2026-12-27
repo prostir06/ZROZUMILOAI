@@ -1,7 +1,6 @@
 # VPS Runbook (Compose + Caddy)
 
-Мінімум хоста: **16 GB RAM**, 4+ vCPU (llama3.2 + panel + Postgres/Redis на одному боксі).  
-Design: [docs/superpowers/specs/2026-11-05-vps-prod-readiness-design.md](../superpowers/specs/2026-11-05-vps-prod-readiness-design.md).
+Мінімум хоста: **16 GB RAM**, 4+ vCPU (llama3.2 + panel + Postgres/Redis на одному боксі).
 
 ## First deploy
 
