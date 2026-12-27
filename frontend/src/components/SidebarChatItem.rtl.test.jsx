@@ -219,4 +219,39 @@ describe('SidebarChatItem', () => {
     expect(unpinBtn).toHaveAttribute('aria-pressed', 'true');
     expect(unpinBtn.closest('.sidebar__chat-row')).toHaveClass('sidebar__chat-row--pinned');
   });
+
+  it('disables pin button while pending and shows error alert when onTogglePin rejects', async () => {
+    let rejectPin;
+    const onTogglePin = vi.fn().mockImplementation(
+      () => new Promise((_resolve, reject) => {
+        rejectPin = reject;
+      }),
+    );
+
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <ul>
+          <SidebarChatItem
+            chat={{ ...SAMPLE_CHAT, is_pinned: false }}
+            onSelect={vi.fn()}
+            onRename={vi.fn().mockResolvedValue({})}
+            onTogglePin={onTogglePin}
+            onDelete={vi.fn().mockResolvedValue(true)}
+          />
+        </ul>
+      </MemoryRouter>,
+    );
+
+    const pinBtn = screen.getByRole('button', { name: 'Закріпити чат' });
+    fireEvent.click(pinBtn);
+    expect(pinBtn).toBeDisabled();
+
+    fireEvent.click(pinBtn);
+    expect(onTogglePin).toHaveBeenCalledTimes(1);
+
+    rejectPin(new Error('Pin failed'));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Pin failed');
+    expect(pinBtn).toBeEnabled();
+  });
 });

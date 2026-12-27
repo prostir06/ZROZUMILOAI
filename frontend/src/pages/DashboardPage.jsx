@@ -38,8 +38,8 @@ function DashboardPage() {
     const load = async () => {
       setLoadError('');
       let failedCount = 0;
-      const track = (promise, fallback) => promise.catch((err) => {
-        console.error(err);
+      const track = (label, promise, fallback) => promise.catch((err) => {
+        console.error(`Failed to load ${label} for dashboard:`, err);
         failedCount += 1;
         return fallback;
       });
@@ -51,16 +51,16 @@ function DashboardPage() {
           logsData,
           detailsData,
         ] = await Promise.all([
-          track(api.getOllamaHealth(), null),
-          track(api.getModels(), { models: [] }),
+          track('Ollama health', api.getOllamaHealth(), null),
+          track('models list', api.getModels(), { models: [] }),
           fetchJsonSafe('/api/health/'),
-          track(api.getUnresolvedHandoffCount(), { count: null }),
-          track(api.getSystemHealthDetails(), null),
+          track('unresolved handoff count', api.getUnresolvedHandoffCount(), { count: null }),
+          track('system health details', api.getSystemHealthDetails(), null),
         ]);
         if (cancelled) {
           return;
         }
-        if (failedCount >= 4 && !apiHealthData) {
+        if (failedCount >= 4) {
           setLoadError('Не вдалося завантажити дані панелі керування');
         }
         setHealth(healthData);

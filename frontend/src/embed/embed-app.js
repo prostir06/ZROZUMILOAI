@@ -117,11 +117,15 @@ async function handleFeedback(logId, payload, feedbackToken) {
     return;
   }
   pendingFeedbackIds.add(logId);
-  const block = root?.querySelector(`.embed__feedback[data-log-id="${logId}"]`);
-  block?.querySelectorAll('button').forEach((btn) => {
-    btn.disabled = true;
-  });
+  let block = null;
   try {
+    const escapedLogId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+      ? CSS.escape(String(logId))
+      : String(logId).replace(/["\\]/g, '\\$&');
+    block = root?.querySelector(`.embed__feedback[data-log-id="${escapedLogId}"]`);
+    block?.querySelectorAll('button').forEach((btn) => {
+      btn.disabled = true;
+    });
     await sendFeedback({
       config: store.getState().config,
       logId,
@@ -130,6 +134,12 @@ async function handleFeedback(logId, payload, feedbackToken) {
     });
     store.updateFeedback(logId, payload);
     updateMessages();
+    const statusEl = root?.querySelector('#embed-status');
+    if (statusEl && statusEl.classList.contains('embed__status--error')) {
+      statusEl.className = 'embed__status';
+      statusEl.removeAttribute('role');
+      statusEl.textContent = '';
+    }
   } catch (err) {
     console.error('[ZrozumiloAI Embed] feedback error:', err);
     const statusEl = root?.querySelector('#embed-status');

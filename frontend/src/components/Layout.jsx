@@ -83,6 +83,7 @@ function Layout() {
     if (!togglePinChat) return Promise.resolve();
     return togglePinChat(chat.id, !chat.is_pinned).catch((err) => {
       console.error('Failed to toggle chat pin:', err);
+      throw err;
     });
   }, [togglePinChat]);
 

@@ -325,7 +325,7 @@ function UsersPage() {
                       <button
                         type="button"
                         className="btn btn--danger btn--sm"
-                        disabled={u.id === currentUser?.id || deletingId === u.id}
+                        disabled={u.id === currentUser?.id || deletingId !== null}
                         onClick={() => handleDelete(u.id, u.username)}
                       >
                         {deletingId === u.id ? 'Видалення...' : 'Видалити'}

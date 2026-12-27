@@ -313,10 +313,11 @@ describe('ChatMessage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Редагувати повідомлення' }));
     const textarea = screen.getByRole('textbox', { name: 'Редагувати текст повідомлення' });
+    fireEvent.change(textarea, { target: { value: 'Чернетка' } });
     fireEvent.keyDown(textarea, { key: 'Enter', isComposing: true });
     expect(onEditMessage).not.toHaveBeenCalled();
 
-    // Turning actionsDisabled true disables the edit textarea without wiping draft/error; canEdit=false closes it
+    // Turning actionsDisabled true disables the edit textarea and cancel button without wiping draft/error; canEdit=false closes it
     rerender(
       <ChatMessage
         message={{ role: 'user', content: 'Тест IME' }}
@@ -325,7 +326,10 @@ describe('ChatMessage', () => {
         onEditMessage={onEditMessage}
       />,
     );
-    expect(screen.getByRole('textbox', { name: 'Редагувати текст повідомлення' }).disabled).toBe(true);
+    const disabledTextarea = screen.getByRole('textbox', { name: 'Редагувати текст повідомлення' });
+    expect(disabledTextarea.disabled).toBe(true);
+    expect(disabledTextarea.value).toBe('Чернетка');
+    expect(screen.getByRole('button', { name: 'Скасувати' }).disabled).toBe(true);
 
     rerender(
       <ChatMessage

@@ -44,9 +44,34 @@ describe('PasswordPage', () => {
     expect(confirmInput).toHaveValue('');
   });
 
-  it('displays error alert when password change fails', async () => {
+  it('displays error alert when password change fails on server', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    vi.spyOn(api, 'changePassword').mockRejectedValue(new Error('Паролі не співпадають'));
+    const changePasswordSpy = vi.spyOn(api, 'changePassword').mockRejectedValue(
+      new Error('Невірний поточний пароль'),
+    );
+
+    render(<PasswordPage />);
+
+    fireEvent.change(screen.getByLabelText('Поточний пароль'), {
+      target: { value: 'oldpass123' },
+    });
+    fireEvent.change(screen.getByLabelText('Новий пароль'), {
+      target: { value: 'newpass123' },
+    });
+    fireEvent.change(screen.getByLabelText('Підтвердження пароля'), {
+      target: { value: 'newpass123' },
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Змінити пароль' }));
+
+    await waitFor(() => {
+      expect(changePasswordSpy).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole('alert')).toHaveTextContent('Невірний поточний пароль');
+    });
+  });
+
+  it('validates password mismatch on client without calling API', () => {
+    const changePasswordSpy = vi.spyOn(api, 'changePassword');
 
     render(<PasswordPage />);
 
@@ -62,8 +87,7 @@ describe('PasswordPage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Змінити пароль' }));
 
-    await waitFor(() => {
-      expect(screen.getByRole('alert')).toHaveTextContent('Паролі не співпадають');
-    });
+    expect(screen.getByRole('alert')).toHaveTextContent('Паролі не співпадають');
+    expect(changePasswordSpy).not.toHaveBeenCalled();
   });
 });

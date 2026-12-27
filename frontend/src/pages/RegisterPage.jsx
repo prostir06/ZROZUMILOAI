@@ -22,6 +22,7 @@ function RegisterPage() {
 
   const handleSubmit = async (event) => {
     event.preventDefault();
+    if (loading) return;
     setError('');
     if (form.password !== form.password_confirm) {
       setError('Паролі не співпадають');

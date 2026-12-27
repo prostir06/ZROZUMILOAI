@@ -90,4 +90,22 @@ describe('DashboardPage observability cards', () => {
     expect(screen.getByTestId('dashboard-card-rag')).toHaveTextContent('Помилки: 2');
     expect(screen.getByTestId('dashboard-card-rag')).toHaveTextContent('Готово: 2 / 5 · В обробці: 1');
   });
+
+  it('shows loadError alert when all 4 authenticated dashboard requests fail even if /api/health/ returns 200', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(api, 'getOllamaHealth').mockRejectedValue(new Error('fail 1'));
+    vi.spyOn(api, 'getModels').mockRejectedValue(new Error('fail 2'));
+    vi.spyOn(api, 'getUnresolvedHandoffCount').mockRejectedValue(new Error('fail 3'));
+    vi.spyOn(api, 'getSystemHealthDetails').mockRejectedValue(new Error('fail 4'));
+
+    render(
+      <MemoryRouter>
+        <DashboardPage />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Не вдалося завантажити дані панелі керування',
+    );
+  });
 });

@@ -86,6 +86,7 @@ export function useTelegramBots({
     setEditingBotId(null);
     setForm(emptyForm);
     setSaving(false);
+    setError('');
   };
 
   const handleFormChange = (e) => {
@@ -298,7 +299,7 @@ export default function TelegramBotsPage({
         </button>
       </header>
 
-      {error && (
+      {error && !formMode && (
         <div className="alert alert--error" role="alert">
           {error}
         </div>

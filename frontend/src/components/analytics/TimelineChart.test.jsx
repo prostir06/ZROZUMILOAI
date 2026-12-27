@@ -108,4 +108,25 @@ describe('TimelineChart component', () => {
     expect(screen.getByRole('button', { name: /Telegram/i })).toHaveTextContent('0');
     expect(screen.getByRole('button', { name: /Widget/i })).toHaveTextContent('0');
   });
+
+  it('keeps day pinned on click after mouseEnter and toggles off on second click or Escape', () => {
+    render(<TimelineChart timeline={SAMPLE_TIMELINE} />);
+
+    const dayGroup = screen.getByTestId('timeline-day-2026-11-19');
+    const detail = document.querySelector('.timeline-chart__detail');
+
+    fireEvent.mouseEnter(dayGroup);
+    fireEvent.click(dayGroup);
+    fireEvent.mouseLeave(dayGroup);
+    expect(detail).toHaveTextContent('2026-11-19');
+
+    fireEvent.click(dayGroup);
+    expect(detail).toHaveTextContent('Наведіть або оберіть день на графіку для деталізації за каналами.');
+
+    fireEvent.keyDown(dayGroup, { key: 'Enter' });
+    expect(detail).toHaveTextContent('2026-11-19');
+
+    fireEvent.keyDown(dayGroup, { key: 'Escape' });
+    expect(detail).toHaveTextContent('Наведіть або оберіть день на графіку для деталізації за каналами.');
+  });
 });

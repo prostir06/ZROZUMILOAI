@@ -93,4 +93,19 @@ describe('RegisterPage', () => {
       expect(screen.getByRole('alert')).toHaveTextContent('Паролі не співпадають');
     });
   });
+
+  it('validates password mismatch on client without calling register API', () => {
+    const registerSpy = vi.spyOn(api, 'register');
+
+    renderRegisterPage();
+    fillRequiredFields();
+    fireEvent.change(screen.getByLabelText('Підтвердження'), {
+      target: { value: 'different123' },
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Зареєструватися' }));
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Паролі не співпадають');
+    expect(registerSpy).not.toHaveBeenCalled();
+  });
 });

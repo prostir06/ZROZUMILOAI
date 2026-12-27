@@ -79,19 +79,25 @@ export default function WorkspaceModal({
   const sectionRef = useRef(null);
   const onFormSubmit = handleSubmit || handleSave;
   const onFormCancel = onClose || closeForm || resetForm;
+  const onFormCancelRef = useRef(onFormCancel);
+  onFormCancelRef.current = onFormCancel;
 
   useEffect(() => {
     if (!formMode || !sectionRef.current) return undefined;
     sectionRef.current.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
     sectionRef.current.focus?.();
     const onKeyDown = (e) => {
-      if (e.key === 'Escape') {
-        onFormCancel?.();
+      if (
+        e.key === 'Escape' &&
+        !e.defaultPrevented &&
+        !document.querySelector('[role="dialog"], [role="alertdialog"]')
+      ) {
+        onFormCancelRef.current?.();
       }
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [formMode, editingId, onFormCancel]);
+  }, [formMode, editingId]);
 
   if (!formMode) return null;
 

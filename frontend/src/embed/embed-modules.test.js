@@ -9,6 +9,7 @@ import {
   renderMessages,
   renderEmbedLayout,
   appendAssistantText,
+  applyThemeColor,
 } from './embed-dom.js';
 import { EMBED_GREETING, EMBED_FAQ_QUESTIONS } from './utils.js';
 
@@ -499,5 +500,23 @@ describe('embed-dom', () => {
     });
     expect(html).toContain('data-log-id="42&quot; onclick=&quot;alert(1)"');
     expect(html).not.toContain('data-log-id="42" onclick="alert(1)"');
+  });
+
+  it('applyThemeColor sets --color-on-primary with accessible contrast', () => {
+    const setProperty = vi.fn();
+    vi.stubGlobal('document', { documentElement: { style: { setProperty } } });
+
+    try {
+      applyThemeColor('#ffffff');
+      expect(setProperty).toHaveBeenCalledWith('--color-primary', '#ffffff');
+      expect(setProperty).toHaveBeenCalledWith('--color-on-primary', '#0f172a');
+
+      setProperty.mockClear();
+      applyThemeColor('#000000');
+      expect(setProperty).toHaveBeenCalledWith('--color-primary', '#000000');
+      expect(setProperty).toHaveBeenCalledWith('--color-on-primary', '#ffffff');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

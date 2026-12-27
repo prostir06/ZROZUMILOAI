@@ -20,6 +20,20 @@ _BACKUP_META_CACHE_MAX = 256
 _BACKUP_META_CACHE_LOCK = threading.Lock()
 
 
+def _run_blocking_in_threadpool(fn, *args, **kwargs):
+    """Винести синхронне файлове/CPU навантаження з gevent hub у threadpool."""
+    try:
+        import gevent.monkey
+
+        if gevent.monkey.is_module_patched('socket'):
+            from gevent import get_hub
+
+            return get_hub().threadpool.apply(fn, args, kwargs)
+    except ImportError:
+        pass
+    return fn(*args, **kwargs)
+
+
 class BackupService:
     """Create and manage database backup files."""
 
@@ -48,7 +62,11 @@ class BackupService:
         return postgres.dump_postgresql(target_filepath, settings.DATABASES['default'])
 
     def _dump_sqlite(self, target_filepath):
-        return sqlite.dump_sqlite(target_filepath, settings.DATABASES['default'])
+        db_config = settings.DATABASES['default']
+        db_name = str(db_config.get('NAME') or '')
+        if db_name != ':memory:' and 'mode=memory' not in db_name:
+            return _run_blocking_in_threadpool(sqlite.dump_sqlite, target_filepath, db_config)
+        return sqlite.dump_sqlite(target_filepath, db_config)
 
     def _run_psql(self, *extra_args):
         return postgres.run_psql(settings.DATABASES['default'], *extra_args)
@@ -69,7 +87,8 @@ class BackupService:
 
     def _pack_archive(self, db_dump_path, dump_arcname, include_media=True):
         archive_name = self._timestamp_name('.tar.gz')
-        archive_path = archive.pack_archive(
+        archive_path = _run_blocking_in_threadpool(
+            archive.pack_archive,
             backup_dir=self.backup_dir,
             db_dump_path=db_dump_path,
             dump_arcname=dump_arcname,

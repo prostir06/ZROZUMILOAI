@@ -1013,11 +1013,27 @@ class BackupServiceTests(TestCase):
                 any('Failed to remove stale workspace_documents' in m for m in captured.output),
             )
 
+    def test_run_blocking_in_threadpool_offloads_when_gevent_patched(self):
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock
 
+        from backups.services import _run_blocking_in_threadpool
 
+        target = MagicMock(return_value='ok')
+        apply_mock = MagicMock(return_value='offloaded')
+        fake_monkey = SimpleNamespace(is_module_patched=MagicMock(return_value=True))
+        fake_gevent = SimpleNamespace(
+            monkey=fake_monkey,
+            get_hub=MagicMock(return_value=SimpleNamespace(threadpool=SimpleNamespace(apply=apply_mock))),
+        )
+        with patch.dict('sys.modules', {'gevent': fake_gevent, 'gevent.monkey': fake_monkey}):
+            res = _run_blocking_in_threadpool(target, 'a', key='b')
+        self.assertEqual(res, 'offloaded')
+        apply_mock.assert_called_once_with(target, ('a',), {'key': 'b'})
 
-
-
-
-
-
+        fake_monkey_unpatched = SimpleNamespace(is_module_patched=MagicMock(return_value=False))
+        fake_gevent_unpatched = SimpleNamespace(monkey=fake_monkey_unpatched, get_hub=MagicMock())
+        with patch.dict('sys.modules', {'gevent': fake_gevent_unpatched, 'gevent.monkey': fake_monkey_unpatched}):
+            res_direct = _run_blocking_in_threadpool(target, 'x')
+        self.assertEqual(res_direct, 'ok')
+        target.assert_called_once_with('x')

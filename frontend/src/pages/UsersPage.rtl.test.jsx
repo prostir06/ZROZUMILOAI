@@ -177,4 +177,96 @@ describe('UsersPage', () => {
       expect(deleteUserSpy).toHaveBeenCalledWith(3);
     });
   });
+
+  it('renders empty state when no users exist', async () => {
+    vi.spyOn(api, 'getUsers').mockResolvedValue([]);
+
+    renderUsersPage();
+
+    expect(await screen.findByText('Користувачів не знайдено.')).toBeInTheDocument();
+  });
+
+  it('guards in-flight save and delete requests and recovers on API errors', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(api, 'getUsers').mockResolvedValue([
+      {
+        id: 1,
+        username: 'admin',
+        email: 'admin@example.com',
+        first_name: 'Admin',
+        last_name: '',
+        is_staff: true,
+        api_key: 'ak_admin',
+      },
+      {
+        id: 3,
+        username: 'student',
+        email: 'student@example.com',
+        first_name: 'Student',
+        last_name: '',
+        is_staff: false,
+        api_key: 'ak_student',
+      },
+      {
+        id: 4,
+        username: 'other',
+        email: 'other@example.com',
+        first_name: 'Other',
+        last_name: '',
+        is_staff: false,
+        api_key: 'ak_other',
+      },
+    ]);
+
+    let rejectCreate;
+    const createUserSpy = vi.spyOn(api, 'createUser').mockImplementation(
+      () => new Promise((_resolve, reject) => {
+        rejectCreate = reject;
+      }),
+    );
+
+    let rejectDelete;
+    const deleteUserSpy = vi.spyOn(api, 'deleteUser').mockImplementation(
+      () => new Promise((_resolve, reject) => {
+        rejectDelete = reject;
+      }),
+    );
+
+    renderUsersPage();
+    expect(await screen.findByText('student')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Додати користувача' }));
+    fireEvent.change(screen.getByLabelText("Ім'я користувача"), { target: { value: 'newuser' } });
+    fireEvent.change(screen.getByLabelText('Пароль'), { target: { value: 'secret123' } });
+
+    const form = screen.getByRole('button', { name: 'Створити' }).closest('form');
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+
+    expect(createUserSpy).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Збереження...' })).toBeDisabled();
+
+    rejectCreate(new Error('Помилка створення'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Помилка створення');
+    expect(screen.getByRole('button', { name: 'Створити' })).toBeEnabled();
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Скасувати' })[0]);
+
+    const studentRow = screen.getByText('student').closest('tr');
+    const otherRow = screen.getByText('other').closest('tr');
+    fireEvent.click(within(studentRow).getByRole('button', { name: 'Видалити' }));
+    const dialog = await screen.findByRole('alertdialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Видалити' }));
+
+    await waitFor(() => {
+      expect(deleteUserSpy).toHaveBeenCalledTimes(1);
+    });
+    expect(within(studentRow).getByRole('button', { name: 'Видалення...' })).toBeDisabled();
+    expect(within(otherRow).getByRole('button', { name: 'Видалити' })).toBeDisabled();
+
+    rejectDelete(new Error('Помилка видалення'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Помилка видалення');
+    expect(within(studentRow).getByRole('button', { name: 'Видалити' })).toBeEnabled();
+    expect(within(otherRow).getByRole('button', { name: 'Видалити' })).toBeEnabled();
+  });
 });

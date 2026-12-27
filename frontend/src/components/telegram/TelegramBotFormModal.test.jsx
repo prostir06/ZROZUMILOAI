@@ -114,4 +114,31 @@ describe('TelegramBotFormModal', () => {
 
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it('blocks close and submit when saving=true and renders error alert', () => {
+    const onClose = vi.fn();
+    const onSubmit = vi.fn();
+    const { container } = render(
+      <TelegramBotFormModal
+        formMode="edit"
+        form={SAMPLE_FORM}
+        error="Невірний токен"
+        workspaces={SAMPLE_WORKSPACES}
+        saving={true}
+        onClose={onClose}
+        onChange={vi.fn()}
+        onSubmit={onSubmit}
+      />,
+    );
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Невірний токен');
+    expect(screen.getByRole('button', { name: 'Закрити' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Збереження...' })).toBeDisabled();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    fireEvent.submit(container.querySelector('form'));
+
+    expect(onClose).not.toHaveBeenCalled();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
 });

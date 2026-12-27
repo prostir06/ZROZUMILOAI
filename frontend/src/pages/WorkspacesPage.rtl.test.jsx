@@ -167,4 +167,43 @@ describe('WorkspacesPage RTL interactions', () => {
       });
     });
   });
+
+  it('preserves input focus while typing in WorkspaceModal and closes on Escape', async () => {
+    vi.spyOn(authContext, 'useAuth').mockReturnValue({
+      user: { username: 'admin', is_staff: true },
+    });
+    vi.spyOn(api, 'getWorkspaces').mockResolvedValue([INITIAL_WORKSPACE]);
+    vi.spyOn(api, 'getUsers').mockResolvedValue([]);
+    vi.spyOn(api, 'getModels').mockResolvedValue({ models: [] });
+    vi.spyOn(api, 'getTelegramBots').mockResolvedValue([]);
+    vi.spyOn(api, 'getWidgetTokens').mockResolvedValue([]);
+    vi.spyOn(api, 'getWorkspaceDocuments').mockResolvedValue([]);
+    vi.spyOn(api, 'getWorkspaceRagStats').mockResolvedValue({});
+    vi.spyOn(api, 'getWorkspaceAnalytics').mockResolvedValue({
+      total_queries: 0,
+      avg_response_time_ms: 0,
+      thumbs_up: 0,
+      thumbs_down: 0,
+      knowledge_gaps: [],
+      timeline: [],
+    });
+
+    render(
+      <NotificationProvider>
+        <WorkspacesPage />
+      </NotificationProvider>,
+    );
+    expect(await screen.findByText('Фінансова грамотність')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Редагувати' }));
+    const nameInput = screen.getByLabelText('Назва');
+    nameInput.focus();
+    expect(document.activeElement).toBe(nameInput);
+
+    fireEvent.change(nameInput, { target: { value: 'Нова назва' } });
+    expect(document.activeElement).toBe(nameInput);
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByLabelText('Назва')).not.toBeInTheDocument();
+  });
 });

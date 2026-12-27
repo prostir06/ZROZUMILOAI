@@ -91,7 +91,9 @@ export default function TimelineChart({ timeline = [], isLoading = false }) {
     telegram: true,
     widget: true,
   });
-  const [activeIndex, setActiveIndex] = useState(null);
+  const [hoveredIndex, setHoveredIndex] = useState(null);
+  const [pinnedIndex, setPinnedIndex] = useState(null);
+  const activeIndex = pinnedIndex ?? hoveredIndex;
 
   const points = useMemo(
     () => (
@@ -264,17 +266,19 @@ export default function TimelineChart({ timeline = [], isLoading = false }) {
                     tabIndex={0}
                     role="group"
                     aria-label={summaryText}
-                    onClick={() => setActiveIndex((prev) => (prev === idx ? null : idx))}
+                    onClick={() => setPinnedIndex((prev) => (prev === idx ? null : idx))}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault();
-                        setActiveIndex((prev) => (prev === idx ? null : idx));
+                        setPinnedIndex((prev) => (prev === idx ? null : idx));
+                      } else if (e.key === 'Escape') {
+                        setPinnedIndex(null);
                       }
                     }}
-                    onMouseEnter={() => setActiveIndex(idx)}
-                    onMouseLeave={() => setActiveIndex(null)}
-                    onFocus={() => setActiveIndex(idx)}
-                    onBlur={() => setActiveIndex(null)}
+                    onMouseEnter={() => setHoveredIndex(idx)}
+                    onMouseLeave={() => setHoveredIndex(null)}
+                    onFocus={() => setHoveredIndex(idx)}
+                    onBlur={() => setHoveredIndex(null)}
                   >
                     <title>{summaryText}</title>
                     <rect

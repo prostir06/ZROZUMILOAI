@@ -139,7 +139,7 @@ export function useWorkspacesAdmin({
     loadData();
   }, [loadData]);
 
-  const resetForm = () => {
+  const resetForm = useCallback(() => {
     setForm(emptyForm);
     setFormMode(null);
     setEditingId(null);
@@ -149,7 +149,7 @@ export function useWorkspacesAdmin({
     setWidgetTokenCourseId('');
     setDocuments([]);
     setRagStats(null);
-  };
+  }, [setDocuments, setEditingId, setForm, setFormMode, setRagStats]);
 
   const loadWidgetTokens = async (workspaceId) => {
     try {

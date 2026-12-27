@@ -18,6 +18,7 @@ function PasswordPage() {
 
   const handleSubmit = async (event) => {
     event.preventDefault();
+    if (loading) return;
     setError('');
     setSuccess('');
     if (form.new_password !== form.new_password_confirm) {

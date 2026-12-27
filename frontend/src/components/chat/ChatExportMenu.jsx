@@ -38,17 +38,20 @@ export default function ChatExportMenu({
     }
   }, [isDisabled, open]);
 
-  useEffect(() => () => {
-    isMountedRef.current = false;
-    if (copyTimerRef.current) {
-      clearTimeout(copyTimerRef.current);
-    }
-    if (printRafRef.current && typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') {
-      window.cancelAnimationFrame(printRafRef.current);
-    }
-    if (printTimerRef.current) {
-      clearTimeout(printTimerRef.current);
-    }
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current);
+      }
+      if (printRafRef.current && typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') {
+        window.cancelAnimationFrame(printRafRef.current);
+      }
+      if (printTimerRef.current) {
+        clearTimeout(printTimerRef.current);
+      }
+    };
   }, []);
 
   useEffect(() => {
