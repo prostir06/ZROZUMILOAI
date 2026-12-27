@@ -238,13 +238,15 @@ class IngestWorkspaceDocumentTests(TestCase):
         _split,
         mock_ollama_cls,
     ):
+        from django.db import connection
+
         DocumentChunk.objects.create(
             document=self.document,
             workspace=self.workspace,
             chunk_index=0,
             content='dup',
             content_hash='',
-            embedding=[],
+            embedding=None if connection.vendor == 'postgresql' else [],
         )
         mock_ollama = mock_ollama_cls.return_value
         mock_ollama.embed_batch.return_value = [[0.4] * 768, [0.5] * 768]

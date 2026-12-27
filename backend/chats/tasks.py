@@ -4,10 +4,11 @@ from datetime import timedelta
 
 from celery import shared_task
 from django.conf import settings
-from django.db import OperationalError, close_old_connections, transaction
+from django.db import OperationalError, transaction
 from django.utils import timezone
 
 from chats.models import WorkspaceChatLog
+from config.http_utils import release_idle_db_connection
 
 logger = logging.getLogger(__name__)
 
@@ -106,8 +107,8 @@ def apply_chat_log_retention(
 )
 def cleanup_expired_chat_logs():
     """Періодична задача Celery Beat для виконання політики зберігання чат-логів."""
-    close_old_connections()
+    release_idle_db_connection()
     try:
         return apply_chat_log_retention()
     finally:
-        close_old_connections()
+        release_idle_db_connection()
