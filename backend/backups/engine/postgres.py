@@ -4,7 +4,6 @@ import os
 import re
 import shutil
 import subprocess
-import threading
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional, Union
@@ -20,45 +19,6 @@ def quote_pg_ident(ident: str) -> str:
     if not _PG_IDENT_RE.fullmatch(name):
         raise ValueError("Недопустиме ім'я користувача БД")
     return f'"{name}"'
-
-
-def _run_subprocess(command, **kwargs) -> subprocess.CompletedProcess:
-    """У native threadpool під gevent викликати оригінальний Popen без libev child watcher."""
-    try:
-        import gevent.monkey
-        import gevent.subprocess
-
-        if (
-            gevent.monkey.is_module_patched('subprocess')
-            and subprocess.run is gevent.subprocess.run
-            and threading.current_thread() is not threading.main_thread()
-        ):
-            orig_popen = gevent.monkey.get_original('subprocess', 'Popen')
-            timeout = kwargs.get('timeout')
-            capture = bool(kwargs.get('capture_output'))
-            stdout_arg = subprocess.PIPE if capture else kwargs.get('stdout')
-            stderr_arg = subprocess.PIPE if capture else kwargs.get('stderr')
-            proc = orig_popen(
-                command,
-                env=kwargs.get('env'),
-                stdout=stdout_arg,
-                stderr=stderr_arg,
-                text=bool(kwargs.get('text', False)),
-            )
-            try:
-                stdout, stderr = proc.communicate(timeout=timeout)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-                proc.communicate()
-                raise
-            except BaseException:
-                proc.kill()
-                proc.wait()
-                raise
-            return subprocess.CompletedProcess(command, proc.returncode, stdout, stderr)
-    except ImportError:
-        pass
-    return subprocess.run(command, **kwargs)
 
 
 def run_psql(
@@ -81,7 +41,7 @@ def run_psql(
     ]
 
     try:
-        result = _run_subprocess(
+        result = subprocess.run(
             command,
             env=env,
             capture_output=True,
@@ -130,7 +90,7 @@ def dump_postgresql(
     ]
 
     try:
-        result = _run_subprocess(
+        result = subprocess.run(
             command,
             env=env,
             capture_output=True,
