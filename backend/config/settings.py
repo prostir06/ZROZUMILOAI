@@ -356,7 +356,17 @@ CELERY_BEAT_SCHEDULE = {
         'task': 'accounts.tasks.flush_expired_tokens',
         'schedule': crontab(hour=3, minute=30),
     },
+    'cleanup-expired-chat-logs-daily': {
+        'task': 'chats.tasks.cleanup_expired_chat_logs',
+        'schedule': crontab(hour=3, minute=45),
+    },
 }
+
+# Політика зберігання історії звернень (0 = вимкнено; режим: anonymize | delete).
+CHAT_LOG_RETENTION_DAYS = max(0, int(os.getenv('CHAT_LOG_RETENTION_DAYS', '0')))
+CHAT_LOG_RETENTION_MODE = (
+    os.getenv('CHAT_LOG_RETENTION_MODE', 'anonymize').strip().lower() or 'anonymize'
+)
 
 # Довіряти X-Forwarded-For лише за reverse-proxy (Caddy/nginx).
 TRUST_X_FORWARDED_FOR = os.getenv(

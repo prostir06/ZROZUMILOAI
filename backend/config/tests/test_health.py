@@ -276,3 +276,45 @@ class HealthDetailsAndMetricsTests(TestCase):
         self.assertEqual(payload['status'], 'degraded')
         self.assertEqual(payload['cache'], 'error')
 
+    @override_settings(CELERY_TASK_ALWAYS_EAGER=True)
+    @patch('config.health.OllamaService')
+    def test_api_metrics_alias_and_extended_metrics(self, mock_ollama_cls):
+        import tempfile
+        from pathlib import Path
+
+        from config.observability import check_backups_status, record_http_status_counter
+
+        mock_ollama_cls.return_value.health.return_value = True
+        record_http_status_counter(429)
+        record_http_status_counter(429)
+        record_http_status_counter(503)
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            backup_file = Path(tmp_dir) / 'backup_db_20261227.tar.gz'
+            backup_file.write_bytes(b'dummy')
+            b_stats = check_backups_status(backup_dir=tmp_dir, now_fn=lambda: backup_file.stat().st_mtime + 12.5)
+            self.assertEqual(b_stats['count'], 1)
+            self.assertEqual(b_stats['last_backup_age_sec'], 12.5)
+
+        self.api_client.force_authenticate(user=self.admin)
+        details = self.api_client.get(reverse('api_health_details')).json()
+        self.assertIn('ollama_admission', details)
+        self.assertIn('backups', details)
+        self.assertEqual(details['http_errors'], {'http_429_total': 2, 'http_503_total': 1})
+
+        resp = self.api_client.get(reverse('api_metrics'))
+        self.assertEqual(resp.status_code, 200)
+        text = resp.content.decode('utf-8')
+        self.assertIn('zrozumiloai_ollama_admission_limit', text)
+        self.assertIn('zrozumiloai_ollama_admission_active_slots', text)
+        self.assertIn('zrozumiloai_backups_total', text)
+        self.assertIn('zrozumiloai_last_backup_age_seconds', text)
+        self.assertIn('zrozumiloai_http_errors_total{status="429"} 2', text)
+        self.assertIn('zrozumiloai_http_errors_total{status="503"} 1', text)
+
+        # Неадмін не має доступу до /api/metrics/
+        regular_user = User.objects.create_user(username='metrics_user', password='p')
+        self.api_client.force_authenticate(user=regular_user)
+        forbidden = self.api_client.get(reverse('api_metrics'))
+        self.assertEqual(forbidden.status_code, 403)
+

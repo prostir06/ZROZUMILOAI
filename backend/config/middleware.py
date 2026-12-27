@@ -109,4 +109,9 @@ class RequestIdMiddleware:
             # Деякі streaming-відповіді можуть не підтримувати __setitem__.
             logger.debug('Could not attach %s header to response: %s', self.RESPONSE_HEADER, exc)
 
+        if getattr(response, 'status_code', None) in (429, 503):
+            from config.observability import record_http_status_counter
+
+            record_http_status_counter(response.status_code)
+
         return response

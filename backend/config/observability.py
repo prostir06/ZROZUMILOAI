@@ -3,14 +3,17 @@
 """
 import logging
 import time
+from pathlib import Path
 
 from django.conf import settings
 from django.core.cache import cache
 from django.db import DatabaseError, connection
 from django.db.models import Count, Q
 
+from backups.engine.archive import ALLOWED_EXTENSIONS
 from chats.models import WorkspaceChatLog
 from config.celery import app as celery_app
+from llm.admission import _slot_keys
 from ollama_proxy.services import OllamaService
 from workspaces.models import TelegramBot, WorkspaceDocument
 from workspaces.telegram.poller import TELEGRAM_POLLER_HEARTBEAT_CACHE_KEY
@@ -24,6 +27,9 @@ CELERY_HEALTH_CACHE_KEY = 'health:celery_status'
 CELERY_HEALTH_CACHE_TTL = 15
 
 POLLER_STALE_AFTER_SECONDS = 45.0
+
+HTTP_429_COUNTER_KEY = 'metrics:http_429_total'
+HTTP_503_COUNTER_KEY = 'metrics:http_503_total'
 
 
 def check_database_status(db_connection=connection) -> str:
@@ -196,6 +202,95 @@ def check_rag_documents_status() -> dict:
         }
 
 
+def record_http_status_counter(status_code: int, cache_backend=cache) -> None:
+    """Інкрементувати лічильник HTTP 429/503 у кеші (best-effort, без винятків)."""
+    key_map = {
+        429: HTTP_429_COUNTER_KEY,
+        503: HTTP_503_COUNTER_KEY,
+    }
+    key = key_map.get(status_code)
+    if not key:
+        return
+    try:
+        try:
+            cache_backend.incr(key)
+        except ValueError:
+            if not cache_backend.add(key, 1, timeout=None):
+                try:
+                    cache_backend.incr(key)
+                except ValueError:
+                    pass
+    except Exception as exc:
+        logger.debug('Failed to record HTTP %s counter: %s', status_code, exc)
+
+
+def get_http_error_counters(cache_backend=cache) -> dict:
+    """Прочитати лічильники HTTP 429 та 503 із кешу."""
+    result = {'http_429_total': 0, 'http_503_total': 0}
+    try:
+        raw_429 = cache_backend.get(HTTP_429_COUNTER_KEY)
+        raw_503 = cache_backend.get(HTTP_503_COUNTER_KEY)
+        result['http_429_total'] = int(raw_429 or 0)
+        result['http_503_total'] = int(raw_503 or 0)
+    except Exception as exc:
+        logger.debug('Failed to read HTTP error counters: %s', exc)
+    return result
+
+
+def check_ollama_admission_status(redis_client=None) -> dict:
+    """Перевірити зайнятість слотів допуску Ollama у Redis."""
+    limit = max(1, int(getattr(settings, 'OLLAMA_ADMISSION_LIMIT', 1)))
+    slot_keys = _slot_keys(limit)
+    active_slots = 0
+
+    is_redis_configured = bool((getattr(settings, 'REDIS_URL', '') or '').strip())
+    if redis_client is not None or is_redis_configured:
+        try:
+            client = redis_client
+            if client is None:
+                from django_redis import get_redis_connection
+
+                client = get_redis_connection('default')
+            active_slots = int(client.exists(*slot_keys))
+        except Exception as exc:
+            logger.debug('Failed to read Ollama admission slots: %s', exc)
+
+    return {'limit': limit, 'active_slots': active_slots}
+
+
+def check_backups_status(backup_dir=None, now_fn=time.time) -> dict:
+    """Підрахувати кількість бекапів та вік останнього файлу без відкриття архівів."""
+    target_dir = Path(backup_dir or getattr(settings, 'BACKUP_DIR', ''))
+    if not str(target_dir) or not target_dir.is_dir():
+        return {'count': 0, 'last_backup_age_sec': None}
+
+    count = 0
+    latest_mtime = None
+    try:
+        for entry in target_dir.iterdir():
+            if not entry.is_file():
+                continue
+            if not any(entry.name.endswith(ext) for ext in ALLOWED_EXTENSIONS):
+                continue
+            try:
+                mtime = entry.stat().st_mtime
+            except OSError:
+                continue
+            count += 1
+            if latest_mtime is None or mtime > latest_mtime:
+                latest_mtime = mtime
+    except OSError as exc:
+        logger.warning('Failed to scan backup directory %s: %s', target_dir, exc)
+        return {'count': 0, 'last_backup_age_sec': None}
+
+    age_sec = (
+        round(max(0.0, float(now_fn()) - latest_mtime), 1)
+        if latest_mtime is not None
+        else None
+    )
+    return {'count': count, 'last_backup_age_sec': age_sec}
+
+
 def collect_system_health_details(
     *,
     service_cls=OllamaService,
@@ -217,6 +312,9 @@ def collect_system_health_details(
         now_fn=now_fn,
     )
     rag_info = check_rag_documents_status()
+    admission_info = check_ollama_admission_status()
+    backups_info = check_backups_status(now_fn=now_fn)
+    http_errors = get_http_error_counters(cache_backend=cache_backend)
 
     is_degraded = (
         database != 'ok'
@@ -234,6 +332,9 @@ def collect_system_health_details(
         'celery': celery_info,
         'telegram_poller': poller_info,
         'rag': rag_info,
+        'ollama_admission': admission_info,
+        'backups': backups_info,
+        'http_errors': http_errors,
     }
 
 
@@ -273,6 +374,8 @@ def render_prometheus_metrics(
 
     celery_up = 1 if details['celery']['status'] in ('ok', 'eager') else 0
     poller_up = 1 if details['telegram_poller']['status'] == 'ok' else 0
+    backup_age = details['backups']['last_backup_age_sec']
+    backup_age_val = backup_age if backup_age is not None else -1
 
     lines = [
         '# HELP zrozumiloai_component_up Component health status (1 = up/healthy, 0 = down/degraded).',
@@ -304,5 +407,21 @@ def render_prometheus_metrics(
         '# HELP zrozumiloai_chat_logs_handoff_total Total chat logs marked for teacher handoff.',
         '# TYPE zrozumiloai_chat_logs_handoff_total gauge',
         f'zrozumiloai_chat_logs_handoff_total {chat_stats["handoffs"]}',
+        '# HELP zrozumiloai_ollama_admission_limit Configured Ollama concurrent admission slots.',
+        '# TYPE zrozumiloai_ollama_admission_limit gauge',
+        f'zrozumiloai_ollama_admission_limit {details["ollama_admission"]["limit"]}',
+        '# HELP zrozumiloai_ollama_admission_active_slots Currently occupied Ollama admission slots.',
+        '# TYPE zrozumiloai_ollama_admission_active_slots gauge',
+        f'zrozumiloai_ollama_admission_active_slots {details["ollama_admission"]["active_slots"]}',
+        '# HELP zrozumiloai_backups_total Total backup files present in BACKUP_DIR.',
+        '# TYPE zrozumiloai_backups_total gauge',
+        f'zrozumiloai_backups_total {details["backups"]["count"]}',
+        '# HELP zrozumiloai_last_backup_age_seconds Age in seconds of the newest backup (-1 if none).',
+        '# TYPE zrozumiloai_last_backup_age_seconds gauge',
+        f'zrozumiloai_last_backup_age_seconds {backup_age_val}',
+        '# HELP zrozumiloai_http_errors_total HTTP 429 and 503 responses observed since cache start.',
+        '# TYPE zrozumiloai_http_errors_total counter',
+        f'zrozumiloai_http_errors_total{{status="429"}} {details["http_errors"]["http_429_total"]}',
+        f'zrozumiloai_http_errors_total{{status="503"}} {details["http_errors"]["http_503_total"]}',
     ]
     return '\n'.join(lines) + '\n'

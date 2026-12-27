@@ -17,6 +17,7 @@ urlpatterns = [
     path('api/health/', HealthView.as_view(), name='api_health'),
     path('api/health/details/', HealthDetailsView.as_view(), name='api_health_details'),
     path('api/health/metrics/', HealthMetricsView.as_view(), name='api_health_metrics'),
+    path('api/metrics/', HealthMetricsView.as_view(), name='api_metrics'),
     path('api/auth/', include('accounts.urls')),
     path('api/chats/', include('chats.urls')),
     path('api/workspaces/', include('workspaces.urls')),
