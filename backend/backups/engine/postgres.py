@@ -4,6 +4,7 @@ import os
 import re
 import shutil
 import subprocess
+import threading
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional, Union
@@ -19,6 +20,24 @@ def quote_pg_ident(ident: str) -> str:
     if not _PG_IDENT_RE.fullmatch(name):
         raise ValueError("Недопустиме ім'я користувача БД")
     return f'"{name}"'
+
+
+def _run_subprocess(*args, **kwargs) -> subprocess.CompletedProcess:
+    """У native threadpool під gevent викликати оригінальний subprocess.run без libev child watcher."""
+    try:
+        import gevent.monkey
+        import gevent.subprocess
+
+        if (
+            gevent.monkey.is_module_patched('subprocess')
+            and subprocess.run is gevent.subprocess.run
+            and threading.current_thread() is not threading.main_thread()
+        ):
+            orig_run = gevent.monkey.get_original('subprocess', 'run')
+            return orig_run(*args, **kwargs)
+    except ImportError:
+        pass
+    return subprocess.run(*args, **kwargs)
 
 
 def run_psql(
@@ -41,7 +60,7 @@ def run_psql(
     ]
 
     try:
-        result = subprocess.run(
+        result = _run_subprocess(
             command,
             env=env,
             capture_output=True,
@@ -90,7 +109,7 @@ def dump_postgresql(
     ]
 
     try:
-        result = subprocess.run(
+        result = _run_subprocess(
             command,
             env=env,
             capture_output=True,

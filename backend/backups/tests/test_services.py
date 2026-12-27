@@ -1013,6 +1013,49 @@ class BackupServiceTests(TestCase):
                 any('Failed to remove stale workspace_documents' in m for m in captured.output),
             )
 
+    def test_run_subprocess_uses_original_in_gevent_worker_thread(self):
+        import subprocess
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock
+
+        from backups.engine import postgres
+
+        fake_orig_run = MagicMock(return_value='orig-ok')
+        fake_gevent_run = MagicMock(return_value='gevent-ok')
+        fake_monkey = SimpleNamespace(
+            is_module_patched=MagicMock(return_value=True),
+            get_original=MagicMock(return_value=fake_orig_run),
+        )
+        fake_gevent_sub = SimpleNamespace(run=fake_gevent_run)
+        fake_gevent = SimpleNamespace(monkey=fake_monkey, subprocess=fake_gevent_sub)
+        fake_modules = {
+            'gevent': fake_gevent,
+            'gevent.monkey': fake_monkey,
+            'gevent.subprocess': fake_gevent_sub,
+        }
+
+        with (
+            patch.dict('sys.modules', fake_modules),
+            patch.object(subprocess, 'run', fake_gevent_run),
+            patch('backups.engine.postgres.threading.current_thread', return_value=object()),
+            patch('backups.engine.postgres.threading.main_thread', return_value=object()),
+        ):
+            res = postgres._run_subprocess(['pg_dump', '--version'])
+        self.assertEqual(res, 'orig-ok')
+        fake_orig_run.assert_called_once_with(['pg_dump', '--version'])
+        fake_gevent_run.assert_not_called()
+
+        same_thread = object()
+        with (
+            patch.dict('sys.modules', fake_modules),
+            patch.object(subprocess, 'run', fake_gevent_run),
+            patch('backups.engine.postgres.threading.current_thread', return_value=same_thread),
+            patch('backups.engine.postgres.threading.main_thread', return_value=same_thread),
+        ):
+            res_main = postgres._run_subprocess(['pg_dump', '--version'])
+        self.assertEqual(res_main, 'gevent-ok')
+        fake_gevent_run.assert_called_once_with(['pg_dump', '--version'])
+
 
 
 
