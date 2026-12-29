@@ -334,17 +334,22 @@ def _process_telegram_update(
     bot_label = f"@{bot.bot_username}" if bot.bot_username else bot.name
     tg_sent_by = f"{user_part} ({bot_label})"[:150] if bot_label else user_part[:150]
 
+    run_chat_kwargs = {
+        "model": model,
+        "messages": messages,
+        "stream": False,
+        "workspace": bot.workspace,
+        "user": None,
+        "sent_by": tg_sent_by,
+        "channel": "telegram",
+        "prompt": prompt,
+    }
+    slot_wait = float(getattr(settings, "TELEGRAM_CHAT_SLOT_WAIT_SECONDS", 0.0) or 0.0)
+    if slot_wait > 0:
+        run_chat_kwargs["slot_wait_seconds"] = slot_wait
+
     try:
-        response = run_chat(
-            model=model,
-            messages=messages,
-            stream=False,
-            workspace=bot.workspace,
-            user=None,
-            sent_by=tg_sent_by,
-            channel="telegram",
-            prompt=prompt,
-        )
+        response = run_chat(**run_chat_kwargs)
     except Exception as exc:
         logger.exception("Error executing run_chat for bot %s: %s", bot.id, exc)
         client.send_message(

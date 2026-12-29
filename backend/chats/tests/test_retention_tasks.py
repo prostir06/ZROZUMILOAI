@@ -120,3 +120,39 @@ class ChatLogRetentionTests(TestCase):
         tg_old.refresh_from_db()
         self.assertEqual(boundary_log.sent_by, 'tg:42')
         self.assertEqual(tg_old.sent_by, 'anonymized')
+
+    def test_telegram_session_retention_deletes_stale_only(self):
+        from chats.tasks import apply_telegram_session_retention
+        from workspaces.models import TelegramBot, TelegramChatSession
+
+        bot = TelegramBot.objects.create(
+            name='RetentionBot',
+            bot_username='retention_bot',
+            workspace=self.workspace,
+            is_active=True,
+        )
+        old_session = TelegramChatSession.objects.create(
+            bot=bot,
+            telegram_chat_id=1001,
+            telegram_username='old_user',
+        )
+        recent_session = TelegramChatSession.objects.create(
+            bot=bot,
+            telegram_chat_id=1002,
+            telegram_username='recent_user',
+        )
+        TelegramChatSession.objects.filter(pk=old_session.pk).update(
+            updated_at=self.now - timedelta(days=45),
+        )
+        TelegramChatSession.objects.filter(pk=recent_session.pk).update(
+            updated_at=self.now - timedelta(days=5),
+        )
+
+        self.assertEqual(
+            apply_telegram_session_retention(retention_days=0, now=self.now)['status'],
+            'disabled',
+        )
+        res = apply_telegram_session_retention(retention_days=30, now=self.now, batch_size=1)
+        self.assertEqual(res, {'status': 'ok', 'affected': 1})
+        self.assertFalse(TelegramChatSession.objects.filter(pk=old_session.pk).exists())
+        self.assertTrue(TelegramChatSession.objects.filter(pk=recent_session.pk).exists())

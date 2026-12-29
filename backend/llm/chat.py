@@ -179,6 +179,7 @@ def run_chat(
     sent_by='',
     channel='web',
     meilisearch_course_id=None,
+    slot_wait_seconds=None,
 ):
     """
     Виконати чат-запит і повернути DRF Response або StreamingHttpResponse.
@@ -201,7 +202,11 @@ def run_chat(
     slot_token = None
     if use_ollama_slot:
         try:
-            slot_token = acquire_ollama_slot()
+            slot_token = (
+                acquire_ollama_slot(wait_seconds=slot_wait_seconds)
+                if slot_wait_seconds is not None
+                else acquire_ollama_slot()
+            )
         except OllamaBusy:
             logger.warning(
                 'Ollama busy (workspace=%s)',

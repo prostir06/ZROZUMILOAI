@@ -9,6 +9,7 @@ from django.utils import timezone
 
 from chats.models import WorkspaceChatLog
 from config.http_utils import release_idle_db_connection
+from workspaces.models import TelegramChatSession
 
 logger = logging.getLogger(__name__)
 
@@ -97,6 +98,52 @@ def apply_chat_log_retention(
     return {'status': 'ok', 'mode': effective_mode, 'affected': affected}
 
 
+def apply_telegram_session_retention(
+    retention_days=None,
+    now=None,
+    batch_size=RETENTION_BATCH_SIZE,
+) -> dict:
+    """Видалити застарілі TelegramChatSession батчами (0 = вимкнено)."""
+    raw_days = (
+        getattr(settings, 'TELEGRAM_SESSION_RETENTION_DAYS', 0)
+        if retention_days is None
+        else retention_days
+    )
+    if isinstance(raw_days, bool):
+        days = 0
+    else:
+        try:
+            days = min(int(raw_days), MAX_RETENTION_DAYS)
+        except (TypeError, ValueError):
+            days = 0
+
+    if days <= 0:
+        return {'status': 'disabled', 'affected': 0}
+
+    cutoff = (now or timezone.now()) - timedelta(days=days)
+    effective_batch = max(1, int(batch_size or RETENTION_BATCH_SIZE))
+    affected = 0
+
+    while True:
+        batch_ids = list(
+            TelegramChatSession.objects.filter(updated_at__lt=cutoff)
+            .order_by('id')
+            .values_list('id', flat=True)[:effective_batch],
+        )
+        if not batch_ids:
+            break
+        with transaction.atomic():
+            deleted, _ = TelegramChatSession.objects.filter(id__in=batch_ids).delete()
+            affected += deleted
+
+    logger.info(
+        'Telegram session retention completed: retention_days=%s affected=%s',
+        days,
+        affected,
+    )
+    return {'status': 'ok', 'affected': affected}
+
+
 @shared_task(
     autoretry_for=(OperationalError,),
     retry_backoff=True,
@@ -106,9 +153,11 @@ def apply_chat_log_retention(
     time_limit=150,
 )
 def cleanup_expired_chat_logs():
-    """Періодична задача Celery Beat для виконання політики зберігання чат-логів."""
+    """Періодична задача Celery Beat для очищення застарілих чат-логів і Telegram-сесій."""
     release_idle_db_connection()
     try:
-        return apply_chat_log_retention()
+        chat_res = apply_chat_log_retention()
+        tg_res = apply_telegram_session_retention()
+        return {**chat_res, 'telegram_sessions': tg_res}
     finally:
         release_idle_db_connection()

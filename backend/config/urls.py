@@ -11,6 +11,7 @@ from drf_spectacular.views import (
 )
 
 from config.health import HealthDetailsView, HealthMetricsView, HealthView
+from workspaces.telegram.webhook_views import TelegramWebhookView
 from workspaces.urls import router as workspaces_router
 
 urlpatterns = [
@@ -22,6 +23,7 @@ urlpatterns = [
     path('api/chats/', include('chats.urls')),
     path('api/workspaces/', include('workspaces.urls')),
     path('api/widget/', include('workspaces.widget_urls')),
+    path('api/telegram/webhook/<int:bot_id>/', TelegramWebhookView.as_view(), name='telegram_webhook'),
     path('api/ollama/', include('ollama_proxy.urls')),
     path('api/backups/', include('backups.urls')),
     path('api/', include(workspaces_router.urls)),
