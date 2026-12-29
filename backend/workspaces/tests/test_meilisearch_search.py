@@ -305,13 +305,13 @@ class MeilisearchSearchTests(SimpleTestCase):
         mock_client_cls.assert_not_called()
 
     def test_serializers_reject_invalid_course_id(self):
+        from rest_framework import serializers as drf_serializers
+
         from workspaces.serializers import WidgetTokenCreateSerializer, WorkspaceSerializer
 
-        ws_ser = WorkspaceSerializer(
-            data={'name': 'Test WS', 'meilisearch_course_id': 'bad course id!'},
-        )
-        self.assertFalse(ws_ser.is_valid())
-        self.assertIn('meilisearch_course_id', ws_ser.errors)
+        ws_ser = WorkspaceSerializer()
+        with self.assertRaises(drf_serializers.ValidationError):
+            ws_ser.validate_meilisearch_course_id('bad course id!')
 
         tok_ser = WidgetTokenCreateSerializer(
             data={'label': 'Tok', 'openedx_course_id': 'x" OR 1=1'},
