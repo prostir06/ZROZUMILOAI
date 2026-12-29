@@ -262,4 +262,45 @@ class IngestWorkspaceDocumentTests(TestCase):
         self.assertAlmostEqual(chunks[0].embedding[0], 0.4, places=5)
         self.assertAlmostEqual(chunks[2].embedding[0], 0.4, places=5)
 
+    @override_settings(
+        RAG_EMBED_BATCH_SIZE=16,
+        RAG_EMBED_BATCH_PAUSE_SECONDS=0.0,
+    )
+    @patch('workspaces.rag.ingest.OllamaService')
+    @patch('workspaces.rag.ingest.split_text_into_chunks')
+    @patch('workspaces.rag.ingest.extract_text_from_file', return_value='text')
+    def test_incremental_chunk_diff_preserves_pks_updates_changed_and_deletes_trailing(
+        self,
+        _extract,
+        mock_split,
+        mock_ollama_cls,
+    ):
+        mock_ollama = mock_ollama_cls.return_value
+        mock_split.return_value = ['c0', 'c1', 'c2']
+        mock_ollama.embed_batch.return_value = [[0.1] * 768, [0.2] * 768, [0.3] * 768]
+
+        ingest_workspace_document(self.document)
+        initial_pks = list(
+            DocumentChunk.objects.filter(document=self.document)
+            .order_by('chunk_index')
+            .values_list('pk', flat=True),
+        )
+        self.assertEqual(len(initial_pks), 3)
+
+        # Modify c1 and shrink from 3 chunks to 2 chunks; c0 must keep the exact same PK.
+        mock_split.return_value = ['c0', 'c1-edited']
+        mock_ollama.embed_batch.reset_mock()
+        mock_ollama.embed_batch.return_value = [[0.9] * 768]
+
+        ingest_workspace_document(self.document)
+
+        updated_chunks = list(
+            DocumentChunk.objects.filter(document=self.document).order_by('chunk_index'),
+        )
+        self.assertEqual(len(updated_chunks), 2)
+        self.assertEqual(updated_chunks[0].pk, initial_pks[0])
+        self.assertEqual(updated_chunks[1].pk, initial_pks[1])
+        self.assertEqual(updated_chunks[1].content, 'c1-edited')
+        self.assertFalse(DocumentChunk.objects.filter(pk=initial_pks[2]).exists())
+
 

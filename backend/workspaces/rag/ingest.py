@@ -109,8 +109,54 @@ def ingest_workspace_document(document, *, mark_failed_on_error=True):
                     document.pk,
                 )
                 return
-            DocumentChunk.objects.filter(document=locked_doc).delete()
-            DocumentChunk.objects.bulk_create(prepared_chunks, batch_size=500)
+            existing_by_index = {
+                c.chunk_index: c
+                for c in DocumentChunk.objects.filter(document=locked_doc)
+            }
+            to_update = []
+            to_create = []
+            unchanged_count = 0
+
+            for chunk in prepared_chunks:
+                existing = existing_by_index.get(chunk.chunk_index)
+                if existing is None:
+                    chunk.document = locked_doc
+                    to_create.append(chunk)
+                elif (
+                    existing.content_hash == chunk.content_hash
+                    and existing.content == chunk.content
+                    and existing.embedding is not None
+                    and len(existing.embedding) > 0
+                ):
+                    unchanged_count += 1
+                else:
+                    existing.content = chunk.content
+                    existing.content_hash = chunk.content_hash
+                    existing.embedding = chunk.embedding
+                    to_update.append(existing)
+
+            if to_update:
+                DocumentChunk.objects.bulk_update(
+                    to_update,
+                    ['content', 'content_hash', 'embedding'],
+                    batch_size=500,
+                )
+            if to_create:
+                DocumentChunk.objects.bulk_create(to_create, batch_size=500)
+            deleted_count, _ = DocumentChunk.objects.filter(
+                document=locked_doc,
+                chunk_index__gte=len(prepared_chunks),
+            ).delete()
+
+            if to_update or to_create or deleted_count:
+                logger.info(
+                    'Document %s chunk diff: created=%s updated=%s unchanged=%s deleted=%s',
+                    locked_doc.pk,
+                    len(to_create),
+                    len(to_update),
+                    unchanged_count,
+                    deleted_count,
+                )
             locked_doc.status = WorkspaceDocument.Status.READY
             locked_doc.chunk_count = len(prepared_chunks)
             locked_doc.error_message = ''
