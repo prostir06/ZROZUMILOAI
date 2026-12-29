@@ -140,6 +140,7 @@
         z-index: ${config.zIndex};
         width: min(400px, calc(100vw - 32px));
         height: min(560px, calc(100vh - 120px));
+        height: min(560px, calc(100dvh - 120px));
         border: none;
         border-radius: 16px;
         box-shadow: 0 12px 40px rgba(0,0,0,0.18);
@@ -154,9 +155,14 @@
           ${side}: 0;
           width: 100vw;
           height: 100vh;
+          height: 100dvh;
           border-radius: 0;
         }
         .launcher { bottom: 16px; ${side}: 16px; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .launcher { transition: none; }
+        .launcher:hover { transform: none; }
       }
     </style>
     <button type="button" class="launcher" aria-label="Відкрити чат підтримки" aria-expanded="false">

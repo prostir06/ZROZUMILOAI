@@ -7,6 +7,7 @@ import {
   renderTypingIndicator,
   renderFaqCloud,
   renderMessages,
+  renderStatus,
   renderEmbedLayout,
   appendAssistantText,
   applyThemeColor,
@@ -538,5 +539,25 @@ describe('embed-dom', () => {
     expect(ok).toBe(true);
     expect(bubble.insertAdjacentText).toHaveBeenCalledWith('beforeend', ' довгий фрагмент');
     expect(container.scrollTop).toBe(1000);
+  });
+
+  it('renderStatus sets role="alert" only on error state', () => {
+    const errHtml = renderStatus({
+      config: { widgetToken: 'wt_1' },
+      workspace: null,
+      model: '',
+      initError: 'Невірний токен',
+    });
+    expect(errHtml).toContain('role="alert"');
+    expect(errHtml).toContain('embed__status--error');
+
+    const okHtml = renderStatus({
+      config: { widgetToken: 'wt_1' },
+      workspace: { name: 'Курс' },
+      model: 'llama3',
+      initError: '',
+    });
+    expect(okHtml).not.toContain('role="alert"');
+    expect(okHtml).not.toContain('embed__status--error');
   });
 });

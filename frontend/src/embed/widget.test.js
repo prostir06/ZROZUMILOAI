@@ -126,6 +126,8 @@ describe('public/widget.js', () => {
     const styleText = shadow.querySelector('style').textContent;
     expect(styleText).toContain('background: #ffffff;');
     expect(styleText).toContain('color: #0f172a;');
+    expect(styleText).toContain('100dvh');
+    expect(styleText).toContain('prefers-reduced-motion: reduce');
   });
 
   it('updates openedxCourseId and resends config on zrozumiloai-course-change event', () => {

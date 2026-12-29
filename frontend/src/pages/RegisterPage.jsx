@@ -83,6 +83,7 @@ function RegisterPage() {
             <button
               type="button"
               className="btn btn--ghost btn--sm"
+              aria-live="polite"
               onClick={handleCopyKey}
             >
               {copiedKey ? 'Скопійовано ✓' : 'Копіювати ключ'}

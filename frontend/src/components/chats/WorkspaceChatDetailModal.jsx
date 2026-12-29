@@ -82,32 +82,32 @@ export default function WorkspaceChatDetailModal({ log, workspaces = [], onClose
           </div>
           <button
             type="button"
-            className="btn btn--ghost btn--sm"
+            className="modal__close"
             aria-label="Закрити деталі діалогу"
             onClick={onClose}
           >
-            ✕
+            ×
           </button>
         </div>
 
         <div className="modal__body">
-          <div className="form-field">
-            <span className="form-field__label">Запитання користувача (Prompt)</span>
-            <pre className="code-block chat-detail__text">
+          <div className="form__group">
+            <span className="form__group-label">Запитання користувача (Prompt)</span>
+            <pre className="chat-detail__text">
               {log.prompt || '—'}
             </pre>
           </div>
 
-          <div className="form-field">
-            <span className="form-field__label">Відповідь асистента (Response)</span>
-            <pre className="code-block chat-detail__text">
+          <div className="form__group">
+            <span className="form__group-label">Відповідь асистента (Response)</span>
+            <pre className="chat-detail__text">
               {log.response || '—'}
             </pre>
           </div>
 
           {resolvedWorkspaceId && log.prompt?.trim() && (
-            <div className="form-field">
-              <label htmlFor="golden-expected-keyword" className="form-field__label">
+            <div className="form__group">
+              <label htmlFor="golden-expected-keyword" className="form__group-label">
                 Очікуване ключове слово для Golden QA (необов&apos;язково)
               </label>
               <input

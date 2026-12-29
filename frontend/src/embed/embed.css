@@ -7,6 +7,8 @@
   --color-bg: #f4fbfa;
   --color-user: #0d9e96;
   --color-assistant: #fff;
+  --color-error: #b91c1c;
+  --color-error-bg: #fef2f2;
 }
 
 * {
@@ -80,8 +82,8 @@ body {
 }
 
 .embed__status--error {
-  color: #b91c1c;
-  background: #fef2f2;
+  color: var(--color-error);
+  background: var(--color-error-bg);
 }
 
 .embed__messages {
@@ -140,6 +142,9 @@ body {
 }
 
 .embed__faq-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   border: 1px solid var(--color-border);
   background: #fff;
   color: var(--color-text);
@@ -299,6 +304,7 @@ body {
 
 .embed__send {
   align-self: flex-end;
+  min-height: 44px;
   border: none;
   border-radius: 10px;
   background: var(--color-primary);
@@ -331,6 +337,7 @@ body {
 
 .embed__stop {
   align-self: flex-end;
+  min-height: 44px;
   border: 1px solid var(--color-border);
   border-radius: 10px;
   background: #fff;

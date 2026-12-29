@@ -132,7 +132,11 @@ export function renderHeader({ config, workspace }) {
 export function renderStatus({ config, workspace, model, initError }) {
   const isError = !workspace || !model;
   return `
-    <div class="embed__status ${isError ? 'embed__status--error' : ''}" id="embed-status">
+    <div
+      class="embed__status ${isError ? 'embed__status--error' : ''}"
+      id="embed-status"
+      ${isError ? 'role="alert"' : ''}
+    >
       ${getEmbedStatusText(config, workspace, model, initError)}
     </div>
   `;
