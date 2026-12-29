@@ -255,9 +255,8 @@ class WorkspaceChatLogAnalysisView(APIView):
         if logs.count() == 0:
             return Response(analyze_chat_table(logs, provider=None, model=''))
 
-        release_idle_db_connection()
         target_workspace = None
-        raw_ws_id = params.get('workspace')
+        raw_ws_id = params.get('workspace_id') or params.get('workspace')
         if raw_ws_id not in (None, ''):
             try:
                 target_workspace = get_manageable_workspaces(request.user).filter(
@@ -266,6 +265,7 @@ class WorkspaceChatLogAnalysisView(APIView):
             except (TypeError, ValueError):
                 target_workspace = None
 
+        release_idle_db_connection()
         use_openai_compat = (
             target_workspace is not None
             and target_workspace.llm_provider == Workspace.LLMProvider.OPENAI_COMPAT

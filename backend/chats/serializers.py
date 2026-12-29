@@ -72,6 +72,7 @@ class WorkspaceChatLogSerializer(serializers.ModelSerializer):
             'id',
             'sent_by',
             'channel',
+            'workspace_id',
             'workspace',
             'prompt',
             'response',

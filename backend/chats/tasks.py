@@ -133,7 +133,10 @@ def apply_telegram_session_retention(
         if not batch_ids:
             break
         with transaction.atomic():
-            deleted, _ = TelegramChatSession.objects.filter(id__in=batch_ids).delete()
+            deleted, _ = TelegramChatSession.objects.filter(
+                id__in=batch_ids,
+                updated_at__lt=cutoff,
+            ).delete()
             affected += deleted
 
     logger.info(

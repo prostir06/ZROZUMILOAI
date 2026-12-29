@@ -7,6 +7,7 @@ import time
 import requests
 from django.conf import settings
 from django.db import DatabaseError, transaction
+from django.db.models import BooleanField, Case, Value, When
 
 from config.http_utils import release_idle_db_connection
 from llm.admission import AdmissionUnavailable, OllamaBusy, acquire_ollama_slot, release_ollama_slot
@@ -26,6 +27,7 @@ def ingest_workspace_document(document, *, mark_failed_on_error=True):
     Embeddings виконуються пачками через слот допуску Ollama поза atomic;
     bulk_create виконується у короткій транзакції.
     """
+    was_ready = document.status == WorkspaceDocument.Status.READY
     document.status = WorkspaceDocument.Status.PROCESSING
     document.error_message = ''
     document.save(update_fields=['status', 'error_message', 'updated_at'])
@@ -72,6 +74,8 @@ def ingest_workspace_document(document, *, mark_failed_on_error=True):
             release_idle_db_connection()
             new_embeddings = _embed_texts_batched(ollama, embed_model, missing_texts)
             for chunk_hash, embedding in zip(missing_hashes, new_embeddings, strict=True):
+                if embedding is None or len(embedding) == 0:
+                    raise ValueError('Порожній вектор embedding від моделі')
                 embeddings_by_hash[chunk_hash] = embedding
 
         reused_from_db = sum(1 for h in chunk_hashes if h in existing_embeddings)
@@ -97,6 +101,9 @@ def ingest_workspace_document(document, *, mark_failed_on_error=True):
             )
         ]
 
+        existing_embeddings.clear()
+        embeddings_by_hash.clear()
+
         with transaction.atomic():
             locked_doc = (
                 WorkspaceDocument.objects.select_for_update()
@@ -110,8 +117,17 @@ def ingest_workspace_document(document, *, mark_failed_on_error=True):
                 )
                 return
             existing_by_index = {
-                c.chunk_index: c
-                for c in DocumentChunk.objects.filter(document=locked_doc)
+                row['chunk_index']: row
+                for row in DocumentChunk.objects.filter(document=locked_doc).values(
+                    'id',
+                    'chunk_index',
+                    'content_hash',
+                    has_embedding=Case(
+                        When(embedding__isnull=False, then=Value(True)),
+                        default=Value(False),
+                        output_field=BooleanField(),
+                    ),
+                )
             }
             to_update = []
             to_create = []
@@ -123,17 +139,14 @@ def ingest_workspace_document(document, *, mark_failed_on_error=True):
                     chunk.document = locked_doc
                     to_create.append(chunk)
                 elif (
-                    existing.content_hash == chunk.content_hash
-                    and existing.content == chunk.content
-                    and existing.embedding is not None
-                    and len(existing.embedding) > 0
+                    existing['content_hash'] == chunk.content_hash
+                    and existing['has_embedding']
                 ):
                     unchanged_count += 1
                 else:
-                    existing.content = chunk.content
-                    existing.content_hash = chunk.content_hash
-                    existing.embedding = chunk.embedding
-                    to_update.append(existing)
+                    chunk.pk = existing['id']
+                    chunk.document = locked_doc
+                    to_update.append(chunk)
 
             if to_update:
                 DocumentChunk.objects.bulk_update(
@@ -170,7 +183,12 @@ def ingest_workspace_document(document, *, mark_failed_on_error=True):
     except Exception as exc:
         logger.exception('Document ingest failed for %s', document.pk)
         if mark_failed_on_error:
-            mark_document_failed_atomic(document, exc)
+            if was_ready:
+                document.status = WorkspaceDocument.Status.READY
+                document.error_message = sanitize_document_error(exc)
+                document.save(update_fields=['status', 'error_message', 'updated_at'])
+            else:
+                mark_document_failed_atomic(document, exc)
         raise
 
 
