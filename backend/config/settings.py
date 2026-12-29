@@ -191,6 +191,7 @@ REST_FRAMEWORK = {
         'rag_search': os.getenv('RAG_SEARCH_RATE', '60/minute'),
         'log_analysis': os.getenv('LOG_ANALYSIS_RATE', '20/minute'),
         'backup_create': os.getenv('BACKUP_CREATE_RATE', '5/hour'),
+        'telegram_webhook': os.getenv('TELEGRAM_WEBHOOK_RATE', '120/minute'),
     },
 }
 
@@ -377,9 +378,10 @@ TELEGRAM_SESSION_RETENTION_DAYS = max(
     0,
     int(os.getenv('TELEGRAM_SESSION_RETENTION_DAYS', '0')),
 )
-TELEGRAM_CHAT_SLOT_WAIT_SECONDS = max(
-    0.0,
-    float(os.getenv('TELEGRAM_CHAT_SLOT_WAIT_SECONDS', '10.0')),
+TELEGRAM_CHAT_SLOT_WAIT_SECONDS = (
+    0.0
+    if sys.argv[1:2] == ['test']
+    else max(0.0, float(os.getenv('TELEGRAM_CHAT_SLOT_WAIT_SECONDS', '10.0')))
 )
 
 BACKUP_SCHEDULE_ENABLED = os.getenv('BACKUP_SCHEDULE_ENABLED', 'False').lower() in (

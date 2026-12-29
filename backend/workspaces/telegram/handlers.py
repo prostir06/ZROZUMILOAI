@@ -11,6 +11,7 @@ from django.db import IntegrityError, transaction
 from chats.feedback import apply_feedback_fields, save_log_feedback
 from chats.models import WorkspaceChatLog
 from chats.services import extract_response_from_ollama_payload
+from config.http_utils import release_idle_db_connection
 from llm.chat import run_chat
 from workspaces.models import TelegramBot, TelegramChatSession
 from workspaces.telegram.client import TelegramClient
@@ -172,15 +173,23 @@ def _resolve_callback_query(
 ) -> tuple[int, str, str, str, Any] | None:
     """Handle feedback/FAQ callback queries; return (chat_id, username, tg_user_label, prompt, session) for FAQ."""
     cq_id = callback_query.get("id", "")
-    from_user = callback_query.get("from") or {}
-    raw_tg_username = (from_user.get("username") or "").strip()
-    raw_first_name = (from_user.get("first_name") or "").strip()
-    username = from_user.get("username") or from_user.get("first_name") or ""
+    raw_from = callback_query.get("from")
+    from_user = raw_from if isinstance(raw_from, dict) else {}
+    raw_tg_username = (from_user.get("username") if isinstance(from_user.get("username"), str) else "").strip()
+    raw_first_name = (from_user.get("first_name") if isinstance(from_user.get("first_name"), str) else "").strip()
+    username = (
+        from_user.get("username")
+        if isinstance(from_user.get("username"), str) and from_user.get("username")
+        else raw_first_name
+    )
     tg_user_label = f"@{raw_tg_username}" if raw_tg_username else raw_first_name
-    msg = callback_query.get("message") or {}
-    chat_id = (msg.get("chat") or {}).get("id")
+    raw_msg = callback_query.get("message")
+    msg = raw_msg if isinstance(raw_msg, dict) else {}
+    raw_chat = msg.get("chat")
+    chat_id = raw_chat.get("id") if isinstance(raw_chat, dict) else None
     message_id = msg.get("message_id")
-    data = callback_query.get("data") or ""
+    raw_data = callback_query.get("data")
+    data = raw_data if isinstance(raw_data, str) else ""
 
     if not chat_id:
         return None
@@ -208,7 +217,7 @@ def _resolve_callback_query(
             if 0 <= idx < len(faq_list):
                 return chat_id, username, tg_user_label, faq_list[idx], session
         except (ValueError, IndexError) as exc:
-            logger.warning('Invalid Telegram FAQ callback data %r: %s', data, exc)
+            logger.warning('Invalid Telegram FAQ callback data %r: %s', data[:64], exc)
         return None
 
     client.answer_callback_query(token, cq_id)
@@ -227,8 +236,10 @@ def _process_telegram_update(
         logger.warning("Bot %s has no token configured", bot.id)
         return
 
-    message = update.get("message")
-    callback_query = update.get("callback_query")
+    raw_message = update.get("message")
+    raw_callback = update.get("callback_query")
+    message = raw_message if isinstance(raw_message, dict) else None
+    callback_query = raw_callback if isinstance(raw_callback, dict) else None
 
     if not message and not callback_query:
         return
@@ -250,13 +261,20 @@ def _process_telegram_update(
         chat_id, username, tg_user_label, prompt, session = resolved
 
     elif message:
-        from_user = message.get("from") or {}
-        raw_tg_username = (from_user.get("username") or "").strip()
-        raw_first_name = (from_user.get("first_name") or "").strip()
-        username = from_user.get("username") or from_user.get("first_name") or ""
+        raw_from = message.get("from")
+        from_user = raw_from if isinstance(raw_from, dict) else {}
+        raw_tg_username = (from_user.get("username") if isinstance(from_user.get("username"), str) else "").strip()
+        raw_first_name = (from_user.get("first_name") if isinstance(from_user.get("first_name"), str) else "").strip()
+        username = (
+            from_user.get("username")
+            if isinstance(from_user.get("username"), str) and from_user.get("username")
+            else raw_first_name
+        )
         tg_user_label = f"@{raw_tg_username}" if raw_tg_username else raw_first_name
-        chat_id = (message.get("chat") or {}).get("id")
-        text = (message.get("text") or "").strip()
+        raw_chat = message.get("chat")
+        chat_id = raw_chat.get("id") if isinstance(raw_chat, dict) else None
+        raw_text = message.get("text")
+        text = raw_text.strip() if isinstance(raw_text, str) else ""
 
         if not chat_id or not text:
             return
@@ -323,6 +341,7 @@ def _process_telegram_update(
         return
 
     model = model_names[0]
+    release_idle_db_connection()
     client.send_chat_action(token, chat_id, action="typing")
 
     # Sliding context window: 12 messages preserve multi-turn context within Ollama RAM limits
@@ -345,8 +364,7 @@ def _process_telegram_update(
         "prompt": prompt,
     }
     slot_wait = float(getattr(settings, "TELEGRAM_CHAT_SLOT_WAIT_SECONDS", 0.0) or 0.0)
-    if slot_wait > 0:
-        run_chat_kwargs["slot_wait_seconds"] = slot_wait
+    run_chat_kwargs["slot_wait_seconds"] = max(0.0, slot_wait)
 
     try:
         response = run_chat(**run_chat_kwargs)

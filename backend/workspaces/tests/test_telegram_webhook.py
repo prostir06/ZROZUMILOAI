@@ -52,8 +52,8 @@ class TelegramWebhookTests(TestCase):
         )
         self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
 
-    @patch('workspaces.telegram.webhook_views.process_telegram_update_task.delay')
-    def test_valid_webhook_enqueues_task_and_deduplicates_update_id(self, mock_delay):
+    @patch('workspaces.telegram.webhook_views.process_telegram_update_task.apply_async')
+    def test_valid_webhook_enqueues_task_and_deduplicates_update_id(self, mock_apply_async):
         payload = {'update_id': 9001, 'message': {'text': 'Привіт'}}
         resp1 = self.client.post(
             self.url,
@@ -63,7 +63,9 @@ class TelegramWebhookTests(TestCase):
         )
         self.assertEqual(resp1.status_code, status.HTTP_200_OK)
         self.assertEqual(resp1.data, {'ok': True})
-        mock_delay.assert_called_once_with(self.bot.id, payload)
+        mock_apply_async.assert_called_once()
+        call_kwargs = mock_apply_async.call_args.kwargs
+        self.assertEqual(call_kwargs['args'], (self.bot.id, payload))
 
         resp2 = self.client.post(
             self.url,
@@ -73,7 +75,7 @@ class TelegramWebhookTests(TestCase):
         )
         self.assertEqual(resp2.status_code, status.HTTP_200_OK)
         self.assertEqual(resp2.data, {'ok': True, 'duplicate': True})
-        mock_delay.assert_called_once()
+        mock_apply_async.assert_called_once()
 
     @patch('workspaces.telegram.tasks.handle_telegram_update')
     def test_process_telegram_update_task_runs_for_active_bot(self, mock_handle):
