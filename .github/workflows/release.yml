@@ -17,6 +17,16 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Verify package.json version matches release tag
+        shell: bash
+        run: |
+          VER="${GITHUB_REF_NAME#v}"
+          PKG_VER=$(python3 -c "import json; print(json.load(open('frontend/package.json'))['version'])")
+          if [ "$VER" != "$PKG_VER" ]; then
+            echo "Version mismatch: tag=$VER vs frontend/package.json=$PKG_VER"
+            exit 1
+          fi
+
       - name: Extract release notes from CHANGELOG.md
         id: notes
         shell: bash
