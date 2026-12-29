@@ -3,6 +3,7 @@ import logging
 
 import requests
 from django.conf import settings
+from django.core.cache import cache
 
 from workspaces.crypto import SecretDecryptionError, decrypt_secret
 from workspaces.models import Workspace
@@ -12,6 +13,16 @@ from .ollama_provider import OllamaProvider
 from .openai_compat_provider import OpenAICompatibleProvider
 
 logger = logging.getLogger(__name__)
+
+MODELS_LIST_CACHE_KEY = 'llm:models:all'
+
+
+def invalidate_models_list_cache():
+    """Скинути кеш списку моделей після pull/delete."""
+    try:
+        cache.delete(MODELS_LIST_CACHE_KEY)
+    except Exception as exc:
+        logger.debug('Failed to invalidate models list cache: %s', exc)
 
 
 def resolve_provider(workspace=None, model_name=''):
@@ -43,6 +54,15 @@ def resolve_provider(workspace=None, model_name=''):
 
 def list_all_models():
     """Зібрати моделі Ollama (+ глобальний OpenAI-сумісний провайдер, якщо налаштований)."""
+    ttl = max(0, int(getattr(settings, 'MODELS_LIST_CACHE_TTL', 0) or 0))
+    if ttl > 0:
+        try:
+            cached = cache.get(MODELS_LIST_CACHE_KEY)
+            if isinstance(cached, dict) and 'models' in cached:
+                return cached
+        except Exception as exc:
+            logger.debug('Failed to read models list cache: %s', exc)
+
     models = []
     data = OllamaProvider().list_models()
     for model in data.get('models', []):
@@ -63,4 +83,10 @@ def list_all_models():
         except (LLMProviderError, SecretDecryptionError, requests.RequestException) as exc:
             logger.warning('Failed to list OpenAI-compatible models: %s', exc)
 
-    return {'models': models}
+    result = {'models': models}
+    if ttl > 0:
+        try:
+            cache.set(MODELS_LIST_CACHE_KEY, result, timeout=ttl)
+        except Exception as exc:
+            logger.debug('Failed to write models list cache: %s', exc)
+    return result

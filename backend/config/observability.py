@@ -26,6 +26,8 @@ OLLAMA_HEALTH_CACHE_TTL = 10
 CELERY_HEALTH_CACHE_KEY = 'health:celery_status'
 CELERY_HEALTH_CACHE_TTL = 15
 
+METRICS_CHAT_STATS_CACHE_KEY = 'obs:metrics:chat_stats'
+
 POLLER_STALE_AFTER_SECONDS = 45.0
 
 HTTP_429_COUNTER_KEY = 'metrics:http_429_total'
@@ -371,22 +373,38 @@ def render_prometheus_metrics(
         now_fn=now_fn,
     )
 
-    chat_stats = {'web': 0, 'telegram': 0, 'widget': 0, 'handoffs': 0}
-    try:
-        agg = WorkspaceChatLog.objects.aggregate(
-            web=Count('id', filter=Q(channel=WorkspaceChatLog.Channel.WEB)),
-            telegram=Count('id', filter=Q(channel=WorkspaceChatLog.Channel.TELEGRAM)),
-            widget=Count('id', filter=Q(channel=WorkspaceChatLog.Channel.WIDGET)),
-            handoffs=Count('id', filter=Q(needs_handoff=True)),
-        )
-        chat_stats = {
-            'web': agg['web'] or 0,
-            'telegram': agg['telegram'] or 0,
-            'widget': agg['widget'] or 0,
-            'handoffs': agg['handoffs'] or 0,
-        }
-    except DatabaseError as exc:
-        logger.warning('Metrics chat log query failed: %s', exc)
+    chat_stats = None
+    metrics_ttl = max(0, int(getattr(settings, 'METRICS_CACHE_TTL', 0) or 0))
+    if metrics_ttl > 0:
+        try:
+            cached_stats = cache_backend.get(METRICS_CHAT_STATS_CACHE_KEY)
+            if isinstance(cached_stats, dict):
+                chat_stats = cached_stats
+        except Exception as exc:
+            logger.debug('Metrics cache read failed: %s', exc)
+
+    if chat_stats is None:
+        chat_stats = {'web': 0, 'telegram': 0, 'widget': 0, 'handoffs': 0}
+        try:
+            agg = WorkspaceChatLog.objects.aggregate(
+                web=Count('id', filter=Q(channel=WorkspaceChatLog.Channel.WEB)),
+                telegram=Count('id', filter=Q(channel=WorkspaceChatLog.Channel.TELEGRAM)),
+                widget=Count('id', filter=Q(channel=WorkspaceChatLog.Channel.WIDGET)),
+                handoffs=Count('id', filter=Q(needs_handoff=True)),
+            )
+            chat_stats = {
+                'web': agg['web'] or 0,
+                'telegram': agg['telegram'] or 0,
+                'widget': agg['widget'] or 0,
+                'handoffs': agg['handoffs'] or 0,
+            }
+            if metrics_ttl > 0:
+                try:
+                    cache_backend.set(METRICS_CHAT_STATS_CACHE_KEY, chat_stats, timeout=metrics_ttl)
+                except Exception as exc:
+                    logger.debug('Metrics cache write failed: %s', exc)
+        except DatabaseError as exc:
+            logger.warning('Metrics chat log query failed: %s', exc)
 
     celery_up = 1 if details['celery']['status'] in ('ok', 'eager') else 0
     poller_up = 1 if details['telegram_poller']['status'] == 'ok' else 0

@@ -205,9 +205,14 @@ SPECTACULAR_SETTINGS = {
     'SERVE_PERMISSIONS': ['rest_framework.permissions.IsAdminUser'],
 }
 
+MODELS_LIST_CACHE_TTL = int(os.getenv('MODELS_LIST_CACHE_TTL', '15'))
+METRICS_CACHE_TTL = int(os.getenv('METRICS_CACHE_TTL', '15'))
+
 if sys.argv[1:2] == ['test']:
     PASSWORD_HASHERS = ['django.contrib.auth.hashers.MD5PasswordHasher']
     DATABASES['default']['CONN_MAX_AGE'] = 0
+    MODELS_LIST_CACHE_TTL = 0
+    METRICS_CACHE_TTL = 0
 
 SIMPLE_JWT = {
     'ACCESS_TOKEN_LIFETIME': timedelta(

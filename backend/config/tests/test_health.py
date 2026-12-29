@@ -321,3 +321,38 @@ class HealthDetailsAndMetricsTests(TestCase):
         # Порожній BACKUP_DIR не сканує поточну директорію
         self.assertEqual(check_backups_status(backup_dir=''), {'count': 0, 'last_backup_age_sec': None})
 
+    @override_settings(METRICS_CACHE_TTL=30)
+    @patch('config.observability.WorkspaceChatLog')
+    @patch('config.observability.collect_system_health_details')
+    def test_render_prometheus_metrics_caches_chat_stats(self, mock_details, mock_log_cls):
+        from django.core.cache import cache
+
+        from config.observability import METRICS_CHAT_STATS_CACHE_KEY, render_prometheus_metrics
+
+        cache.delete(METRICS_CHAT_STATS_CACHE_KEY)
+        mock_details.return_value = {
+            'database': 'ok',
+            'cache': 'ok',
+            'ollama': 'ok',
+            'celery': {'status': 'eager', 'workers': 0},
+            'telegram_poller': {'status': 'ok', 'active_bots': 0, 'bots_with_errors': 0},
+            'rag': {'total_documents': 0, 'processing': 0, 'ready': 0, 'failed': 0},
+            'ollama_admission': {'limit': 1, 'active_slots': 0},
+            'backups': {'count': 0, 'last_backup_age_sec': None},
+            'http_errors': {'http_429_total': 0, 'http_503_total': 0},
+        }
+        mock_log_cls.Channel.WEB = 'web'
+        mock_log_cls.Channel.TELEGRAM = 'telegram'
+        mock_log_cls.Channel.WIDGET = 'widget'
+        mock_log_cls.objects.aggregate.return_value = {
+            'web': 5,
+            'telegram': 2,
+            'widget': 3,
+            'handoffs': 1,
+        }
+
+        render_prometheus_metrics()
+        render_prometheus_metrics()
+        mock_log_cls.objects.aggregate.assert_called_once()
+        cache.delete(METRICS_CHAT_STATS_CACHE_KEY)
+

@@ -116,3 +116,23 @@ class ResolveProviderTests(SimpleTestCase):
         )
         with self.assertRaises(LLMProviderError):
             resolve_provider(workspace=ws)
+
+    @override_settings(MODELS_LIST_CACHE_TTL=30)
+    @patch('llm.factory.OllamaProvider')
+    def test_list_all_models_uses_cache_and_invalidates(self, mock_provider_cls):
+        from llm.factory import invalidate_models_list_cache
+
+        invalidate_models_list_cache()
+        mock_provider_cls.return_value.list_models.return_value = {
+            'models': [{'name': 'llama3'}],
+        }
+
+        first = list_all_models()
+        second = list_all_models()
+        self.assertEqual(first, second)
+        mock_provider_cls.return_value.list_models.assert_called_once()
+
+        invalidate_models_list_cache()
+        list_all_models()
+        self.assertEqual(mock_provider_cls.return_value.list_models.call_count, 2)
+        invalidate_models_list_cache()

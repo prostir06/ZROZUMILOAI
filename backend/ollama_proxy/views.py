@@ -19,7 +19,7 @@ from config.http_utils import (
     validation_error_message,
 )
 from llm.chat import run_chat
-from llm.factory import list_all_models
+from llm.factory import invalidate_models_list_cache, list_all_models
 from llm.ollama_provider import OllamaProvider
 from workspaces.services import (
     get_allowed_model_names,
@@ -110,6 +110,7 @@ class ModelPullView(APIView):
                     if decoded:
                         yield f'data: {decoded}\n\n'
                 yield 'data: {"status":"done"}\n\n'
+                invalidate_models_list_cache()
             except requests.RequestException as exc:
                 logger.warning('Ollama model pull stream failed for %s: %s', name, exc)
                 payload = json.dumps({'error': 'Не вдалося завантажити модель з Ollama'})
@@ -163,6 +164,7 @@ class ModelDeleteView(APIView):
         service = OllamaService()
         try:
             data = service.delete_model(name)
+            invalidate_models_list_cache()
             return Response(data)
         except requests.RequestException as exc:
             logger.warning('Failed to delete Ollama model %s: %s', name, exc)
