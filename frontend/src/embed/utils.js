@@ -126,7 +126,7 @@ export function formatAssistantMarkdownHtml(text) {
 
   const linkTokens = [];
   const withLinks = withCodePlaceholders.replace(
-    /\[([^\]]+?)\]\((https?:\/\/(?:[^\s()\uFFF0\uFFF1]+|\([^\s()\uFFF0\uFFF1]*\))+)\)/g,
+    /\[([^\]]+?)\]\((https?:\/\/[^\s()\uFFF0\uFFF1]+(?:\([^\s()\uFFF0\uFFF1]*\)[^\s()\uFFF0\uFFF1]*)*)\)/g,
     (_, label, url) => {
       const token = `\uFFF0LINK_${linkTokens.length}\uFFF1`;
       linkTokens.push(
