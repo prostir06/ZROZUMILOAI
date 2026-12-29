@@ -46,6 +46,7 @@ export default function WorkspaceChatDetailModal({ log, workspaces = [], onClose
       });
       setGoldenStatus('Додано до Golden QA Set ✓');
     } catch (err) {
+      console.error('Failed to add question to Golden QA:', err);
       setGoldenError(err.message || 'Не вдалося додати до Golden QA');
     } finally {
       setAddingGolden(false);
@@ -75,7 +76,7 @@ export default function WorkspaceChatDetailModal({ log, workspaces = [], onClose
             <h3 id="chat-detail-modal-title" className="modal__title">
               Деталі діалогу #{log.id}
             </h3>
-            <p className="text-muted" style={{ margin: '0.25rem 0 0' }}>
+            <p className="text-muted chat-detail__meta">
               {log.sent_by} · <ChannelBadge channel={log.channel} /> · {log.workspace} · {log.sent_at}
             </p>
           </div>
@@ -92,20 +93,14 @@ export default function WorkspaceChatDetailModal({ log, workspaces = [], onClose
         <div className="modal__body">
           <div className="form-field">
             <span className="form-field__label">Запитання користувача (Prompt)</span>
-            <pre
-              className="code-block"
-              style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', margin: 0 }}
-            >
+            <pre className="code-block chat-detail__text">
               {log.prompt || '—'}
             </pre>
           </div>
 
           <div className="form-field">
             <span className="form-field__label">Відповідь асистента (Response)</span>
-            <pre
-              className="code-block"
-              style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', margin: 0 }}
-            >
+            <pre className="code-block chat-detail__text">
               {log.response || '—'}
             </pre>
           </div>

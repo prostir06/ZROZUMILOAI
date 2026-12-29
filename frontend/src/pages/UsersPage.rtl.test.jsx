@@ -126,6 +126,7 @@ describe('UsersPage', () => {
         'zai_secret_one_time_key',
         'Буфер обміну не підтримується браузером',
       );
+      expect(screen.getByRole('button', { name: 'Скопійовано ✓' })).toBeInTheDocument();
     });
   });
 

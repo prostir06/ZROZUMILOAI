@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../api/client';
 import { copyTextToClipboard } from '../utils/clipboard';
@@ -17,6 +17,13 @@ function RegisterPage() {
   const [loading, setLoading] = useState(false);
   const [apiKey, setApiKey] = useState('');
   const [copiedKey, setCopiedKey] = useState(false);
+  const copiedTimerRef = useRef(null);
+
+  useEffect(() => () => {
+    if (copiedTimerRef.current) {
+      clearTimeout(copiedTimerRef.current);
+    }
+  }, []);
 
   const handleChange = (event) => {
     setForm({ ...form, [event.target.name]: event.target.value });
@@ -52,7 +59,10 @@ function RegisterPage() {
     try {
       await copyTextToClipboard(apiKey, 'Буфер обміну не підтримується браузером');
       setCopiedKey(true);
-      setTimeout(() => setCopiedKey(false), 2000);
+      if (copiedTimerRef.current) {
+        clearTimeout(copiedTimerRef.current);
+      }
+      copiedTimerRef.current = setTimeout(() => setCopiedKey(false), 2000);
     } catch (err) {
       console.error('Failed to copy API key to clipboard:', err);
       setError('Не вдалося скопіювати ключ до буфера обміну');

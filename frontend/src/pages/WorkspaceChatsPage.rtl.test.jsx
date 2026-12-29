@@ -282,4 +282,33 @@ describe('WorkspaceChatsPage RTL integration', () => {
       expect(screen.getByRole('status')).toHaveTextContent('Додано до Golden QA Set ✓');
     });
   });
+
+  it('logs error and shows alert when Golden QA creation fails, then closes modal', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(api, 'getWorkspaceChatLogs').mockResolvedValue({
+      count: 1,
+      results: [SAMPLE_LOGS[0]],
+    });
+    vi.spyOn(api, 'createWorkspaceGoldenCase').mockRejectedValue(
+      new Error('Ліміт еталонів перевищено'),
+    );
+
+    render(<WorkspaceChatsPage initialWorkspaces={SAMPLE_WORKSPACES} />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Що таке бюджет?')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Деталі запису 101' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Додати в Golden QA' }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent('Ліміт еталонів перевищено');
+      expect(errSpy).toHaveBeenCalled();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Закрити' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    errSpy.mockRestore();
+  });
 });

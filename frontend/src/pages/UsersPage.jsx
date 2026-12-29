@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useNotifications } from '../context/NotificationContext';
@@ -25,7 +25,14 @@ function UsersPage() {
   const [error, setError] = useState('');
   const [createdApiKey, setCreatedApiKey] = useState('');
   const [copiedKey, setCopiedKey] = useState(false);
+  const copiedTimerRef = useRef(null);
   const [form, setForm] = useState(emptyForm);
+
+  useEffect(() => () => {
+    if (copiedTimerRef.current) {
+      clearTimeout(copiedTimerRef.current);
+    }
+  }, []);
 
   const loadUsers = useCallback(async () => {
     setLoading(true);
@@ -145,7 +152,10 @@ function UsersPage() {
     try {
       await copyTextToClipboard(key, 'Буфер обміну не підтримується браузером');
       setCopiedKey(true);
-      setTimeout(() => setCopiedKey(false), 2000);
+      if (copiedTimerRef.current) {
+        clearTimeout(copiedTimerRef.current);
+      }
+      copiedTimerRef.current = setTimeout(() => setCopiedKey(false), 2000);
     } catch (err) {
       console.error('Failed to copy API key to clipboard:', err);
       setError('Не вдалося скопіювати ключ до буфера обміну');

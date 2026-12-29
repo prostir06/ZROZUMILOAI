@@ -5,6 +5,7 @@ import { formatChatError } from '../utils/chatError.js';
 import './embed.css';
 import { createEmbedState } from './embed-state.js';
 import { fetchWorkspaceConfig, sendChatMessageStream, sendFeedback } from './embed-api.js';
+import { loadPersistedMessages, savePersistedMessages } from './utils.js';
 import {
   appendAssistantText,
   applyThemeColor,
@@ -18,53 +19,6 @@ import {
 
 const root = document.getElementById('embed-root');
 const CONFIG_TIMEOUT_MS = 15000;
-const MAX_PERSISTED_MESSAGES = 40;
-
-function getSessionStorageKey(config) {
-  const token = String(config?.widgetToken || '').trim();
-  if (!token) {
-    return '';
-  }
-  const courseId = String(config?.openedxCourseId || '').trim();
-  return `zrozumiloai_embed_history:${token}:${courseId}`;
-}
-
-function loadPersistedMessages(config) {
-  const key = getSessionStorageKey(config);
-  if (!key) {
-    return [];
-  }
-  try {
-    const raw = window.sessionStorage?.getItem(key);
-    if (!raw) {
-      return [];
-    }
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) {
-      return [];
-    }
-    return parsed
-      .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
-      .slice(-MAX_PERSISTED_MESSAGES);
-  } catch {
-    return [];
-  }
-}
-
-function savePersistedMessages(config, messages) {
-  const key = getSessionStorageKey(config);
-  if (!key) {
-    return;
-  }
-  try {
-    const clean = (Array.isArray(messages) ? messages : [])
-      .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim())
-      .slice(-MAX_PERSISTED_MESSAGES);
-    window.sessionStorage?.setItem(key, JSON.stringify(clean));
-  } catch {
-    // Ігнорувати помилки sessionStorage (приватний режим / квота)
-  }
-}
 
 const store = createEmbedState();
 let typewriterTimer = null;

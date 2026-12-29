@@ -3,6 +3,56 @@ import { safeJson as sharedSafeJson } from '../utils/safeJson.js';
 /** Привітання embed-віджета при відкритті. */
 export const EMBED_GREETING = 'Вітаю! Я Помічник на платформі Зрозуміло!';
 
+export const MAX_PERSISTED_MESSAGES = 40;
+
+/** Ключ sessionStorage для збереження історії діалогу за токеном і курсом. */
+export function getSessionStorageKey(config) {
+  const token = String(config?.widgetToken || '').trim();
+  if (!token) {
+    return '';
+  }
+  const courseId = String(config?.openedxCourseId || '').trim();
+  return `zrozumiloai_embed_history:${token}:${courseId}`;
+}
+
+export function loadPersistedMessages(config, storage = window.sessionStorage) {
+  const key = getSessionStorageKey(config);
+  if (!key || !storage) {
+    return [];
+  }
+  try {
+    const raw = storage.getItem(key);
+    if (!raw) {
+      return [];
+    }
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+    return parsed
+      .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
+      .slice(-MAX_PERSISTED_MESSAGES);
+  } catch (err) {
+    console.warn('[ZrozumiloAI Embed] Не вдалося прочитати історію із sessionStorage:', err);
+    return [];
+  }
+}
+
+export function savePersistedMessages(config, messages, storage = window.sessionStorage) {
+  const key = getSessionStorageKey(config);
+  if (!key || !storage) {
+    return;
+  }
+  try {
+    const clean = (Array.isArray(messages) ? messages : [])
+      .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim())
+      .slice(-MAX_PERSISTED_MESSAGES);
+    storage.setItem(key, JSON.stringify(clean));
+  } catch (err) {
+    console.warn('[ZrozumiloAI Embed] Не вдалося зберегти історію в sessionStorage:', err);
+  }
+}
+
 /** Часті запитання у хмарі швидких кнопок embed-чату. */
 export const EMBED_FAQ_QUESTIONS = [
   'Як зареєструватися?',

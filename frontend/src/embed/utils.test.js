@@ -7,10 +7,14 @@ import {
   formatBoldTextHtml,
   formatMessageContent,
   getEmbedStatusText,
+  getSessionStorageKey,
   isIso88591,
+  loadPersistedMessages,
+  MAX_PERSISTED_MESSAGES,
   readEmbedFeedbackClick,
   safeJson,
   sanitizeColor,
+  savePersistedMessages,
   truncateText,
 } from './utils.js';
 
@@ -44,6 +48,11 @@ describe('formatMessageContent', () => {
       '<a class="embed__link" href="https://example.com" target="_blank" rel="noopener noreferrer">Docs</a>',
     );
     expect(formatMessageContent('[XSS](javascript:alert(1))', 'assistant')).not.toContain('<a ');
+    expect(formatMessageContent('[XSS](data:text/html,1)', 'assistant')).not.toContain('<a ');
+    expect(formatMessageContent('`**literal**`', 'assistant')).toContain(
+      '<code class="embed__code">**literal**</code>',
+    );
+    expect(formatMessageContent('`**literal**`', 'assistant')).not.toContain('<strong>');
     expect(formatMessageContent('- Пункт 1', 'assistant')).toContain(
       '<span class="embed__bullet">• Пункт 1</span>',
     );
@@ -188,5 +197,59 @@ describe('EMBED_FAQ_QUESTIONS', () => {
   it('містить три часті запитання', () => {
     expect(EMBED_FAQ_QUESTIONS).toHaveLength(3);
     expect(EMBED_FAQ_QUESTIONS[0]).toBe('Як зареєструватися?');
+  });
+});
+
+describe('sessionStorage history helpers', () => {
+  it('формує ключ із widgetToken та openedxCourseId', () => {
+    expect(getSessionStorageKey({ widgetToken: 'wt_1', openedxCourseId: 'course-1' })).toBe(
+      'zrozumiloai_embed_history:wt_1:course-1',
+    );
+    expect(getSessionStorageKey({ widgetToken: '' })).toBe('');
+  });
+
+  it('зберігає та завантажує історію з обмеженням у 40 повідомлень', () => {
+    const store = new Map();
+    const mockStorage = {
+      getItem: (k) => store.get(k) ?? null,
+      setItem: (k, v) => store.set(k, v),
+    };
+    const config = { widgetToken: 'wt_1', openedxCourseId: 'c1' };
+    const many = Array.from({ length: MAX_PERSISTED_MESSAGES + 5 }, (_, i) => ({
+      role: i % 2 === 0 ? 'user' : 'assistant',
+      content: `msg-${i}`,
+    }));
+    many.push({ role: 'assistant', content: '   ' });
+
+    savePersistedMessages(config, many, mockStorage);
+    const loaded = loadPersistedMessages(config, mockStorage);
+    expect(loaded).toHaveLength(MAX_PERSISTED_MESSAGES);
+    expect(loaded[0].content).toBe('msg-5');
+  });
+
+  it('логує console.warn при битому JSON або помилці sessionStorage', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const config = { widgetToken: 'wt_2' };
+
+    expect(loadPersistedMessages(config, { getItem: () => '{bad json' })).toEqual([]);
+    expect(
+      loadPersistedMessages(config, {
+        getItem: () => {
+          throw new Error('SecurityError');
+        },
+      }),
+    ).toEqual([]);
+    savePersistedMessages(
+      config,
+      [{ role: 'user', content: 'hi' }],
+      {
+        setItem: () => {
+          throw new Error('QuotaExceededError');
+        },
+      },
+    );
+
+    expect(warnSpy).toHaveBeenCalledTimes(3);
+    warnSpy.mockRestore();
   });
 });
