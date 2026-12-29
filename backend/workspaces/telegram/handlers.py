@@ -169,8 +169,8 @@ def _resolve_callback_query(
     token: str,
     callback_query: dict[str, Any],
     client: TelegramClient,
-) -> tuple[int, str, str, str] | None:
-    """Handle feedback/FAQ callback queries; return (chat_id, username, tg_user_label, prompt) for FAQ."""
+) -> tuple[int, str, str, str, Any] | None:
+    """Handle feedback/FAQ callback queries; return (chat_id, username, tg_user_label, prompt, session) for FAQ."""
     cq_id = callback_query.get("id", "")
     from_user = callback_query.get("from") or {}
     raw_tg_username = (from_user.get("username") or "").strip()
@@ -206,7 +206,7 @@ def _resolve_callback_query(
             idx = int(data.split(":", 1)[1])
             faq_list = bot.workspace.embed_faq_questions or []
             if 0 <= idx < len(faq_list):
-                return chat_id, username, tg_user_label, faq_list[idx]
+                return chat_id, username, tg_user_label, faq_list[idx], session
         except (ValueError, IndexError) as exc:
             logger.warning('Invalid Telegram FAQ callback data %r: %s', data, exc)
         return None
@@ -247,7 +247,7 @@ def _process_telegram_update(
         resolved = _resolve_callback_query(bot, token, callback_query, client)
         if not resolved:
             return
-        chat_id, username, tg_user_label, prompt = resolved
+        chat_id, username, tg_user_label, prompt, session = resolved
 
     elif message:
         from_user = message.get("from") or {}
