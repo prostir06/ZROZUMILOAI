@@ -4,6 +4,8 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
+import threading
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional, Union
@@ -11,6 +13,19 @@ from typing import Any, Callable, Dict, Optional, Union
 logger = logging.getLogger(__name__)
 
 _PG_IDENT_RE = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
+_DISALLOWED_PSQL_META_RE = re.compile(r'^\s*\\!')
+_COPY_STDIN_RE = re.compile(r'^\s*COPY\b.*\bFROM\s+stdin\s*;?\s*$', re.IGNORECASE)
+
+
+def _sanitize_psql_stderr(raw: str) -> str:
+    """Відфільтрувати DETAIL/CONTEXT-рядки psql, щоб не логувати дані рядків дампа."""
+    if not raw:
+        return ''
+    safe_lines = [
+        line for line in raw.splitlines()
+        if not line.lstrip().startswith(('DETAIL:', 'CONTEXT:'))
+    ]
+    return '\n'.join(safe_lines)[:500]
 
 
 def quote_pg_ident(ident: str) -> str:
@@ -120,12 +135,13 @@ def _stream_restore_psql(
     quoted_user: str,
     timeout: int = 300,
 ) -> None:
-    """Потокове відновлення через stdin psql без дублювання всього SQL-файлу на диску."""
+    """Потокове відновлення через stdin psql без блокування pipe-буферів."""
     env = os.environ.copy()
     env['PGPASSWORD'] = db_config.get('PASSWORD', '')
 
     command = [
         'psql',
+        '-q',
         '-h', db_config.get('HOST', 'localhost'),
         '-p', str(db_config.get('PORT', '5432')),
         '-U', db_config.get('USER', ''),
@@ -133,48 +149,85 @@ def _stream_restore_psql(
         '-v', 'ON_ERROR_STOP=1',
     ]
 
-    try:
-        proc = subprocess.Popen(
-            command,
-            env=env,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-        )
-    except OSError as exc:
-        logger.error('psql unavailable: %s', exc)
-        raise RuntimeError('psql недоступний') from exc
+    with tempfile.TemporaryFile(mode='w+t', encoding='utf-8', errors='replace') as err_file:
+        try:
+            proc = subprocess.Popen(
+                command,
+                env=env,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.DEVNULL,
+                stderr=err_file,
+                text=True,
+            )
+        except OSError as exc:
+            logger.error('psql unavailable: %s', exc)
+            raise RuntimeError('psql недоступний') from exc
 
-    try:
-        assert proc.stdin is not None
-        proc.stdin.write('BEGIN;\n')
-        proc.stdin.write('DROP SCHEMA IF EXISTS public CASCADE;\n')
-        proc.stdin.write('CREATE SCHEMA public;\n')
-        proc.stdin.write(f'GRANT ALL ON SCHEMA public TO {quoted_user};\n')
-        proc.stdin.write('GRANT ALL ON SCHEMA public TO public;\n')
-        with Path(filepath).open('r', encoding='utf-8', errors='replace') as src:
-            shutil.copyfileobj(src, proc.stdin, length=65536)
-        proc.stdin.write('\nCOMMIT;\n')
-        proc.stdin.close()
-        _stdout, stderr = proc.communicate(timeout=timeout)
-    except subprocess.TimeoutExpired as exc:
-        proc.kill()
-        proc.communicate()
-        logger.error('psql timed out after %ss', timeout)
-        raise RuntimeError('psql перевищив ліміт часу') from exc
-    except BaseException:
-        proc.kill()
-        proc.wait()
-        raise
+        timed_out = threading.Event()
 
-    if proc.returncode != 0:
-        logger.error(
-            'psql failed (rc=%s): %s',
-            proc.returncode,
-            (stderr or '')[:500],
-        )
-        raise RuntimeError('psql завершився з помилкою')
+        def _on_timeout() -> None:
+            timed_out.set()
+            try:
+                proc.kill()
+            except OSError:
+                pass
+
+        watchdog = threading.Timer(timeout, _on_timeout)
+        watchdog.daemon = True
+        watchdog.start()
+
+        try:
+            assert proc.stdin is not None
+            try:
+                proc.stdin.write('BEGIN;\n')
+                proc.stdin.write('DROP SCHEMA IF EXISTS public CASCADE;\n')
+                proc.stdin.write('CREATE SCHEMA public;\n')
+                proc.stdin.write(f'GRANT ALL ON SCHEMA public TO {quoted_user};\n')
+                proc.stdin.write('GRANT ALL ON SCHEMA public TO public;\n')
+                in_copy = False
+                with Path(filepath).open('r', encoding='utf-8', errors='replace') as src:
+                    for line in src:
+                        if in_copy:
+                            if line.rstrip('\r\n') == r'\.':
+                                in_copy = False
+                        else:
+                            if _DISALLOWED_PSQL_META_RE.match(line):
+                                raise ValueError('Недозволена мета-команда psql у дампі')
+                            if _COPY_STDIN_RE.match(line):
+                                in_copy = True
+                        proc.stdin.write(line)
+                proc.stdin.write('\nCOMMIT;\n')
+            except BrokenPipeError:
+                pass  # psql завершив роботу завчасно; нижче перевіряємо returncode та stderr
+            finally:
+                try:
+                    proc.stdin.close()
+                except OSError:
+                    pass
+            proc.wait()
+        except BaseException:
+            try:
+                proc.kill()
+            except OSError:
+                pass
+            proc.wait()
+            raise
+        finally:
+            watchdog.cancel()
+
+        if timed_out.is_set():
+            logger.error('psql timed out after %ss', timeout)
+            raise RuntimeError('psql перевищив ліміт часу')
+
+        if proc.returncode != 0:
+            err_file.seek(0)
+            raw_err = err_file.read(4096)
+            logger.error(
+                'psql failed (rc=%s): %s',
+                proc.returncode,
+                _sanitize_psql_stderr(raw_err),
+            )
+            raise RuntimeError('psql завершився з помилкою')
 
 
 def restore_postgresql(

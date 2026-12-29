@@ -5,6 +5,7 @@ from pathlib import Path
 
 from celery import shared_task
 from django.conf import settings
+from django.core.cache import cache
 
 from config.http_utils import release_idle_db_connection
 
@@ -20,7 +21,7 @@ def _prune_old_backups(backup_dir: Path, keep_days: int) -> int:
     cutoff = time.time() - (keep_days * 86400)
     pruned = 0
     for entry in backup_dir.iterdir():
-        if not entry.is_file():
+        if not entry.is_file() or entry.name.startswith('.'):
             continue
         if not any(entry.name.endswith(ext) for ext in ALLOWED_EXTENSIONS):
             continue
@@ -33,6 +34,9 @@ def _prune_old_backups(backup_dir: Path, keep_days: int) -> int:
     return pruned
 
 
+_SCHEDULED_BACKUP_LOCK_KEY = 'backups:scheduled_lock'
+
+
 @shared_task(
     soft_time_limit=600,
     time_limit=660,
@@ -40,6 +44,9 @@ def _prune_old_backups(backup_dir: Path, keep_days: int) -> int:
 def create_scheduled_backup() -> dict:
     """Створити плановий backup у Celery та видалити копії старіші за BACKUP_KEEP_DAYS."""
     release_idle_db_connection()
+    if not cache.add(_SCHEDULED_BACKUP_LOCK_KEY, '1', timeout=660):
+        logger.info('Scheduled backup already running; skipping duplicate trigger')
+        return {'status': 'skipped', 'reason': 'already_running'}
     try:
         service = BackupService()
         info = service.create_backup()
@@ -53,4 +60,5 @@ def create_scheduled_backup() -> dict:
         )
         return {'status': 'ok', 'filename': info.get('filename'), 'pruned': pruned}
     finally:
+        cache.delete(_SCHEDULED_BACKUP_LOCK_KEY)
         release_idle_db_connection()
