@@ -35,8 +35,18 @@ describe('formatBoldTextHtml', () => {
 });
 
 describe('formatMessageContent', () => {
-  it('assistant — з bold', () => {
+  it('assistant — з bold, кодом, безпечними посиланнями та списками', () => {
     expect(formatMessageContent('**Hi**', 'assistant')).toContain('<strong>');
+    expect(formatMessageContent('Використайте `npm test`', 'assistant')).toContain(
+      '<code class="embed__code">npm test</code>',
+    );
+    expect(formatMessageContent('[Docs](https://example.com)', 'assistant')).toContain(
+      '<a class="embed__link" href="https://example.com" target="_blank" rel="noopener noreferrer">Docs</a>',
+    );
+    expect(formatMessageContent('[XSS](javascript:alert(1))', 'assistant')).not.toContain('<a ');
+    expect(formatMessageContent('- Пункт 1', 'assistant')).toContain(
+      '<span class="embed__bullet">• Пункт 1</span>',
+    );
   });
 
   it('user — лише escape', () => {

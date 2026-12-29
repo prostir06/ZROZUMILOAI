@@ -18,6 +18,53 @@ import {
 
 const root = document.getElementById('embed-root');
 const CONFIG_TIMEOUT_MS = 15000;
+const MAX_PERSISTED_MESSAGES = 40;
+
+function getSessionStorageKey(config) {
+  const token = String(config?.widgetToken || '').trim();
+  if (!token) {
+    return '';
+  }
+  const courseId = String(config?.openedxCourseId || '').trim();
+  return `zrozumiloai_embed_history:${token}:${courseId}`;
+}
+
+function loadPersistedMessages(config) {
+  const key = getSessionStorageKey(config);
+  if (!key) {
+    return [];
+  }
+  try {
+    const raw = window.sessionStorage?.getItem(key);
+    if (!raw) {
+      return [];
+    }
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+    return parsed
+      .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
+      .slice(-MAX_PERSISTED_MESSAGES);
+  } catch {
+    return [];
+  }
+}
+
+function savePersistedMessages(config, messages) {
+  const key = getSessionStorageKey(config);
+  if (!key) {
+    return;
+  }
+  try {
+    const clean = (Array.isArray(messages) ? messages : [])
+      .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim())
+      .slice(-MAX_PERSISTED_MESSAGES);
+    window.sessionStorage?.setItem(key, JSON.stringify(clean));
+  } catch {
+    // Ігнорувати помилки sessionStorage (приватний режим / квота)
+  }
+}
 
 const store = createEmbedState();
 let typewriterTimer = null;
@@ -133,6 +180,7 @@ async function handleFeedback(logId, payload, feedbackToken) {
       feedbackToken,
     });
     store.updateFeedback(logId, payload);
+    savePersistedMessages(store.getState().config, store.getState().messages);
     updateMessages();
     const statusEl = root?.querySelector('#embed-status');
     if (statusEl && statusEl.classList.contains('embed__status--error')) {
@@ -303,6 +351,7 @@ async function handleSend(text) {
       } else {
         store.setState({ isStreaming: false });
       }
+      savePersistedMessages(store.getState().config, store.getState().messages);
       render();
       root?.querySelector('#embed-input')?.focus();
     }
@@ -346,10 +395,11 @@ async function applyConfig(nextConfig) {
   activeStreamController = null;
   stopGreetingTypewriter();
   applyThemeColor(safeConfig.color);
+  const persistedMessages = loadPersistedMessages(safeConfig);
   store.setState({
     config: safeConfig,
     initError: '',
-    messages: [],
+    messages: persistedMessages,
     isStreaming: false,
     typedGreeting: '',
   });

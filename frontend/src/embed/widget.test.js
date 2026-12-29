@@ -127,4 +127,31 @@ describe('public/widget.js', () => {
     expect(styleText).toContain('background: #ffffff;');
     expect(styleText).toContain('color: #0f172a;');
   });
+
+  it('updates openedxCourseId and resends config on zrozumiloai-course-change event', () => {
+    mountWidgetScript({ 'data-openedx-course-id': 'course-v1:Old+1' });
+
+    const shadow = document.getElementById('zrozumiloai-widget-root').shadowRoot;
+    const launcher = shadow.querySelector('.launcher');
+    const panel = shadow.querySelector('.panel');
+
+    launcher.click();
+    const postMessageSpy = vi.fn();
+    Object.defineProperty(panel, 'contentWindow', {
+      configurable: true,
+      value: { postMessage: postMessageSpy },
+    });
+
+    window.dispatchEvent(
+      new CustomEvent('zrozumiloai-course-change', {
+        detail: { courseId: 'course-v1:New+2' },
+      }),
+    );
+
+    expect(postMessageSpy).toHaveBeenCalledTimes(1);
+    expect(postMessageSpy.mock.calls[0][0]).toMatchObject({
+      type: 'zrozumiloai-config',
+      config: expect.objectContaining({ openedxCourseId: 'course-v1:New+2' }),
+    });
+  });
 });

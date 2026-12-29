@@ -18,7 +18,13 @@ export default function ZrozumiloFooterSlot({ courseId = '' }) {
     if (!WIDGET_JS_URL || !WIDGET_TOKEN) {
       return;
     }
+    const nextCourseId = String(courseId || '').trim();
     if (document.querySelector('script[data-zrozumilo-widget="1"]')) {
+      window.dispatchEvent(
+        new CustomEvent('zrozumiloai-course-change', {
+          detail: { courseId: nextCourseId },
+        }),
+      );
       return;
     }
     const script = document.createElement('script');

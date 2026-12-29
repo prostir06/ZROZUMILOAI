@@ -70,7 +70,7 @@
       return;
     }
 
-    if (widgetToken && /[^\x00-\x7F]/.test(widgetToken)) {
+    if (widgetToken && Array.from(widgetToken).some((ch) => ch.charCodeAt(0) > 127)) {
       console.warn(
         '[ZrozumiloAI] data-widget-token містить не-ASCII символи. Будь ласка, замініть кириличний плейсхолдер на реальний токен з адмін-панелі Workspaces.',
       );
@@ -269,6 +269,15 @@
       if (event.data?.type === 'zrozumiloai-ready') {
         sendConfig();
       }
+    });
+
+    window.addEventListener('zrozumiloai-course-change', (event) => {
+      const nextCourseId = String(event?.detail?.courseId || '').trim();
+      if (nextCourseId === config.openedxCourseId) {
+        return;
+      }
+      config.openedxCourseId = nextCourseId;
+      sendConfig();
     });
   }
 

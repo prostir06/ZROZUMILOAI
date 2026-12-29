@@ -41,10 +41,33 @@ export function formatBoldTextHtml(text) {
   return escaped.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
 }
 
+/** Безпечне форматування базового Markdown (код, посилання, жирний, списки) для відповідей асистента. */
+export function formatAssistantMarkdownHtml(text) {
+  if (!text) {
+    return '';
+  }
+  const escaped = escapeHtml(text);
+  const codeTokens = [];
+  const withCodePlaceholders = escaped.replace(/`([^`\n]+?)`/g, (_, code) => {
+    const token = `\uFFF0CODE_${codeTokens.length}\uFFF1`;
+    codeTokens.push(`<code class="embed__code">${code}</code>`);
+    return token;
+  });
+
+  const withLinks = withCodePlaceholders.replace(
+    /\[([^\]]+?)\]\((https?:\/\/[^\s)]+)\)/g,
+    '<a class="embed__link" href="$2" target="_blank" rel="noopener noreferrer">$1</a>',
+  );
+  const withBold = withLinks.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+  const withBullets = withBold.replace(/^[-*]\s+(.+)$/gm, '<span class="embed__bullet">• $1</span>');
+
+  return withBullets.replace(/\uFFF0CODE_(\d+)\uFFF1/g, (_, idx) => codeTokens[Number(idx)] ?? '');
+}
+
 /** Форматування вмісту повідомлення залежно від ролі. */
 export function formatMessageContent(text, role) {
   if (role === 'assistant') {
-    return formatBoldTextHtml(text);
+    return formatAssistantMarkdownHtml(text);
   }
   return escapeHtml(text);
 }
