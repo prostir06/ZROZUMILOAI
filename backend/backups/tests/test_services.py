@@ -1037,3 +1037,53 @@ class BackupServiceTests(TestCase):
             res_direct = _run_blocking_in_threadpool(target, 'x')
         self.assertEqual(res_direct, 'ok')
         target.assert_called_once_with('x')
+
+    def test_stream_restore_psql_streams_without_temp_file_and_scheduled_backup_prunes(self):
+        import io
+        import os
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import MagicMock
+
+        from backups.engine.postgres import _stream_restore_psql
+        from backups.tasks import create_scheduled_backup
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            sql_file = Path(tmp_dir) / 'dump.sql'
+            sql_file.write_text('CREATE TABLE t (id int);\n', encoding='utf-8')
+
+            stdin_buf = io.StringIO()
+            stdin_buf.close = MagicMock()
+            fake_proc = MagicMock(stdin=stdin_buf, returncode=0)
+            fake_proc.communicate.return_value = ('', '')
+
+            with patch('backups.engine.postgres.subprocess.Popen', return_value=fake_proc) as mock_popen:
+                _stream_restore_psql(
+                    sql_file,
+                    {'NAME': 'db', 'USER': 'u', 'PASSWORD': 'p', 'HOST': 'h', 'PORT': '5432'},
+                    '"u"',
+                )
+
+            mock_popen.assert_called_once()
+            written = stdin_buf.getvalue()
+            self.assertIn('DROP SCHEMA IF EXISTS public CASCADE;', written)
+            self.assertIn('CREATE TABLE t (id int);', written)
+            self.assertIn('COMMIT;', written)
+            self.assertEqual(list(Path(tmp_dir).glob('.restore_tmp_*')), [])
+
+            old_backup = Path(tmp_dir) / 'backup_old_20200101.tar.gz'
+            old_backup.write_bytes(b'old')
+            os.utime(old_backup, (1000, 1000))
+
+            with (
+                override_settings(BACKUP_KEEP_DAYS=7),
+                patch('backups.tasks.BackupService') as mock_svc_cls,
+            ):
+                mock_svc_cls.return_value.backup_dir = Path(tmp_dir)
+                mock_svc_cls.return_value.create_backup.return_value = {
+                    'filename': 'backup_new.tar.gz',
+                    'size': 123,
+                }
+                res = create_scheduled_backup()
+            self.assertEqual(res, {'status': 'ok', 'filename': 'backup_new.tar.gz', 'pruned': 1})
+            self.assertFalse(old_backup.exists())

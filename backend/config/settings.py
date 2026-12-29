@@ -213,6 +213,7 @@ if sys.argv[1:2] == ['test']:
     DATABASES['default']['CONN_MAX_AGE'] = 0
     MODELS_LIST_CACHE_TTL = 0
     METRICS_CACHE_TTL = 0
+    TELEGRAM_CHAT_SLOT_WAIT_SECONDS = 0.0
 
 SIMPLE_JWT = {
     'ACCESS_TOKEN_LIFETIME': timedelta(
@@ -372,6 +373,26 @@ CHAT_LOG_RETENTION_DAYS = max(0, int(os.getenv('CHAT_LOG_RETENTION_DAYS', '0')))
 CHAT_LOG_RETENTION_MODE = (
     os.getenv('CHAT_LOG_RETENTION_MODE', 'anonymize').strip().lower() or 'anonymize'
 )
+TELEGRAM_SESSION_RETENTION_DAYS = max(
+    0,
+    int(os.getenv('TELEGRAM_SESSION_RETENTION_DAYS', '0')),
+)
+TELEGRAM_CHAT_SLOT_WAIT_SECONDS = max(
+    0.0,
+    float(os.getenv('TELEGRAM_CHAT_SLOT_WAIT_SECONDS', '10.0')),
+)
+
+BACKUP_SCHEDULE_ENABLED = os.getenv('BACKUP_SCHEDULE_ENABLED', 'False').lower() in (
+    'true',
+    '1',
+    'yes',
+)
+BACKUP_KEEP_DAYS = max(0, int(os.getenv('BACKUP_KEEP_DAYS', '14')))
+if BACKUP_SCHEDULE_ENABLED:
+    CELERY_BEAT_SCHEDULE['create-scheduled-backup-daily'] = {
+        'task': 'backups.tasks.create_scheduled_backup',
+        'schedule': crontab(hour=2, minute=15),
+    }
 
 # Довіряти X-Forwarded-For лише за reverse-proxy (Caddy/nginx).
 TRUST_X_FORWARDED_FOR = os.getenv(
