@@ -18,6 +18,7 @@ INTERNAL_SERVICE_HOSTS = frozenset({
     'redis',
     'ollama',
     'worker',
+    'beat',
     'telegram_poller',
     'frontend',
     'caddy',

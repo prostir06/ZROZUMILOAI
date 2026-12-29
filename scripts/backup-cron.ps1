@@ -10,6 +10,10 @@ $keepDays = if ($env:BACKUP_KEEP_DAYS) { [int]$env:BACKUP_KEEP_DAYS } else { 14 
 
 Write-Host "[$(Get-Date -Format o)] backup start"
 $filename = & docker @composeArgs exec -T -u appuser backend python manage.py create_backup
+$filename = ($filename | Out-String).Trim()
+if ($filename -notmatch '^[A-Za-z0-9._-]+$') {
+    throw "Unexpected backup filename: $filename"
+}
 $env:FILENAME = $filename
 Write-Host "[$(Get-Date -Format o)] created: $filename"
 Write-Host "[$(Get-Date -Format o)] flushing expired JWT tokens"

@@ -65,6 +65,8 @@ services:
     image: zrozumiloai-backend:latest
     build: ./backend
     logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
     env_file:
       - path: .env
         required: false
@@ -129,6 +131,8 @@ services:
     image: zrozumiloai-backend:latest
     build: ./backend
     logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
     command: celery -A config worker -l info --concurrency=2
     env_file:
       - path: .env
@@ -179,6 +183,8 @@ services:
     image: zrozumiloai-backend:latest
     build: ./backend
     logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
     command: celery -A config beat -l info --schedule /tmp/celerybeat-schedule
     env_file:
       - path: .env
@@ -220,6 +226,8 @@ services:
     image: zrozumiloai-backend:latest
     build: ./backend
     logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
     command: python manage.py run_telegram_bots
     env_file:
       - path: .env
