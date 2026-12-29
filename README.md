@@ -40,14 +40,17 @@ ZROZUMILOAI/
 │   ├── accounts/     # Авторизація, користувачі, API-ключі
 │   ├── chats/        # Збережені діалоги + Chats Info (Web/Telegram/Widget) + аналітика
 │   ├── workspaces/   # Workspaces, RAG, widget tokens, Telegram-боти (client/handlers/poller)
-│   ├── llm/          # Провайдер Ollama та concurrency admission
+│   ├── llm/          # Провайдери Ollama / OpenAI-compat та Redis admission
 │   ├── ollama_proxy/ # HTTP API чату / моделей
 │   └── backups/      # Резервні копії БД та media (.tar.gz)
 ├── frontend/         # React (Vite) + embed widget
 ├── TemplateTutor/     # Тема Open edX + Tutor plugin
+├── docs/             # Архітектура та ops runbook
+├── scripts/          # Скрипти cron-бекапів
 ├── .github/          # CI workflows
 ├── LICENSE           # MIT
 ├── docker-compose.yml
+├── docker-compose.prod.yml
 └── .env.example
 ```
 
@@ -61,7 +64,7 @@ docker compose up --build -d
 Після запуску:
 - Frontend / API через Caddy: http://localhost
 - Ollama: лише `127.0.0.1:11434` (не публікується на всі інтерфейси)
-- Redis + Celery worker — для черги ingest документів та координації слотів/блокувань
+- Redis + Celery worker + `beat` — для черги ingest документів, щоденного очищення JWT/чат-логів та координації слотів/блокувань
 - `telegram_poller` — сервіс Long Polling для активних Telegram-ботів (стартує після переходу `backend` у стан `healthy`)
 - Backend API слухає лише всередині Docker-мережі (`backend:8000`), не на хості
 
@@ -214,9 +217,17 @@ API-ключ генерується автоматично при реєстра
 | GET | `/api/workspaces/<id>/analytics/` | curator/admin | Загальна статистика, тренди, популярні теми |
 | GET | `/api/workspaces/<id>/analytics/export/` | curator/admin | Експорт аналітики у CSV |
 | PATCH | `/api/workspaces/<id>/analytics/gaps/<log_id>/resolve/` | curator/admin | Позначення прогалини знань як опрацьованої |
-| GET/POST | `/api/workspaces/<id>/golden-cases/` | curator/admin | Список / додавання еталонних кейсів Golden QA |
-| DELETE | `/api/workspaces/<id>/golden-cases/<case_id>/` | curator/admin | Видалення еталонного кейсу Golden QA |
-| POST | `/api/workspaces/<id>/golden-eval/` | curator/admin | Запуск Golden QA оцінки якості RAG (`Recall@k`, `MRR`) |
+| GET/POST | `/api/workspaces/<id>/rag-golden/` | curator/admin | Список / додавання еталонних кейсів Golden QA |
+| DELETE | `/api/workspaces/<id>/rag-golden/<case_id>/` | curator/admin | Видалення еталонного кейсу Golden QA |
+| POST | `/api/workspaces/<id>/rag-golden/run/` | curator/admin | Запуск Golden QA оцінки якості RAG (`Recall@k`, `MRR`) |
+
+### Публічний Embed Widget (`wt_...`)
+
+| Метод | URL | Доступ | Опис |
+|-------|-----|--------|------|
+| GET | `/api/widget/config/` | `X-Widget-Token` | Публічна конфігурація workspace, привітання та FAQ для віджета |
+| POST | `/api/widget/chat/` | `X-Widget-Token` | Надсилання повідомлення у віджет (SSE або JSON) |
+| POST | `/api/widget/logs/<log_id>/feedback/` | `X-Widget-Token` + `feedback_token` | Оцінка відповіді віджета (`up` / `down` / `needs_handoff`) |
 
 ### Telegram-боти
 
@@ -241,7 +252,7 @@ API-ключ генерується автоматично при реєстра
 
 **Важливо:** embeddings для RAG ідуть через **Ollama** (`nomic-embed-text`). Без запущеного Ollama ingest документів і RAG-контекст не працюватимуть.
 
-Docker використовує образ `pgvector/pgvector:pg16`. Локально з `USE_SQLITE=True` пошук працює через Python fallback (без pgvector).
+Docker використовує образ `pgvector/pgvector:0.8.0-pg16`. Локально з `USE_SQLITE=True` пошук працює через Python fallback (без pgvector).
 
 Змінні середовища: `RAG_ENABLED`, `RAG_EMBED_MODEL`, `RAG_EMBED_DIMENSIONS`, `RAG_TOP_K`, `RAG_CHUNK_SIZE`, `RAG_MAX_FILE_SIZE` (див. `.env.example`).
 
@@ -287,7 +298,8 @@ Workspace може брати контекст з **Meilisearch Tutor/Open edX**
 |-------|-----|--------|------|
 | GET | `/api/health/` | публічний | Liveness-перевірка (та `?strict=1` для перевірки БД і Ollama) |
 | GET | `/api/health/details/` | admin | Детальний статус компонентів системи (БД, Redis, Ollama, Celery) |
-| GET | `/api/health/metrics/` | admin / Bearer | Prometheus text-експорт метрик (чати, токени, RAG, Telegram) |
+| GET | `/api/metrics/` | admin | Prometheus text-експорт метрик (чати, токени, RAG, Telegram, бекапи) |
+| GET | `/api/health/metrics/` | admin | Alias Prometheus text-експорту метрик |
 
 ### Резервні копії
 

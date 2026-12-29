@@ -17,6 +17,7 @@ KEEP_DAYS="${BACKUP_KEEP_DAYS:-14}"
 echo "[$(date -Iseconds)] backup start"
 # create_backup outputs a complete .tar.gz archive containing database dump, media/, and manifest.json
 FILENAME="$("${COMPOSE[@]}" exec -T -u appuser backend python manage.py create_backup)"
+export FILENAME
 echo "[$(date -Iseconds)] created: ${FILENAME}"
 echo "[$(date -Iseconds)] flushing expired JWT tokens"
 "${COMPOSE[@]}" exec -T -u appuser backend python manage.py flushexpiredtokens || true

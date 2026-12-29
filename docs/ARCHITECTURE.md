@@ -30,7 +30,7 @@ ZROZUMILOAI — платформа AI-помічника для навчальн
 | `frontend` | Caddy + статичний React bundle | Єдина публічна точка входу; строгий CSP та `EMBED_FRAME_ANCESTORS` |
 | `backend` | Django REST API (Gunicorn `gevent`) | Слухає лише всередині мережі Compose; виконує міграції та `ensure_admin` |
 | `worker` | Celery worker | Асинхронна індексація документів (`.txt`, `.md`, `.pdf`, `.docx`, `.html`) |
-| `beat` | Celery Beat | Періодичні задачі (щоденне очищення прострочених JWT у `token_blacklist`) |
+| `beat` | Celery Beat | Періодичні задачі (очищення прострочених JWT та retention-очищення `WorkspaceChatLog`) |
 | `telegram_poller` | Демон `run_telegram_bots` | Розподілений Redis poll lock (fail-closed) + дедуплікація `update_id` |
 | `db` | PostgreSQL 16 + `pgvector` + `pg_trgm` | Основне сховище, векторний і нечіткий пошук |
 | `redis` | Redis 7.2.7 (`BSD-3-Clause`) | Семафор слотів Ollama, кеш embeddings, брокер Celery, throttling |
@@ -39,13 +39,14 @@ ZROZUMILOAI — платформа AI-помічника для навчальн
 ## Ключові потоки даних
 
 1. **Веб-чат, Widget і Telegram:**
-   - Усі 3 канали сходяться в єдиній точці [run_chat](file:///d:/Antigravity/ZROZUMILOAI/backend/llm/chat.py), яка отримує RAG-контекст, бере слот допуску Ollama у Redis, стрімить або повертає відповідь і записує обмін у `WorkspaceChatLog` із тегом каналу (`web` / `telegram` / `widget`).
+   - Усі 3 канали сходяться в єдиній точці [run_chat](../backend/llm/chat.py), яка отримує RAG-контекст, обирає провайдера (`Ollama` або OpenAI-сумісний `vLLM`/`LiteLLM` зі SSRF-захистом), бере слот допуску Ollama у Redis (для локального Ollama), стрімить або повертає відповідь і записує обмін у `WorkspaceChatLog` із тегом каналу (`web` / `telegram` / `widget`).
    - Простоюючі DB-з'єднання звільняються перед довгим HTTP I/O (`release_idle_db_connection()`).
 2. **Гібридний RAG (RRF):**
-   - [search_workspace_context](file:///d:/Antigravity/ZROZUMILOAI/backend/workspaces/rag/search_context.py) об'єднує через Reciprocal Rank Fusion результати `pgvector` HNSW (з `iterative_scan`), PostgreSQL FTS + `pg_trgm` (українська морфологія) та опційного Meilisearch (Open edX).
+   - [search_workspace_context](../backend/workspaces/rag/search_context.py) об'єднує через Reciprocal Rank Fusion результати `pgvector` HNSW (з `iterative_scan`), PostgreSQL FTS + `pg_trgm` (українська морфологія) та опційного Meilisearch (Open edX).
 3. **Резервні копії (ACID):**
-   - [BackupService](file:///d:/Antigravity/ZROZUMILOAI/backend/backups/services.py) формує `.tar.gz` із дампом БД, `media/workspace_documents` та `manifest.json`; відновлення перевіряє path traversal, симлінки, ліміти розміру (`_BoundedReader`) й атомарно підміняє медіа-каталог.
+   - [BackupService](../backend/backups/services.py) формує `.tar.gz` із дампом БД, `media/workspace_documents` та `manifest.json`; відновлення перевіряє path traversal, симлінки, ліміти розміру (`_BoundedReader`) й атомарно підміняє медіа-каталог.
 4. **Операційний моніторинг:**
-   - `/api/health/` — швидка liveness-перевірка (БД + кеш).
-   - `/api/health/?strict=1` — сувора перевірка готовності (включно з доступністю Ollama).
+   - `/api/health/` — швидка liveness-перевірка (повертає `200`, поки доступна БД, навіть якщо `ollama` деградувала).
+   - `/api/health/?strict=1` — сувора перевірка готовності (`database`, `cache` та `ollama`).
+   - `/api/metrics/` (admin) — Prometheus text-експорт метрик.
    - Докладний runbook експлуатації: [docs/ops/vps-runbook.md](ops/vps-runbook.md).

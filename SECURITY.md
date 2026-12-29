@@ -4,8 +4,8 @@
 
 | Версія | Підтримка |
 | :--- | :--- |
-| `1.2.x` | Підтримується (оновлення безпеки та багфікси) |
-| `< 1.2.0` | Не підтримується |
+| `1.3.x` | Підтримується (оновлення безпеки та багфікси) |
+| `< 1.3.0` | Не підтримується |
 
 ## Повідомлення про вразливості
 
@@ -20,7 +20,7 @@
 
 ## Ключові заходи безпеки проєкту
 
-- **Секрети at rest:** токени Telegram-ботів та ключі Meilisearch шифруються через `HKDF-SHA256` + `Fernet` (`enc:v2:`, `FIELD_ENCRYPTION_KEY`).
+- **Секрети at rest:** токени Telegram-ботів, ключі Meilisearch та `openai_api_key` шифруються через `HKDF-SHA256` + `Fernet` (`enc:v2:`, `FIELD_ENCRYPTION_KEY`).
 - **Автентифікація:** JWT із blacklist при logout, API-ключі (`zai_...`), token-only автентифікація embed-віджета (`wt_...`) без передачі адмін-ключів у браузер.
-- **SSRF та мережа:** connect-time DNS pinning із блокуванням приватних/loopback/link-local/CGNAT IP і забороною HTTP-редиректів для Meilisearch; внутрішній backend не публікується назовні Docker-мережі.
+- **SSRF та мережа:** connect-time DNS pinning із блокуванням приватних/loopback/link-local/CGNAT IP і забороною HTTP-редиректів для Meilisearch та OpenAI-сумісного провайдера; внутрішній backend не публікується назовні Docker-мережі.
 - **CI/CD контроль:** `ruff`, `bandit`, `pip-audit`, `npm audit`, `CodeQL` (Python + JS), fail-closed перевірка ліцензій і `Trivy` + CycloneDX SBOM.

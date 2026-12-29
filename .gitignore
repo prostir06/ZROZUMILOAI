@@ -50,6 +50,9 @@ Desktop.ini
 backup/*
 !backup/.gitkeep
 *.sql
+*.sqlite3-wal
+*.sqlite3-shm
+*.sqlite3-journal
 
 # Logs
 *.log
@@ -58,10 +61,14 @@ logs/
 # Agent / Tooling local artifacts
 .superpowers/
 .worktrees
+sbom-*.cdx.json
+frontend/coverage/
 
 # Local secrets / overrides
 .env.local
 .env.*.local
+.env.prod
+.env.staging
 *.pem
 credentials.json
 service-account*.json

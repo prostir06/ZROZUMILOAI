@@ -10,6 +10,8 @@
    - `CADDY_SITE_ADDRESS=your.domain` (DNS A/AAAA на VPS)
    - `DJANGO_ALLOWED_HOSTS=your.domain,backend`
    - `CORS_ALLOWED_ORIGINS=https://your.domain` (+ LMS origins для віджета)
+   - `EMBED_FRAME_ANCESTORS='self' https://lms.your.domain` (обов'язково для `docker-compose.prod.yml`)
+   - Залиште `OLLAMA_BASE_URL` закоментованим, якщо використовуєте локальний сервіс `ollama` із Compose (щоб не підставити `localhost` усередину контейнера)
 2. Запуск:
 
 ```bash
@@ -19,9 +21,10 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 3. Моделі:
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.prod.yml exec ollama ollama pull llama3.2
+docker compose -f docker-compose.yml -f docker-compose.prod.yml exec ollama ollama pull gemma3
 docker compose -f docker-compose.yml -f docker-compose.prod.yml exec ollama ollama pull nomic-embed-text
 ```
+*(За потреби легшої моделі можна також дотягнути `llama3.2`.)*
 
 4. Перевірте TLS (Caddy) і логін адміна.
 
