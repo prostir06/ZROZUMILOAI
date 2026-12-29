@@ -1,4 +1,6 @@
+import { useState } from 'react';
 import ChatTableAnalysis from '../components/analytics/ChatTableAnalysis';
+import WorkspaceChatDetailModal from '../components/chats/WorkspaceChatDetailModal';
 import { useOptionalAuth } from '../context/AuthContext';
 import WorkspaceChatsFilters from '../components/chats/WorkspaceChatsFilters';
 import WorkspaceChatsTable, {
@@ -16,6 +18,7 @@ export { CHANNEL_META, ChannelBadge, EXPORT_FORMATS, PAGE_SIZE, useWorkspaceChat
 function WorkspaceChatsPage({ initialWorkspaces } = {}) {
   const auth = useOptionalAuth();
   const isAdmin = auth?.isAdmin ?? true;
+  const [inspectedLog, setInspectedLog] = useState(null);
   const {
     logs,
     total,
@@ -143,6 +146,7 @@ function WorkspaceChatsPage({ initialWorkspaces } = {}) {
           loading={loading}
           canPrev={canPrev}
           canNext={canNext}
+          onInspect={setInspectedLog}
           onDelete={isAdmin ? handleDelete : undefined}
           onToggleResolved={handleToggleResolved}
           resolvingIds={resolvingIds}
@@ -150,6 +154,13 @@ function WorkspaceChatsPage({ initialWorkspaces } = {}) {
           onNextPage={() => setOffset((prev) => prev + PAGE_SIZE)}
         />
       </section>
+      {inspectedLog && (
+        <WorkspaceChatDetailModal
+          log={inspectedLog}
+          workspaces={workspaces}
+          onClose={() => setInspectedLog(null)}
+        />
+      )}
     </div>
   );
 }

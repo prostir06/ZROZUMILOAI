@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../api/client';
+import { copyTextToClipboard } from '../utils/clipboard';
 
 function RegisterPage() {
   const navigate = useNavigate();
@@ -15,6 +16,7 @@ function RegisterPage() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [apiKey, setApiKey] = useState('');
+  const [copiedKey, setCopiedKey] = useState(false);
 
   const handleChange = (event) => {
     setForm({ ...form, [event.target.name]: event.target.value });
@@ -46,6 +48,17 @@ function RegisterPage() {
     }
   };
 
+  const handleCopyKey = async () => {
+    try {
+      await copyTextToClipboard(apiKey, 'Буфер обміну не підтримується браузером');
+      setCopiedKey(true);
+      setTimeout(() => setCopiedKey(false), 2000);
+    } catch (err) {
+      console.error('Failed to copy API key to clipboard:', err);
+      setError('Не вдалося скопіювати ключ до буфера обміну');
+    }
+  };
+
   if (apiKey) {
     return (
       <div className="auth-page">
@@ -54,7 +67,17 @@ function RegisterPage() {
           <p className="auth-card__subtitle">
             Збережіть API ключ — він більше не буде показаний
           </p>
-          <code className="api-key">{apiKey}</code>
+          {error && <div className="alert alert--error" role="alert">{error}</div>}
+          <div className="api-key-alert">
+            <code className="api-key">{apiKey}</code>
+            <button
+              type="button"
+              className="btn btn--ghost btn--sm"
+              onClick={handleCopyKey}
+            >
+              {copiedKey ? 'Скопійовано ✓' : 'Копіювати ключ'}
+            </button>
+          </div>
           <button type="button" className="btn btn--primary btn--full" onClick={() => navigate('/login')}>
             Перейти до входу
           </button>

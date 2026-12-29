@@ -246,4 +246,40 @@ describe('WorkspaceChatsPage RTL integration', () => {
     });
     expect(refreshHandoffCount).toHaveBeenCalledTimes(1);
   });
+
+  it('opens chat detail modal and adds question to Golden QA Set', async () => {
+    vi.spyOn(api, 'getWorkspaceChatLogs').mockResolvedValue({
+      count: 1,
+      results: [SAMPLE_LOGS[0]],
+    });
+    vi.spyOn(api, 'createWorkspaceGoldenCase').mockResolvedValue({ id: 99 });
+
+    render(<WorkspaceChatsPage initialWorkspaces={SAMPLE_WORKSPACES} />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Що таке бюджет?')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Деталі запису 101' }));
+
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByText('Деталі діалогу #101')).toBeInTheDocument();
+
+    fireEvent.change(
+      screen.getByLabelText("Очікуване ключове слово для Golden QA (необов'язково)"),
+      { target: { value: 'бюджет' } },
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Додати в Golden QA' }));
+
+    await waitFor(() => {
+      expect(api.createWorkspaceGoldenCase).toHaveBeenCalledWith(1, {
+        question: 'Що таке бюджет?',
+        expected_keyword: 'бюджет',
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole('status')).toHaveTextContent('Додано до Golden QA Set ✓');
+    });
+  });
 });

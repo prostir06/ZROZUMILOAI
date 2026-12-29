@@ -108,4 +108,28 @@ describe('RegisterPage', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Паролі не співпадають');
     expect(registerSpy).not.toHaveBeenCalled();
   });
+
+  it('copies one-time API key after successful registration', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+    vi.spyOn(api, 'register').mockResolvedValue({ api_key: 'zai_new_key_123' });
+
+    renderRegisterPage();
+    fillRequiredFields();
+    fireEvent.click(screen.getByRole('button', { name: 'Зареєструватися' }));
+
+    await waitFor(() => {
+      expect(screen.getByText('zai_new_key_123')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Копіювати ключ' }));
+
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith('zai_new_key_123');
+      expect(screen.getByRole('button', { name: 'Скопійовано ✓' })).toBeInTheDocument();
+    });
+  });
 });

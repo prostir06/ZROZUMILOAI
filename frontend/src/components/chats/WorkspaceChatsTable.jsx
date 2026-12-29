@@ -19,6 +19,7 @@ export default function WorkspaceChatsTable({
   loading,
   canPrev,
   canNext,
+  onInspect,
   onDelete,
   onToggleResolved,
   resolvingId,
@@ -76,7 +77,7 @@ export default function WorkspaceChatsTable({
               <th>Feedback</th>
               <th>Handoff</th>
               <th>Sent At</th>
-              {Boolean(onDelete) && <th aria-label="Дії" />}
+              {(Boolean(onDelete) || Boolean(onInspect)) && <th aria-label="Дії" />}
             </tr>
           </thead>
           <tbody>
@@ -121,16 +122,28 @@ export default function WorkspaceChatsTable({
                   )}
                 </td>
                 <td>{log.sent_at}</td>
-                {Boolean(onDelete) && (
+                {(Boolean(onDelete) || Boolean(onInspect)) && (
                   <td className="table__actions">
-                    <button
-                      type="button"
-                      className="btn btn--ghost btn--sm"
-                      onClick={() => onDelete(log.id)}
-                      aria-label={`Видалити запис ${log.id}`}
-                    >
-                      Видалити
-                    </button>
+                    {Boolean(onInspect) && (
+                      <button
+                        type="button"
+                        className="btn btn--ghost btn--sm"
+                        onClick={() => onInspect(log)}
+                        aria-label={`Деталі запису ${log.id}`}
+                      >
+                        Деталі
+                      </button>
+                    )}
+                    {Boolean(onDelete) && (
+                      <button
+                        type="button"
+                        className="btn btn--ghost btn--sm"
+                        onClick={() => onDelete(log.id)}
+                        aria-label={`Видалити запис ${log.id}`}
+                      >
+                        Видалити
+                      </button>
+                    )}
                   </td>
                 )}
               </tr>

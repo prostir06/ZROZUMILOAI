@@ -24,6 +24,7 @@ function UsersPage() {
   const [editingUserId, setEditingUserId] = useState(null);
   const [error, setError] = useState('');
   const [createdApiKey, setCreatedApiKey] = useState('');
+  const [copiedKey, setCopiedKey] = useState(false);
   const [form, setForm] = useState(emptyForm);
 
   const loadUsers = useCallback(async () => {
@@ -143,6 +144,8 @@ function UsersPage() {
   const handleCopyKey = async (key) => {
     try {
       await copyTextToClipboard(key, 'Буфер обміну не підтримується браузером');
+      setCopiedKey(true);
+      setTimeout(() => setCopiedKey(false), 2000);
     } catch (err) {
       console.error('Failed to copy API key to clipboard:', err);
       setError('Не вдалося скопіювати ключ до буфера обміну');
@@ -176,7 +179,7 @@ function UsersPage() {
             className="btn btn--ghost btn--sm"
             onClick={() => handleCopyKey(createdApiKey)}
           >
-            Копіювати
+            {copiedKey ? 'Скопійовано ✓' : 'Копіювати'}
           </button>
         </div>
       )}
