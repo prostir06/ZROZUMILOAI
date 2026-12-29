@@ -1,3 +1,4 @@
+import { downloadBlobResponse } from '../utils/download.js';
 import { safeJson } from '../utils/safeJson.js';
 
 export const backupApiMethods = {
@@ -40,16 +41,6 @@ export const backupApiMethods = {
       throw new Error('Не вдалося завантажити резервну копію');
     }
 
-    const blob = await response.blob();
-    const url = window.URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = filename;
-    try {
-      link.click();
-    } finally {
-      link.remove?.();
-      window.URL.revokeObjectURL(url);
-    }
+    await downloadBlobResponse(response, filename);
   },
 };

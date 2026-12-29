@@ -194,7 +194,11 @@ function ChatPage() {
         setMessages((prev) => stripTrailingEmptyAssistant(prev));
         skipSaveRef.current = false;
         if (activeChatId) {
-          refreshChats();
+          if (chatId && typeof upsertChat === 'function') {
+            upsertChat({ id: activeChatId, updated_at: new Date().toISOString() });
+          } else {
+            refreshChats();
+          }
         }
       },
     });
@@ -444,7 +448,7 @@ function ChatPage() {
           )}
           {messages.map((msg, index) => (
             <ChatMessage
-              key={`${msg.role}-${index}`}
+              key={msg.log_id ? `log-${msg.log_id}` : `${msg.role}-${index}`}
               message={msg}
               onFeedback={handleFeedback}
               onRequestHandoff={handleRequestHandoff}

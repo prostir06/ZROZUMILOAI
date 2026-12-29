@@ -60,7 +60,7 @@ export const ollamaApiMethods = {
       throw err;
     }
 
-    await this._consumeSSE(response, onChunk, signal);
+    await this._consumeSSE(response, onChunk, signal, { inactivityTimeoutMs: 90000 });
     return { abort: () => controller?.abort() };
   },
 

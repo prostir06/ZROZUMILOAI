@@ -1,3 +1,5 @@
+import { formatScorePercent } from '../../utils/format';
+
 /**
  * Formats relevance score safely into a percentage string (e.g. 85%).
  *
@@ -8,8 +10,7 @@ function formatScore(score) {
   if (typeof score !== 'number' || Number.isNaN(score)) {
     return null;
   }
-  const pct = score <= 1 ? Math.round(score * 100) : Math.round(score);
-  return `${pct}%`;
+  return formatScorePercent(score, null);
 }
 
 /**

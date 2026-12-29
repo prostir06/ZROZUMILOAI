@@ -7,7 +7,7 @@
  * Читати ReadableStream відповіді як SSE data: рядки.
  * @param {Response} response
  * @param {(data: object) => void} onChunk
- * @param {{ signal?: AbortSignal }} [options]
+ * @param {{ signal?: AbortSignal, inactivityTimeoutMs?: number }} [options]
  */
 export async function consumeSSE(response, onChunk, options = {}) {
   if (!response.body) {
@@ -18,6 +18,7 @@ export async function consumeSSE(response, onChunk, options = {}) {
   const decoder = new TextDecoder();
   let buffer = '';
   const signal = options.signal;
+  const inactivityTimeoutMs = Number(options.inactivityTimeoutMs) || 0;
 
   const abort = () => {
     // reader.cancel() returns a Promise that may reject on already-errored streams.
@@ -57,13 +58,35 @@ export async function consumeSSE(response, onChunk, options = {}) {
     onChunk(data);
   };
 
+  const readWithWatchdog = () => {
+    if (inactivityTimeoutMs <= 0) {
+      return reader.read();
+    }
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        abort();
+        reject(new Error('Час очікування відповіді вичерпано'));
+      }, inactivityTimeoutMs);
+      reader.read().then(
+        (res) => {
+          clearTimeout(timer);
+          resolve(res);
+        },
+        (err) => {
+          clearTimeout(timer);
+          reject(err);
+        },
+      );
+    });
+  };
+
   try {
     let doneReading = false;
     while (!doneReading) {
       if (signal?.aborted) {
         throw new DOMException('Aborted', 'AbortError');
       }
-      const { done, value } = await reader.read();
+      const { done, value } = await readWithWatchdog();
       if (signal?.aborted) {
         throw new DOMException('Aborted', 'AbortError');
       }

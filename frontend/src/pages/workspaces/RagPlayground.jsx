@@ -1,14 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client';
+import { formatScorePercent as sharedFormatScorePercent } from '../../utils/format';
 import '../../styles/analytics.css';
 
 const TOP_K_OPTIONS = [3, 5, 10];
 
 function formatScorePercent(score) {
-  const numeric = Number(score);
-  if (!Number.isFinite(numeric)) return '0%';
-  const normalized = numeric <= 1 ? Math.round(numeric * 100) : Math.round(numeric);
-  return `${normalized}%`;
+  return sharedFormatScorePercent(score, '0%');
 }
 
 /**

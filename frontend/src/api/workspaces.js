@@ -1,3 +1,4 @@
+import { downloadBlobResponse } from '../utils/download.js';
 import { safeJson } from '../utils/safeJson.js';
 
 function extractWorkspaceError(error, fallback) {
@@ -250,16 +251,7 @@ export const workspaceApiMethods = {
       throw new Error(error.detail || error.error || 'Не вдалося експортувати аналітику');
     }
 
-    const blob = await response.blob();
-    const disposition = response.headers.get('Content-Disposition') || '';
-    const match = disposition.match(/filename="([^"]+)"/);
     const suffix = channel && channel !== 'all' ? `${range}_${channel}` : range;
-    const filename = match?.[1] || `workspace_${workspaceId}_analytics_${suffix}.csv`;
-    const url = window.URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = filename;
-    link.click();
-    window.URL.revokeObjectURL(url);
+    await downloadBlobResponse(response, `workspace_${workspaceId}_analytics_${suffix}.csv`);
   },
 };

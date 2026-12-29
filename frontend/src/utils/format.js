@@ -22,3 +22,18 @@ export function formatBytes(bytes) {
   }
   return `${size.toFixed(1)} ${units[i]}`;
 }
+
+/**
+ * Форматувати оцінку релевантності RAG у відсотки (напр. '85%').
+ */
+export function formatScorePercent(score, fallback = '') {
+  if (score === null || score === undefined || score === '') {
+    return fallback;
+  }
+  const numeric = Number(score);
+  if (!Number.isFinite(numeric)) {
+    return fallback;
+  }
+  const normalized = numeric <= 1 ? Math.round(numeric * 100) : Math.round(numeric);
+  return `${normalized}%`;
+}

@@ -136,4 +136,27 @@ describe('consumeSSE', () => {
       }),
     ).rejects.toThrow('Callback boom');
   });
+
+  it('перериває потік по inactivityTimeoutMs при завислому reader.read()', async () => {
+    vi.useFakeTimers();
+    const cancelSpy = vi.fn().mockResolvedValue(undefined);
+    const response = {
+      body: {
+        getReader: () => ({
+          read: () => new Promise(() => {}),
+          cancel: cancelSpy,
+        }),
+      },
+    };
+
+    try {
+      const promise = consumeSSE(response, () => {}, { inactivityTimeoutMs: 500 });
+      const assertion = expect(promise).rejects.toThrow('Час очікування відповіді вичерпано');
+      await vi.advanceTimersByTimeAsync(500);
+      await assertion;
+      expect(cancelSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

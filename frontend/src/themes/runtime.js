@@ -19,7 +19,7 @@ export const baseStructure = {
   '--radius': '10px',
   '--radius-lg': '16px',
   '--glass-blur': 'blur(18px)',
-  '--color-danger': '#ef4444',
+  '--color-danger': '#dc2626',
   '--color-success': '#16a34a',
   '--color-warning': '#d97706',
 };

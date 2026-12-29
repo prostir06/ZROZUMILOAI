@@ -150,8 +150,8 @@ export class BaseApiClient {
     return response;
   }
 
-  async _consumeSSE(response, onChunk, signal = null) {
-    await consumeSSE(response, onChunk, { signal });
+  async _consumeSSE(response, onChunk, signal = null, sseOptions = {}) {
+    await consumeSSE(response, onChunk, { ...sseOptions, signal });
   }
 
   async request(path, options = {}) {

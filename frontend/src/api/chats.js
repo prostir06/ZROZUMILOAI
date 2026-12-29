@@ -1,3 +1,4 @@
+import { downloadBlobResponse } from '../utils/download.js';
 import { safeJson } from '../utils/safeJson.js';
 
 function appendChatLogFilterParams(params, {
@@ -218,19 +219,6 @@ export const chatApiMethods = {
       throw new Error(error.error || error.detail || 'Не вдалося експортувати логи чатів');
     }
 
-    const blob = await response.blob();
-    const disposition = response.headers.get('Content-Disposition') || '';
-    const match = disposition.match(/filename="([^"]+)"/);
-    const filename = match?.[1] || `workspace_chats.${format}`;
-    const urlObj = window.URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = urlObj;
-    link.download = filename;
-    try {
-      link.click();
-    } finally {
-      link.remove?.();
-      window.URL.revokeObjectURL(urlObj);
-    }
+    await downloadBlobResponse(response, `workspace_chats.${format}`);
   },
 };
