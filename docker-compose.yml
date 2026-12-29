@@ -1,6 +1,15 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
 services:
   db:
     image: pgvector/pgvector:0.8.0-pg16
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-zrozumiloai}
       POSTGRES_USER: ${POSTGRES_USER:-zrozumiloai}
@@ -19,6 +28,9 @@ services:
     # Іменований volume: після даунгрейду з Redis 7.4+ (RDB v12) зробіть
     # `docker volume rm zrozumiloai_redis_data` і підніміть стек знову.
     image: redis:7.2.7-alpine
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
     volumes:
       - redis_data:/data
     healthcheck:
@@ -30,6 +42,9 @@ services:
 
   ollama:
     image: ollama/ollama:0.9.0
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
     environment:
       OLLAMA_NUM_PARALLEL: ${OLLAMA_NUM_PARALLEL:-4}
       OLLAMA_MAX_QUEUE: ${OLLAMA_MAX_QUEUE:-512}
@@ -47,7 +62,9 @@ services:
     restart: unless-stopped
 
   backend:
+    image: zrozumiloai-backend:latest
     build: ./backend
+    logging: *default-logging
     env_file:
       - path: .env
         required: false
@@ -69,7 +86,7 @@ services:
       OLLAMA_BASE_URL: http://ollama:11434
       OLLAMA_ADMISSION_LIMIT: ${OLLAMA_ADMISSION_LIMIT:-4}
       REDIS_URL: redis://redis:6379/0
-      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/2
       CELERY_RESULT_BACKEND: redis://redis:6379/1
       CELERY_TASK_ALWAYS_EAGER: "False"
       TRUST_X_FORWARDED_FOR: "True"
@@ -109,7 +126,9 @@ services:
     restart: unless-stopped
 
   worker:
+    image: zrozumiloai-backend:latest
     build: ./backend
+    logging: *default-logging
     command: celery -A config worker -l info --concurrency=2
     env_file:
       - path: .env
@@ -126,7 +145,7 @@ services:
       OLLAMA_BASE_URL: http://ollama:11434
       OLLAMA_ADMISSION_LIMIT: ${OLLAMA_ADMISSION_LIMIT:-4}
       REDIS_URL: redis://redis:6379/0
-      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/2
       CELERY_RESULT_BACKEND: redis://redis:6379/1
       CELERY_TASK_ALWAYS_EAGER: "False"
       RAG_EMBED_MODEL: ${RAG_EMBED_MODEL:-nomic-embed-text}
@@ -157,7 +176,9 @@ services:
     restart: unless-stopped
 
   beat:
+    image: zrozumiloai-backend:latest
     build: ./backend
+    logging: *default-logging
     command: celery -A config beat -l info --schedule /tmp/celerybeat-schedule
     env_file:
       - path: .env
@@ -172,7 +193,7 @@ services:
       POSTGRES_HOST: db
       USE_SQLITE: "False"
       REDIS_URL: redis://redis:6379/0
-      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/2
       CELERY_RESULT_BACKEND: redis://redis:6379/1
       CELERY_TASK_ALWAYS_EAGER: "False"
       FIELD_ENCRYPTION_KEY: ${FIELD_ENCRYPTION_KEY:-}
@@ -196,7 +217,9 @@ services:
     restart: unless-stopped
 
   telegram_poller:
+    image: zrozumiloai-backend:latest
     build: ./backend
+    logging: *default-logging
     command: python manage.py run_telegram_bots
     env_file:
       - path: .env
@@ -232,7 +255,11 @@ services:
     restart: unless-stopped
 
   frontend:
+    image: zrozumiloai-frontend:latest
     build: ./frontend
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
     ports:
       - "${FRONTEND_HTTP_PORT:-80}:80"
     environment:

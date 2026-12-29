@@ -1,4 +1,3 @@
-backend/
 __pycache__/
 *.py[cod]
 .env
@@ -9,5 +8,9 @@ cache/
 media/
 .pytest_cache/
 .ruff_cache/
+.coverage
+htmlcov/
+requirements-dev.txt
+pyproject.toml
 *.log
 *.sqlite3*

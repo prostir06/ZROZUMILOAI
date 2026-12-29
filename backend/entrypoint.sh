@@ -41,17 +41,26 @@ fi
 WORKER_CLASS="${GUNICORN_WORKER_CLASS:-gevent}"
 WORKERS="${GUNICORN_WORKERS:-4}"
 TIMEOUT="${GUNICORN_TIMEOUT:-300}"
+GRACEFUL_TIMEOUT="${GUNICORN_GRACEFUL_TIMEOUT:-30}"
+MAX_REQUESTS="${GUNICORN_MAX_REQUESTS:-1000}"
+MAX_REQUESTS_JITTER="${GUNICORN_MAX_REQUESTS_JITTER:-100}"
 
 if [ "$WORKER_CLASS" = "gevent" ]; then
   exec gunicorn config.wsgi:application \
     --bind 0.0.0.0:8000 \
     --worker-class gevent \
     --workers "$WORKERS" \
-    --worker-connections "${GUNICORN_WORKER_CONNECTIONS:-1000}" \
-    --timeout "$TIMEOUT"
+    --worker-connections "${GUNICORN_WORKER_CONNECTIONS:-100}" \
+    --timeout "$TIMEOUT" \
+    --graceful-timeout "$GRACEFUL_TIMEOUT" \
+    --max-requests "$MAX_REQUESTS" \
+    --max-requests-jitter "$MAX_REQUESTS_JITTER"
 fi
 
 exec gunicorn config.wsgi:application \
   --bind 0.0.0.0:8000 \
   --workers "$WORKERS" \
-  --timeout "$TIMEOUT"
+  --timeout "$TIMEOUT" \
+  --graceful-timeout "$GRACEFUL_TIMEOUT" \
+  --max-requests "$MAX_REQUESTS" \
+  --max-requests-jitter "$MAX_REQUESTS_JITTER"
