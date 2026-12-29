@@ -86,3 +86,18 @@ class OllamaProviderTests(SimpleTestCase):
                 [{'role': 'user', 'content': 'Hi'}],
                 stream=False,
             )
+
+    @patch('llm.ollama_provider.OllamaService')
+    def test_timeout_raises_typed_llm_timeout_error(self, mock_service_cls):
+        from llm.base import LLMTimeoutError
+        from llm.chat import _provider_error_response
+
+        mock_service_cls.return_value.chat.side_effect = requests.Timeout('read timeout')
+        provider = OllamaProvider()
+
+        with self.assertRaises(LLMTimeoutError) as ctx:
+            provider.chat('llama3', [{'role': 'user', 'content': 'Hi'}], stream=False)
+
+        resp = _provider_error_response(ctx.exception, stream=False)
+        self.assertEqual(resp.status_code, 503)
+        self.assertEqual(resp.data, {'error': 'Час очікування відповіді LLM вичерпано'})

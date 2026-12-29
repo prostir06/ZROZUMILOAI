@@ -5,6 +5,14 @@ class LLMProviderError(Exception):
     """Помилка виклику LLM-провайдера."""
 
 
+class LLMTimeoutError(LLMProviderError):
+    """Перевищено час очікування відповіді LLM-провайдера."""
+
+
+class LLMConnectionError(LLMProviderError):
+    """Помилка мережевого з'єднання з LLM-провайдером."""
+
+
 class BaseLLMProvider:
     """Спільний контракт провайдера чату."""
 

@@ -8,40 +8,24 @@ from urllib.parse import urlparse
 
 import requests
 from django.conf import settings
-from requests.adapters import HTTPAdapter
-from urllib3.connection import HTTPConnection, HTTPSConnection
-from urllib3.connectionpool import HTTPConnectionPool, HTTPSConnectionPool
-from urllib3.exceptions import ConnectTimeoutError, NameResolutionError, NewConnectionError
-from urllib3.poolmanager import PoolManager
 from urllib3.util import connection as urllib3_conn
 
-from .base import BaseLLMProvider, LLMProviderError
+from config.ssrf import (
+    INTERNAL_SERVICE_HOSTS,
+    connect_validated_socket,
+    is_forbidden_ip,
+    make_ssrf_safe_adapter,
+)
+
+from .base import BaseLLMProvider, LLMConnectionError, LLMProviderError, LLMTimeoutError
 
 logger = logging.getLogger(__name__)
 
 _OPENAI_SESSION_LOCK = threading.Lock()
 _SHARED_OPENAI_SESSION = None
 
-_INTERNAL_SERVICE_HOSTS = frozenset({
-    'localhost',
-    'backend',
-    'db',
-    'postgres',
-    'redis',
-    'ollama',
-    'worker',
-    'telegram_poller',
-    'frontend',
-    'caddy',
-})
-
-
-def _is_forbidden_ip(ip) -> bool:
-    return (
-        not ip.is_global
-        or ip.is_multicast
-        or ip.is_unspecified
-    )
+_INTERNAL_SERVICE_HOSTS = INTERNAL_SERVICE_HOSTS
+_is_forbidden_ip = is_forbidden_ip
 
 
 def validate_openai_base_url(url: str) -> str:
@@ -118,79 +102,17 @@ def validate_openai_base_url(url: str) -> str:
 
 
 def _connect_validated_socket(conn):
-    """Резолвити DNS один раз, перевірити всі IP і підключитись до валідованого IP (без DNS rebinding)."""
-    host = conn._dns_host
-    if not getattr(settings, 'OPENAI_COMPAT_ALLOW_PRIVATE_URLS', False):
-        try:
-            addr_infos = socket.getaddrinfo(host, conn.port, type=socket.SOCK_STREAM)
-        except socket.gaierror as exc:
-            raise NameResolutionError(conn.host, conn, exc) from exc
-        if not addr_infos:
-            raise NewConnectionError(conn, f'Cannot resolve LLM host: {host}')
-
-        validated_ips = []
-        for info in addr_infos:
-            ip_str = info[4][0].split('%', 1)[0]
-            if _is_forbidden_ip(ipaddress.ip_address(ip_str)):
-                raise NewConnectionError(
-                    conn,
-                    'Підключення до забороненої IP-адреси LLM заблоковано',
-                )
-            validated_ips.append(ip_str)
-        target_host = validated_ips[0]
-    else:
-        target_host = host
-
-    try:
-        return urllib3_conn.create_connection(
-            (target_host, conn.port),
-            conn.timeout,
-            source_address=conn.source_address,
-            socket_options=conn.socket_options,
-        )
-    except socket.gaierror as exc:
-        raise NameResolutionError(conn.host, conn, exc) from exc
-    except TimeoutError as exc:
-        raise ConnectTimeoutError(
-            conn,
-            f'Connection to {conn.host} timed out. (connect timeout={conn.timeout})',
-        ) from exc
-    except OSError as exc:
-        raise NewConnectionError(conn, f'Failed to establish a new connection: {exc}') from exc
+    """Резолвити DNS один раз, перевірити всі IP і підключитись із failover."""
+    return connect_validated_socket(
+        conn,
+        allow_private_setting='OPENAI_COMPAT_ALLOW_PRIVATE_URLS',
+        service_label='LLM',
+        getaddrinfo_fn=socket.getaddrinfo,
+        create_connection_fn=urllib3_conn.create_connection,
+    )
 
 
-class _SSRFSafeHTTPConnection(HTTPConnection):
-    def _new_conn(self) -> socket.socket:
-        return _connect_validated_socket(self)
-
-
-class _SSRFSafeHTTPSConnection(HTTPSConnection):
-    def _new_conn(self) -> socket.socket:
-        return _connect_validated_socket(self)
-
-
-class _SSRFSafeHTTPPool(HTTPConnectionPool):
-    ConnectionCls = _SSRFSafeHTTPConnection
-
-
-class _SSRFSafeHTTPSPool(HTTPSConnectionPool):
-    ConnectionCls = _SSRFSafeHTTPSConnection
-
-
-class _SSRFSafeHTTPAdapter(HTTPAdapter):
-    """HTTPAdapter з connect-time SSRF-перевіркою та pinning валідованого IP."""
-
-    def init_poolmanager(self, connections, maxsize, block=False, **pool_kwargs):
-        self.poolmanager = PoolManager(
-            num_pools=connections,
-            maxsize=maxsize,
-            block=block,
-            **pool_kwargs,
-        )
-        self.poolmanager.pool_classes_by_scheme = {
-            'http': _SSRFSafeHTTPPool,
-            'https': _SSRFSafeHTTPSPool,
-        }
+_SSRFSafeHTTPAdapter = make_ssrf_safe_adapter(_connect_validated_socket)
 
 
 def _get_shared_openai_session():
@@ -313,10 +235,10 @@ class OpenAICompatibleProvider(BaseLLMProvider):
             )
         except requests.Timeout as exc:
             logger.warning('OpenAI-compat request timed out (%s)', path)
-            raise LLMProviderError('Час очікування відповіді LLM вичерпано') from exc
+            raise LLMTimeoutError('Час очікування відповіді LLM вичерпано') from exc
         except requests.RequestException as exc:
             logger.warning('OpenAI-compat transport error (%s): %s', path, type(exc).__name__)
-            raise LLMProviderError('Помилка з’єднання з LLM-сервером') from exc
+            raise LLMConnectionError('Помилка з’єднання з LLM-сервером') from exc
 
         if 300 <= response.status_code < 400:
             response.close()

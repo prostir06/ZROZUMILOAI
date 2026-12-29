@@ -38,7 +38,7 @@ from .admission import (
     mark_ollama_admitted,
     release_ollama_slot,
 )
-from .base import LLMProviderError
+from .base import LLMConnectionError, LLMProviderError, LLMTimeoutError
 from .factory import resolve_provider
 
 logger = logging.getLogger(__name__)
@@ -60,6 +60,10 @@ def _provider_error_response(exc, *, stream=False):
         or exc == 'Сервіс тимчасово недоступний через збій черги запитів.'
     ):
         message = 'Сервіс тимчасово недоступний через збій черги запитів.'
+    elif isinstance(exc, LLMTimeoutError):
+        message = 'Час очікування відповіді LLM вичерпано'
+    elif isinstance(exc, LLMConnectionError):
+        message = 'Помилка звернення до LLM-сервісу'
     elif isinstance(exc, LLMProviderError):
         raw_message = str(exc)
         if 'Час очікування відповіді LLM вичерпано' in raw_message:

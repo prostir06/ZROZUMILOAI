@@ -81,6 +81,140 @@ def handle_telegram_update(
         _process_telegram_update(bot, update, local_client)
 
 
+def _handle_unassigned_workspace(
+    token: str,
+    message: dict[str, Any] | None,
+    callback_query: dict[str, Any] | None,
+    client: TelegramClient,
+) -> None:
+    if message:
+        chat_id = message.get("chat", {}).get("id")
+        if chat_id:
+            client.send_message(
+                token,
+                chat_id,
+                "Бот наразі налаштовується адміністратором.",
+            )
+    elif callback_query:
+        cq_id = callback_query.get("id")
+        if cq_id:
+            client.answer_callback_query(
+                token,
+                cq_id,
+                text="Бот наразі налаштовується адміністратором.",
+            )
+
+
+def _handle_feedback_callback(
+    bot: TelegramBot,
+    token: str,
+    chat_id: int,
+    cq_id: str,
+    message_id: int | None,
+    data: str,
+    client: TelegramClient,
+) -> None:
+    parts = data.split(":")
+    action = ""
+    if len(parts) == 4:
+        _, log_id_str, action, sig = parts
+        try:
+            log_id = int(log_id_str)
+            expected_sig = _sign_telegram_feedback(bot.id, chat_id, log_id)
+            if not hmac.compare_digest(sig, expected_sig):
+                logger.warning(
+                    "Invalid feedback callback signature for log %s in bot %s",
+                    log_id_str,
+                    bot.id,
+                )
+            else:
+                log = WorkspaceChatLog.objects.filter(
+                    id=log_id,
+                    workspace=bot.workspace,
+                    channel="telegram",
+                ).first()
+                if log:
+                    if action in ("up", "down"):
+                        apply_feedback_fields(log, {"feedback": action})
+                    elif action == "handoff":
+                        apply_feedback_fields(log, {"needs_handoff": True})
+                    save_log_feedback(log)
+        except (ValueError, TypeError) as exc:
+            logger.warning("Invalid log_id in callback: %s", exc)
+        except Exception as exc:
+            # Log DB or feedback service errors without blocking callback response
+            logger.error(
+                "Failed to save feedback for log %s in bot %s: %s",
+                log_id_str,
+                bot.id,
+                exc,
+                exc_info=True,
+            )
+    else:
+        logger.warning("Rejected malformed/unsigned feedback callback in bot %s", bot.id)
+
+    ans_text = "Запит передано фахівцю!" if action == "handoff" else "Дякуємо за відгук!"
+    client.answer_callback_query(token, cq_id, text=ans_text)
+    if message_id:
+        client.edit_message_reply_markup(
+            token,
+            chat_id,
+            message_id,
+            reply_markup={"inline_keyboard": []},
+        )
+
+
+def _resolve_callback_query(
+    bot: TelegramBot,
+    token: str,
+    callback_query: dict[str, Any],
+    client: TelegramClient,
+) -> tuple[int, str, str, str] | None:
+    """Handle feedback/FAQ callback queries; return (chat_id, username, tg_user_label, prompt) for FAQ."""
+    cq_id = callback_query.get("id", "")
+    from_user = callback_query.get("from") or {}
+    raw_tg_username = (from_user.get("username") or "").strip()
+    raw_first_name = (from_user.get("first_name") or "").strip()
+    username = from_user.get("username") or from_user.get("first_name") or ""
+    tg_user_label = f"@{raw_tg_username}" if raw_tg_username else raw_first_name
+    msg = callback_query.get("message") or {}
+    chat_id = (msg.get("chat") or {}).get("id")
+    message_id = msg.get("message_id")
+    data = callback_query.get("data") or ""
+
+    if not chat_id:
+        return None
+
+    session = _get_or_create_session(bot, chat_id, username)
+    if not session:
+        return None
+
+    if username and session.telegram_username != username:
+        session.telegram_username = username
+        try:
+            session.save(update_fields=["telegram_username", "updated_at"])
+        except Exception as exc:
+            logger.warning("Could not update username for session %s: %s", session.id, exc)
+
+    if data.startswith("fb:"):
+        _handle_feedback_callback(bot, token, chat_id, cq_id, message_id, data, client)
+        return None
+
+    if data.startswith("faq:"):
+        client.answer_callback_query(token, cq_id)
+        try:
+            idx = int(data.split(":", 1)[1])
+            faq_list = bot.workspace.embed_faq_questions or []
+            if 0 <= idx < len(faq_list):
+                return chat_id, username, tg_user_label, faq_list[idx]
+        except (ValueError, IndexError) as exc:
+            logger.warning('Invalid Telegram FAQ callback data %r: %s', data, exc)
+        return None
+
+    client.answer_callback_query(token, cq_id)
+    return None
+
+
 def _process_telegram_update(
     bot: TelegramBot,
     update: dict[str, Any],
@@ -100,22 +234,7 @@ def _process_telegram_update(
         return
 
     if bot.workspace is None:
-        if message:
-            chat_id = message.get("chat", {}).get("id")
-            if chat_id:
-                client.send_message(
-                    token,
-                    chat_id,
-                    "Бот наразі налаштовується адміністратором.",
-                )
-        elif callback_query:
-            cq_id = callback_query.get("id")
-            if cq_id:
-                client.answer_callback_query(
-                    token,
-                    cq_id,
-                    text="Бот наразі налаштовується адміністратором.",
-                )
+        _handle_unassigned_workspace(token, message, callback_query, client)
         return
 
     # Extract user and chat info
@@ -125,99 +244,10 @@ def _process_telegram_update(
     prompt: str = ""
 
     if callback_query:
-        cq_id = callback_query.get("id", "")
-        from_user = callback_query.get("from") or {}
-        raw_tg_username = (from_user.get("username") or "").strip()
-        raw_first_name = (from_user.get("first_name") or "").strip()
-        username = from_user.get("username") or from_user.get("first_name") or ""
-        tg_user_label = f"@{raw_tg_username}" if raw_tg_username else raw_first_name
-        msg = callback_query.get("message") or {}
-        chat_id = (msg.get("chat") or {}).get("id")
-        message_id = msg.get("message_id")
-        data = callback_query.get("data") or ""
-
-        if not chat_id:
+        resolved = _resolve_callback_query(bot, token, callback_query, client)
+        if not resolved:
             return
-
-        session = _get_or_create_session(bot, chat_id, username)
-        if not session:
-            return
-
-        if username and session.telegram_username != username:
-            session.telegram_username = username
-            try:
-                session.save(update_fields=["telegram_username", "updated_at"])
-            except Exception as exc:
-                logger.warning("Could not update username for session %s: %s", session.id, exc)
-
-        # 1. Feedback action: fb:<log_id>:<action>:<sig>
-        if data.startswith("fb:"):
-            parts = data.split(":")
-            action = ""
-            if len(parts) == 4:
-                _, log_id_str, action, sig = parts
-                try:
-                    log_id = int(log_id_str)
-                    expected_sig = _sign_telegram_feedback(bot.id, chat_id, log_id)
-                    if not hmac.compare_digest(sig, expected_sig):
-                        logger.warning(
-                            "Invalid feedback callback signature for log %s in bot %s",
-                            log_id_str,
-                            bot.id,
-                        )
-                    else:
-                        log = WorkspaceChatLog.objects.filter(
-                            id=log_id,
-                            workspace=bot.workspace,
-                            channel="telegram",
-                        ).first()
-                        if log:
-                            if action in ("up", "down"):
-                                apply_feedback_fields(log, {"feedback": action})
-                            elif action == "handoff":
-                                apply_feedback_fields(log, {"needs_handoff": True})
-                            save_log_feedback(log)
-                except (ValueError, TypeError) as exc:
-                    logger.warning("Invalid log_id in callback: %s", exc)
-                except Exception as exc:
-                    # Log DB or feedback service errors without blocking callback response
-                    logger.error(
-                        "Failed to save feedback for log %s in bot %s: %s",
-                        log_id_str,
-                        bot.id,
-                        exc,
-                        exc_info=True,
-                    )
-            else:
-                logger.warning("Rejected malformed/unsigned feedback callback in bot %s", bot.id)
-
-            ans_text = "Запит передано фахівцю!" if action == "handoff" else "Дякуємо за відгук!"
-            client.answer_callback_query(token, cq_id, text=ans_text)
-            if message_id:
-                client.edit_message_reply_markup(
-                    token,
-                    chat_id,
-                    message_id,
-                    reply_markup={"inline_keyboard": []},
-                )
-            return
-
-        # 2. FAQ quick button: faq:<idx>
-        if data.startswith("faq:"):
-            client.answer_callback_query(token, cq_id)
-            try:
-                idx = int(data.split(":", 1)[1])
-                faq_list = bot.workspace.embed_faq_questions or []
-                if 0 <= idx < len(faq_list):
-                    prompt = faq_list[idx]
-                else:
-                    return
-            except (ValueError, IndexError) as exc:
-                logger.warning('Invalid Telegram FAQ callback data %r: %s', data, exc)
-                return
-        else:
-            client.answer_callback_query(token, cq_id)
-            return
+        chat_id, username, tg_user_label, prompt = resolved
 
     elif message:
         from_user = message.get("from") or {}

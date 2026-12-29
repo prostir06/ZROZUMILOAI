@@ -7,7 +7,7 @@ from rest_framework.exceptions import ValidationError
 from config.http_utils import validation_error_message
 from ollama_proxy.services import OllamaService
 
-from .base import BaseLLMProvider, LLMProviderError
+from .base import BaseLLMProvider, LLMConnectionError, LLMProviderError, LLMTimeoutError
 
 logger = logging.getLogger(__name__)
 
@@ -50,11 +50,9 @@ class OllamaProvider(BaseLLMProvider):
             raise LLMProviderError(validation_error_message(exc)) from exc
         except requests.RequestException as exc:
             logger.debug('Ollama request failed: %s', exc)
-            raise LLMProviderError(
-                'Час очікування відповіді LLM вичерпано'
-                if isinstance(exc, requests.Timeout)
-                else 'Помилка з’єднання з LLM-сервером'
-            ) from exc
+            if isinstance(exc, requests.Timeout):
+                raise LLMTimeoutError('Час очікування відповіді LLM вичерпано') from exc
+            raise LLMConnectionError('Помилка з’єднання з LLM-сервером') from exc
 
         if stream:
             return response
@@ -63,11 +61,9 @@ class OllamaProvider(BaseLLMProvider):
             return self._service.parse_json(response)
         except requests.RequestException as exc:
             logger.debug('Ollama request failed: %s', exc)
-            raise LLMProviderError(
-                'Час очікування відповіді LLM вичерпано'
-                if isinstance(exc, requests.Timeout)
-                else 'Помилка з’єднання з LLM-сервером'
-            ) from exc
+            if isinstance(exc, requests.Timeout):
+                raise LLMTimeoutError('Час очікування відповіді LLM вичерпано') from exc
+            raise LLMConnectionError('Помилка з’єднання з LLM-сервером') from exc
         finally:
             response.close()
 
