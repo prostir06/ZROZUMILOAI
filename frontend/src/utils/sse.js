@@ -63,17 +63,31 @@ export async function consumeSSE(response, onChunk, options = {}) {
       return reader.read();
     }
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
+      let timer = null;
+      const cleanup = () => {
+        if (timer !== null) {
+          clearTimeout(timer);
+          timer = null;
+        }
+        signal?.removeEventListener('abort', onAbort);
+      };
+      const onAbort = () => {
+        cleanup();
+        reject(new DOMException('Aborted', 'AbortError'));
+      };
+      timer = setTimeout(() => {
+        cleanup();
         abort();
         reject(new Error('Час очікування відповіді вичерпано'));
       }, inactivityTimeoutMs);
+      signal?.addEventListener('abort', onAbort, { once: true });
       reader.read().then(
         (res) => {
-          clearTimeout(timer);
+          cleanup();
           resolve(res);
         },
         (err) => {
-          clearTimeout(timer);
+          cleanup();
           reject(err);
         },
       );

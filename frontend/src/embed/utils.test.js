@@ -53,6 +53,13 @@ describe('formatMessageContent', () => {
       '<code class="embed__code">**literal**</code>',
     );
     expect(formatMessageContent('`**literal**`', 'assistant')).not.toContain('<strong>');
+    expect(formatMessageContent('[x](https://example.com/`foo`)', 'assistant')).not.toContain('href="https://example.com/<code');
+    expect(formatMessageContent('[Search](https://example.com/?q=**test**)', 'assistant')).toContain(
+      'href="https://example.com/?q=**test**"',
+    );
+    expect(formatMessageContent('[Wiki](https://en.wikipedia.org/wiki/Python_(lang))', 'assistant')).toContain(
+      'href="https://en.wikipedia.org/wiki/Python_(lang)"',
+    );
     expect(formatMessageContent('- Пункт 1', 'assistant')).toContain(
       '<span class="embed__bullet">• Пункт 1</span>',
     );
@@ -201,14 +208,16 @@ describe('EMBED_FAQ_QUESTIONS', () => {
 });
 
 describe('sessionStorage history helpers', () => {
-  it('формує ключ із widgetToken та openedxCourseId', () => {
-    expect(getSessionStorageKey({ widgetToken: 'wt_1', openedxCourseId: 'course-1' })).toBe(
-      'zrozumiloai_embed_history:wt_1:course-1',
-    );
+  it('формує детермінований хешований ключ без сирого widgetToken', () => {
+    const key1 = getSessionStorageKey({ widgetToken: 'wt_1', openedxCourseId: 'course-1' });
+    const key2 = getSessionStorageKey({ widgetToken: 'wt_2', openedxCourseId: 'course-1' });
+    expect(key1).toMatch(/^zrozumiloai_embed_history:[0-9a-f]+:course-1$/);
+    expect(key1).not.toContain('wt_1');
+    expect(key2).not.toBe(key1);
     expect(getSessionStorageKey({ widgetToken: '' })).toBe('');
   });
 
-  it('зберігає та завантажує історію з обмеженням у 40 повідомлень', () => {
+  it('зберігає лише { role, content } з обмеженням у 40 повідомлень', () => {
     const store = new Map();
     const mockStorage = {
       getItem: (k) => store.get(k) ?? null,
@@ -218,13 +227,33 @@ describe('sessionStorage history helpers', () => {
     const many = Array.from({ length: MAX_PERSISTED_MESSAGES + 5 }, (_, i) => ({
       role: i % 2 === 0 ? 'user' : 'assistant',
       content: `msg-${i}`,
+      feedbackToken: 'secret-fb',
+      logId: i,
     }));
     many.push({ role: 'assistant', content: '   ' });
 
     savePersistedMessages(config, many, mockStorage);
     const loaded = loadPersistedMessages(config, mockStorage);
     expect(loaded).toHaveLength(MAX_PERSISTED_MESSAGES);
-    expect(loaded[0].content).toBe('msg-5');
+    expect(loaded[0]).toEqual({ role: 'assistant', content: 'msg-5' });
+    expect(loaded[0]).not.toHaveProperty('feedbackToken');
+  });
+
+  it('безпечно обробляє заблокований sessionStorage без винятку назовні', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.stubGlobal('window', {
+      get sessionStorage() {
+        throw new Error('Blocked SecurityError');
+      },
+    });
+    try {
+      expect(loadPersistedMessages({ widgetToken: 'wt_sec' })).toEqual([]);
+      savePersistedMessages({ widgetToken: 'wt_sec' }, [{ role: 'user', content: 'hi' }]);
+      expect(warnSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.unstubAllGlobals();
+      warnSpy.mockRestore();
+    }
   });
 
   it('логує console.warn при битому JSON або помилці sessionStorage', () => {

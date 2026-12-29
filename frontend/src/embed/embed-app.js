@@ -226,6 +226,7 @@ async function handleSend(text) {
   store.setState({ typedGreeting: store.getGreetingText() });
 
   store.addMessage({ role: 'user', content });
+  savePersistedMessages(store.getState().config, store.getState().messages);
   store.setState({ isStreaming: true });
   render();
 
@@ -247,6 +248,9 @@ async function handleSend(text) {
       messages: chatMessages,
       signal: controller.signal,
       onChunk: (chunk) => {
+        if (activeStreamController !== controller) {
+          return;
+        }
         if (chunk.message?.content) {
           store.updateLastAssistantMessage((msg) => ({
             content: msg.content + chunk.message.content,
@@ -279,6 +283,9 @@ async function handleSend(text) {
       },
     });
   } catch (err) {
+    if (activeStreamController !== controller) {
+      return;
+    }
     if (err?.name === 'AbortError') {
       const lastMsg = store.getState().messages.at(-1);
       if (lastMsg?.role === 'assistant' && !lastMsg.content.trim()) {
@@ -345,6 +352,10 @@ async function applyConfig(nextConfig) {
   appliedConfigKey = configKey;
   const seq = ++configSeq;
 
+  const prevState = store.getState();
+  if (prevState.config && prevState.messages.length > 0) {
+    savePersistedMessages(prevState.config, prevState.messages);
+  }
   activeStreamController?.abort();
   activeStreamController = null;
   stopGreetingTypewriter();

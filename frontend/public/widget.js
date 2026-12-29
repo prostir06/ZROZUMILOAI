@@ -255,6 +255,9 @@
       }
     }
 
+    const listenerController = new AbortController();
+    const { signal } = listenerController;
+
     launcher.addEventListener('click', () => setOpen(!isOpen));
 
     window.addEventListener('keydown', (event) => {
@@ -262,7 +265,7 @@
         setOpen(false);
         launcher.focus();
       }
-    });
+    }, { signal });
 
     window.addEventListener('message', (event) => {
       if (event.origin !== embedOrigin || event.source !== panel.contentWindow) {
@@ -275,7 +278,7 @@
       if (event.data?.type === 'zrozumiloai-ready') {
         sendConfig();
       }
-    });
+    }, { signal });
 
     window.addEventListener('zrozumiloai-course-change', (event) => {
       const nextCourseId = String(event?.detail?.courseId || '').trim();
@@ -284,7 +287,15 @@
       }
       config.openedxCourseId = nextCourseId;
       sendConfig();
-    });
+    }, { signal });
+
+    window.ZrozumiloAIWidget = {
+      destroy() {
+        clearLoadTimeout();
+        listenerController.abort();
+        root.remove();
+      },
+    };
   }
 
   if (document.body) {

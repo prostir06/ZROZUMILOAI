@@ -114,7 +114,7 @@ export async function sendChatMessageStream({
     throw err;
   }
 
-  await consumeSSE(response, onChunk, { signal });
+  await consumeSSE(response, onChunk, { signal, inactivityTimeoutMs: 90000 });
 }
 
 /** Надіслати feedback з embed через Widget-Token. */

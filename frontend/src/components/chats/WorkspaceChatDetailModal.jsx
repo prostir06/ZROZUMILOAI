@@ -9,6 +9,8 @@ import { ChannelBadge } from './WorkspaceChatsTable';
  */
 export default function WorkspaceChatDetailModal({ log, workspaces = [], onClose }) {
   const modalRef = useRef(null);
+  const activeLogIdRef = useRef(log?.id);
+  const inFlightRef = useRef(false);
   const [addingGolden, setAddingGolden] = useState(false);
   const [goldenStatus, setGoldenStatus] = useState('');
   const [goldenError, setGoldenError] = useState('');
@@ -17,6 +19,8 @@ export default function WorkspaceChatDetailModal({ log, workspaces = [], onClose
   useDialogFocusTrap(Boolean(log), modalRef, onClose);
 
   useEffect(() => {
+    activeLogIdRef.current = log?.id;
+    inFlightRef.current = false;
     setAddingGolden(false);
     setGoldenStatus('');
     setGoldenError('');
@@ -29,13 +33,15 @@ export default function WorkspaceChatDetailModal({ log, workspaces = [], onClose
 
   const resolvedWorkspaceId =
     log.workspace_id
-    ?? workspaces.find((ws) => ws.name === log.workspace)?.id
+    ?? (log.workspace ? workspaces.find((ws) => ws.name === log.workspace)?.id : null)
     ?? null;
 
   const handleAddGolden = async () => {
-    if (!resolvedWorkspaceId || !log.prompt?.trim()) {
+    if (!resolvedWorkspaceId || !log.prompt?.trim() || inFlightRef.current || addingGolden || goldenStatus) {
       return;
     }
+    const submittedLogId = log.id;
+    inFlightRef.current = true;
     setAddingGolden(true);
     setGoldenError('');
     setGoldenStatus('');
@@ -44,12 +50,19 @@ export default function WorkspaceChatDetailModal({ log, workspaces = [], onClose
         question: log.prompt.trim().slice(0, 1000),
         expected_keyword: expectedKeyword.trim().slice(0, 255),
       });
-      setGoldenStatus('Додано до Golden QA Set ✓');
+      if (activeLogIdRef.current === submittedLogId) {
+        setGoldenStatus('Додано до Golden QA Set ✓');
+      }
     } catch (err) {
       console.error('Failed to add question to Golden QA:', err);
-      setGoldenError(err.message || 'Не вдалося додати до Golden QA');
+      if (activeLogIdRef.current === submittedLogId) {
+        setGoldenError(err.message || 'Не вдалося додати до Golden QA');
+      }
     } finally {
-      setAddingGolden(false);
+      inFlightRef.current = false;
+      if (activeLogIdRef.current === submittedLogId) {
+        setAddingGolden(false);
+      }
     }
   };
 

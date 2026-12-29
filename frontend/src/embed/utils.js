@@ -5,23 +5,37 @@ export const EMBED_GREETING = 'Вітаю! Я Помічник на платфо
 
 export const MAX_PERSISTED_MESSAGES = 40;
 
-/** Ключ sessionStorage для збереження історії діалогу за токеном і курсом. */
+/** Необоротний короткий хеш токена (FNV-1a), щоб не зберігати сирий widgetToken у ключі. */
+function _hashToken(token) {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < token.length; i += 1) {
+    hash ^= token.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16);
+}
+
+/** Ключ sessionStorage для збереження історії діалогу за хешем токена і курсом. */
 export function getSessionStorageKey(config) {
   const token = String(config?.widgetToken || '').trim();
   if (!token) {
     return '';
   }
   const courseId = String(config?.openedxCourseId || '').trim();
-  return `zrozumiloai_embed_history:${token}:${courseId}`;
+  return `zrozumiloai_embed_history:${_hashToken(token)}:${courseId}`;
 }
 
-export function loadPersistedMessages(config, storage = window.sessionStorage) {
+export function loadPersistedMessages(config, storage) {
   const key = getSessionStorageKey(config);
-  if (!key || !storage) {
+  if (!key) {
     return [];
   }
   try {
-    const raw = storage.getItem(key);
+    const targetStorage = storage === undefined ? window.sessionStorage : storage;
+    if (!targetStorage) {
+      return [];
+    }
+    const raw = targetStorage.getItem(key);
     if (!raw) {
       return [];
     }
@@ -38,16 +52,21 @@ export function loadPersistedMessages(config, storage = window.sessionStorage) {
   }
 }
 
-export function savePersistedMessages(config, messages, storage = window.sessionStorage) {
+export function savePersistedMessages(config, messages, storage) {
   const key = getSessionStorageKey(config);
-  if (!key || !storage) {
+  if (!key) {
     return;
   }
   try {
+    const targetStorage = storage === undefined ? window.sessionStorage : storage;
+    if (!targetStorage) {
+      return;
+    }
     const clean = (Array.isArray(messages) ? messages : [])
       .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim())
-      .slice(-MAX_PERSISTED_MESSAGES);
-    storage.setItem(key, JSON.stringify(clean));
+      .slice(-MAX_PERSISTED_MESSAGES)
+      .map(({ role, content }) => ({ role, content }));
+    targetStorage.setItem(key, JSON.stringify(clean));
   } catch (err) {
     console.warn('[ZrozumiloAI Embed] Не вдалося зберегти історію в sessionStorage:', err);
   }
@@ -96,7 +115,8 @@ export function formatAssistantMarkdownHtml(text) {
   if (!text) {
     return '';
   }
-  const escaped = escapeHtml(text);
+  const safeInput = String(text).replace(/[\uFFF0\uFFF1]/g, '');
+  const escaped = escapeHtml(safeInput);
   const codeTokens = [];
   const withCodePlaceholders = escaped.replace(/`([^`\n]+?)`/g, (_, code) => {
     const token = `\uFFF0CODE_${codeTokens.length}\uFFF1`;
@@ -104,14 +124,23 @@ export function formatAssistantMarkdownHtml(text) {
     return token;
   });
 
+  const linkTokens = [];
   const withLinks = withCodePlaceholders.replace(
-    /\[([^\]]+?)\]\((https?:\/\/[^\s)]+)\)/g,
-    '<a class="embed__link" href="$2" target="_blank" rel="noopener noreferrer">$1</a>',
+    /\[([^\]]+?)\]\((https?:\/\/(?:[^\s()\uFFF0\uFFF1]+|\([^\s()\uFFF0\uFFF1]*\))+)\)/g,
+    (_, label, url) => {
+      const token = `\uFFF0LINK_${linkTokens.length}\uFFF1`;
+      linkTokens.push(
+        `<a class="embed__link" href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`,
+      );
+      return token;
+    },
   );
   const withBold = withLinks.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
   const withBullets = withBold.replace(/^[-*]\s+(.+)$/gm, '<span class="embed__bullet">• $1</span>');
 
-  return withBullets.replace(/\uFFF0CODE_(\d+)\uFFF1/g, (_, idx) => codeTokens[Number(idx)] ?? '');
+  return withBullets
+    .replace(/\uFFF0LINK_(\d+)\uFFF1/g, (_, idx) => linkTokens[Number(idx)] ?? '')
+    .replace(/\uFFF0CODE_(\d+)\uFFF1/g, (_, idx) => codeTokens[Number(idx)] ?? '');
 }
 
 /** Форматування вмісту повідомлення залежно від ролі. */
