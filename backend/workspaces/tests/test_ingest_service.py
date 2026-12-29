@@ -301,6 +301,33 @@ class IngestWorkspaceDocumentTests(TestCase):
         self.assertEqual(updated_chunks[0].pk, initial_pks[0])
         self.assertEqual(updated_chunks[1].pk, initial_pks[1])
         self.assertEqual(updated_chunks[1].content, 'c1-edited')
+        self.assertAlmostEqual(updated_chunks[1].embedding[0], 0.9, places=5)
+        mock_ollama.embed_batch.assert_called_once()
+        self.assertEqual(mock_ollama.embed_batch.call_args.args[1], ['c1-edited'])
         self.assertFalse(DocumentChunk.objects.filter(pk=initial_pks[2]).exists())
+
+        # Grow from 2 to 4 chunks (tests to_create branch while preserving PKs 0..1)
+        mock_split.return_value = ['c0', 'c1-edited', 'c2-new', 'c3-new']
+        mock_ollama.embed_batch.reset_mock()
+        mock_ollama.embed_batch.return_value = [[0.4] * 768, [0.5] * 768]
+        ingest_workspace_document(self.document)
+
+        grown_chunks = list(
+            DocumentChunk.objects.filter(document=self.document).order_by('chunk_index'),
+        )
+        self.assertEqual(len(grown_chunks), 4)
+        self.assertEqual(grown_chunks[0].pk, initial_pks[0])
+        self.assertEqual(grown_chunks[1].pk, initial_pks[1])
+        self.assertEqual(grown_chunks[2].content, 'c2-new')
+        self.assertEqual(grown_chunks[3].content, 'c3-new')
+
+        # Failed re-ingest of READY document preserves READY status and all existing chunks
+        mock_ollama.embed_batch.side_effect = RuntimeError('OllamaBusy')
+        mock_split.return_value = ['c0', 'c1-edited', 'c2-new', 'c3-new', 'c4-new']
+        with self.assertRaisesRegex(RuntimeError, 'OllamaBusy'):
+            ingest_workspace_document(self.document)
+        self.document.refresh_from_db()
+        self.assertEqual(self.document.status, WorkspaceDocument.Status.READY)
+        self.assertEqual(DocumentChunk.objects.filter(document=self.document).count(), 4)
 
 

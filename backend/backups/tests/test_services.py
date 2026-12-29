@@ -1087,3 +1087,84 @@ class BackupServiceTests(TestCase):
                 res = create_scheduled_backup()
             self.assertEqual(res, {'status': 'ok', 'filename': 'backup_new.tar.gz', 'pruned': 1})
             self.assertFalse(old_backup.exists())
+
+    def test_restore_postgresql_and_stream_error_paths_and_prune_guards(self):
+        import io
+        import os
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import MagicMock
+
+        from django.core.cache import cache
+
+        from backups.engine.postgres import _sanitize_psql_stderr, _stream_restore_psql, restore_postgresql
+        from backups.tasks import _prune_old_backups, create_scheduled_backup
+
+        self.assertEqual(
+            _sanitize_psql_stderr('ERROR: syntax error\nDETAIL: secret row\nCONTEXT: line 1'),
+            'ERROR: syntax error',
+        )
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            sql_file = Path(tmp_dir) / 'dump.sql'
+            sql_file.write_text('CREATE TABLE t (id int);\n', encoding='utf-8')
+
+            stdin_buf = io.StringIO()
+            stdin_buf.close = MagicMock()
+            fake_proc = MagicMock(stdin=stdin_buf, returncode=0)
+            fake_proc.wait.return_value = 0
+
+            with patch('backups.engine.postgres.subprocess.Popen', return_value=fake_proc) as mock_popen:
+                restore_postgresql(
+                    sql_file,
+                    {'NAME': 'db', 'USER': 'u', 'PASSWORD': 'p', 'HOST': 'h', 'PORT': '5432'},
+                )
+            popen_args, popen_kwargs = mock_popen.call_args
+            self.assertIn('-q', popen_args[0])
+            self.assertIn('ON_ERROR_STOP=1', popen_args[0])
+            self.assertEqual(popen_kwargs['env']['PGPASSWORD'], 'p')
+            stdin_buf.close.assert_called_once()
+            fake_proc.wait.assert_called_once()
+            self.assertEqual(list(Path(tmp_dir).glob('.restore_tmp_*')), [])
+
+            with patch('backups.engine.postgres.subprocess.Popen', side_effect=OSError('no psql')):
+                with self.assertRaisesRegex(RuntimeError, 'psql недоступний'):
+                    _stream_restore_psql(sql_file, {'USER': 'u'}, '"u"')
+
+            err_proc = MagicMock(stdin=io.StringIO(), returncode=1)
+            err_proc.wait.return_value = 1
+            with patch('backups.engine.postgres.subprocess.Popen', return_value=err_proc):
+                with self.assertRaisesRegex(RuntimeError, 'psql завершився з помилкою'):
+                    _stream_restore_psql(sql_file, {'USER': 'u'}, '"u"')
+
+            bad_sql = Path(tmp_dir) / 'bad.sql'
+            bad_sql.write_text('\\! rm -rf /\n', encoding='utf-8')
+            bad_proc = MagicMock(stdin=io.StringIO(), returncode=0)
+            with patch('backups.engine.postgres.subprocess.Popen', return_value=bad_proc):
+                with self.assertRaisesRegex(ValueError, 'Недозволена мета-команда psql'):
+                    _stream_restore_psql(bad_sql, {'USER': 'u'}, '"u"')
+            bad_proc.kill.assert_called()
+
+            recent = Path(tmp_dir) / 'recent.tar.gz'
+            recent.write_bytes(b'new')
+            dotfile = Path(tmp_dir) / '.tmp_dump.sql'
+            dotfile.write_text('x', encoding='utf-8')
+            txtfile = Path(tmp_dir) / 'notes.txt'
+            txtfile.write_text('x', encoding='utf-8')
+            os.utime(dotfile, (1000, 1000))
+            os.utime(txtfile, (1000, 1000))
+
+            self.assertEqual(_prune_old_backups(Path(tmp_dir), 0), 0)
+            self.assertEqual(_prune_old_backups(Path(tmp_dir), 7), 0)
+            self.assertTrue(recent.exists())
+            self.assertTrue(dotfile.exists())
+            self.assertTrue(txtfile.exists())
+
+            cache.set('backups:scheduled_lock', '1', timeout=60)
+            try:
+                self.assertEqual(
+                    create_scheduled_backup(),
+                    {'status': 'skipped', 'reason': 'already_running'},
+                )
+            finally:
+                cache.delete('backups:scheduled_lock')
