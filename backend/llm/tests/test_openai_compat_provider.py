@@ -212,7 +212,9 @@ class OpenAICompatProviderTests(SimpleTestCase):
 
         self.assertTrue(provider.health())
         ok_resp.close.assert_called_once()
-        self.assertFalse(provider.health())
+        with self.assertLogs('llm.openai_compat_provider', level='DEBUG') as logs:
+            self.assertFalse(provider.health())
+        self.assertTrue(any('health check failed' in msg for msg in logs.output))
 
         stream_err_resp = MagicMock()
         stream_err_resp.iter_lines.return_value = [

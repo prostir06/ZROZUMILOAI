@@ -279,7 +279,12 @@ class OpenAICompatibleProvider(BaseLLMProvider):
             response = self._request('GET', '/models', timeout=(5.0, 5.0))
             response.close()
             return True
-        except LLMProviderError:
+        except LLMProviderError as exc:
+            logger.debug(
+                'OpenAI-compatible provider %s health check failed: %s',
+                self.provider_id,
+                exc,
+            )
             return False
 
     def chat(self, model, messages, stream=False, options=None):

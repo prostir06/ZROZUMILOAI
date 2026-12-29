@@ -356,3 +356,23 @@ class HealthDetailsAndMetricsTests(TestCase):
         mock_log_cls.objects.aggregate.assert_called_once()
         cache.delete(METRICS_CHAT_STATS_CACHE_KEY)
 
+    def test_check_backups_status_logs_and_skips_unreadable_file(self):
+        from pathlib import Path
+        from unittest.mock import MagicMock
+
+        from config.observability import check_backups_status
+
+        bad_entry = MagicMock(spec=Path)
+        bad_entry.name = 'broken.tar.gz'
+        bad_entry.is_file.return_value = True
+        bad_entry.stat.side_effect = OSError('permission denied')
+
+        with patch('config.observability.Path.is_dir', return_value=True), patch(
+            'config.observability.Path.iterdir',
+            return_value=[bad_entry],
+        ), self.assertLogs('config.observability', level='DEBUG') as logs:
+            result = check_backups_status(backup_dir='/tmp/backups')
+
+        self.assertEqual(result, {'count': 0, 'last_backup_age_sec': None})
+        self.assertTrue(any('Failed to stat backup file' in msg for msg in logs.output))
+

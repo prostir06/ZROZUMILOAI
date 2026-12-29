@@ -224,8 +224,12 @@ def record_http_status_counter(status_code: int, cache_backend=cache) -> None:
             if not cache_backend.add(key, 1, timeout=None):
                 try:
                     cache_backend.incr(key)
-                except ValueError:
-                    pass
+                except ValueError as exc:
+                    logger.debug(
+                        'Failed to increment HTTP %s counter after add race: %s',
+                        status_code,
+                        exc,
+                    )
     except Exception as exc:
         logger.debug('Failed to record HTTP %s counter: %s', status_code, exc)
 
@@ -288,7 +292,8 @@ def check_backups_status(backup_dir=None, now_fn=time.time) -> dict:
                 continue
             try:
                 mtime = entry.stat().st_mtime
-            except OSError:
+            except OSError as exc:
+                logger.debug('Failed to stat backup file %s: %s', entry, exc)
                 continue
             count += 1
             if latest_mtime is None or mtime > latest_mtime:
