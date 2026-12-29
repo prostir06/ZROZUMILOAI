@@ -30,9 +30,23 @@
     return cleaned.slice(0, 80) || 'Підтримка';
   }
 
+  /** Обчислити контрастний колір тексту (#0f172a або #fff) для hex-фону. */
+  function computeContrastColor(hexColor) {
+    let hex = String(hexColor || '').slice(1);
+    if (hex.length === 3) {
+      hex = hex.split('').map((c) => c + c).join('');
+    }
+    const r = parseInt(hex.slice(0, 2), 16) / 255;
+    const g = parseInt(hex.slice(2, 4), 16) / 255;
+    const b = parseInt(hex.slice(4, 6), 16) / 255;
+    const toLinear = (c) => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+    const lum = 0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
+    return lum > 0.35 ? '#0f172a' : '#fff';
+  }
+
   /** Монтування віджета після готовності DOM. */
   function mountWidget() {
-    const script = currentScript;
+    const script = currentScript || document.querySelector('script[data-widget-token]');
     if (!script) {
       console.error('[ZrozumiloAI] Не вдалося знайти тег script');
       return;
@@ -94,6 +108,7 @@
     const side = config.position === 'left' ? 'left' : 'right';
     const safeTitle = sanitizeTitle(config.title);
 
+    const launcherFg = computeContrastColor(config.color);
     shadow.innerHTML = `
     <style>
       :host, * { box-sizing: border-box; font-family: Inter, system-ui, sans-serif; }
@@ -107,7 +122,7 @@
         border: none;
         border-radius: 50%;
         background: ${config.color};
-        color: #fff;
+        color: ${launcherFg};
         cursor: pointer;
         box-shadow: 0 4px 20px rgba(0,0,0,0.18);
         display: flex;
@@ -116,7 +131,7 @@
         transition: transform 0.2s ease, box-shadow 0.2s ease;
       }
       .launcher:hover { transform: scale(1.05); box-shadow: 0 6px 24px rgba(0,0,0,0.22); }
-      .launcher:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+      .launcher:focus-visible { outline: 2px solid ${launcherFg}; outline-offset: 2px; }
       .launcher svg { width: 26px; height: 26px; fill: currentColor; }
       .panel {
         position: fixed;

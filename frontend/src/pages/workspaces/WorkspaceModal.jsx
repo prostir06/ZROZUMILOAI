@@ -60,6 +60,8 @@ export default function WorkspaceModal({
   newWidgetToken,
   widgetEmbedSnippet,
   widgetTokens,
+  saving = false,
+  creatingToken = false,
   handleDeleteWidgetToken,
   onDeleteWidgetToken,
   documents,
@@ -332,10 +334,10 @@ export default function WorkspaceModal({
         )}
 
         <div className="form__actions">
-          <button type="submit" className="btn btn--primary">
-            {formMode === 'edit' ? 'Зберегти' : 'Створити'}
+          <button type="submit" className="btn btn--primary" disabled={saving}>
+            {saving ? 'Збереження...' : formMode === 'edit' ? 'Зберегти' : 'Створити'}
           </button>
-          <button type="button" className="btn btn--ghost" onClick={onFormCancel}>
+          <button type="button" className="btn btn--ghost" disabled={saving} onClick={onFormCancel}>
             Скасувати
           </button>
         </div>
@@ -348,6 +350,7 @@ export default function WorkspaceModal({
           widgetTokenCourseId={widgetTokenCourseId}
           setWidgetTokenCourseId={setWidgetTokenCourseId}
           onCreateToken={onTokenCreate}
+          creatingToken={creatingToken}
           newWidgetToken={newWidgetToken}
           widgetEmbedSnippet={widgetEmbedSnippet}
           widgetTokens={widgetTokens}

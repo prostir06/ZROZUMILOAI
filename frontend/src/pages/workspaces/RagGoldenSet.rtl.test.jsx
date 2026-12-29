@@ -106,12 +106,18 @@ describe('RagGoldenSet RTL interactions', () => {
     ]);
 
     const deleteSpy = vi.spyOn(api, 'deleteWorkspaceGoldenCase').mockResolvedValue(true);
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
 
     render(<RagGoldenSet workspaceId={12} documents={[]} />);
 
     expect(await screen.findByText('Перше еталонне запитання')).toBeInTheDocument();
     const deleteButtons = screen.getAllByRole('button', { name: 'Видалити' });
     fireEvent.click(deleteButtons[0]);
+    expect(confirmSpy).toHaveBeenCalledTimes(1);
+    expect(deleteSpy).not.toHaveBeenCalled();
+
+    fireEvent.click(deleteButtons[0]);
+    expect(confirmSpy).toHaveBeenCalledTimes(2);
 
     await waitFor(() => {
       expect(deleteSpy).toHaveBeenCalledWith(12, 101);

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../api/client';
+import { useNotifications } from '../../context/NotificationContext';
 import '../../styles/analytics.css';
 
 const TOP_K_OPTIONS = [3, 5, 10];
@@ -15,6 +16,7 @@ function normalizeCasesPayload(data) {
  * Golden QA Set для перевірки регресії якості RAG-пошуку в межах workspace.
  */
 export default function RagGoldenSet({ workspaceId, documents = [] }) {
+  const { confirm } = useNotifications();
   const [cases, setCases] = useState([]);
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -141,6 +143,13 @@ export default function RagGoldenSet({ workspaceId, documents = [] }) {
 
   async function handleDelete(caseId) {
     if (deletingId !== null || running) return;
+    const confirmed = await confirm({
+      title: 'Видалити еталон',
+      message: 'Видалити цей еталонний кейс Golden QA?',
+      confirmLabel: 'Видалити',
+      danger: true,
+    });
+    if (!confirmed) return;
     const seq = requestSeqRef.current;
     setDeletingId(caseId);
     setError('');

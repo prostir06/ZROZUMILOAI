@@ -519,4 +519,24 @@ describe('embed-dom', () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it('appendAssistantText captures isNearBottom before inserting text', () => {
+    const bubble = {
+      insertAdjacentText: vi.fn(() => {
+        container.scrollHeight = 1000;
+      }),
+    };
+    const container = {
+      scrollHeight: 200,
+      scrollTop: 100,
+      clientHeight: 100,
+      querySelector: vi.fn(() => null),
+      querySelectorAll: vi.fn(() => [bubble]),
+    };
+
+    const ok = appendAssistantText(container, ' довгий фрагмент');
+    expect(ok).toBe(true);
+    expect(bubble.insertAdjacentText).toHaveBeenCalledWith('beforeend', ' довгий фрагмент');
+    expect(container.scrollTop).toBe(1000);
+  });
 });

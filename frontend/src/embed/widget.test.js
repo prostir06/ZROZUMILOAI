@@ -118,4 +118,13 @@ describe('public/widget.js', () => {
     expect(postMessageSpy).toHaveBeenCalledTimes(1);
     expect(postMessageSpy.mock.calls[0][1]).toBe('https://chat.example.com');
   });
+
+  it('uses dark contrast foreground for light launcher colors', () => {
+    mountWidgetScript({ 'data-color': '#ffffff' });
+
+    const shadow = document.getElementById('zrozumiloai-widget-root').shadowRoot;
+    const styleText = shadow.querySelector('style').textContent;
+    expect(styleText).toContain('background: #ffffff;');
+    expect(styleText).toContain('color: #0f172a;');
+  });
 });

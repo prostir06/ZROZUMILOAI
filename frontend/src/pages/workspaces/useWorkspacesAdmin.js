@@ -49,6 +49,8 @@ export function useWorkspacesAdmin({
   const [models, setModels] = useState(initialModels);
   const [telegramBots, setTelegramBots] = useState(initialTelegramBots);
   const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [creatingToken, setCreatingToken] = useState(false);
   const [, setFormModeState] = useState(initialFormMode);
   const [editingId, setEditingIdState] = useState(initialEditingId);
   const [error, setError] = useState('');
@@ -254,6 +256,7 @@ export function useWorkspacesAdmin({
     if (event?.preventDefault) {
       event.preventDefault();
     }
+    if (saving) return;
     setError('');
 
     const currentForm = formRef.current;
@@ -302,6 +305,7 @@ export function useWorkspacesAdmin({
       payload.openai_api_key = currentForm.openai_api_key.trim();
     }
 
+    setSaving(true);
     try {
       if (currentMode === 'edit') {
         await api.updateWorkspace(currentId, payload);
@@ -314,6 +318,8 @@ export function useWorkspacesAdmin({
     } catch (err) {
       console.error('Failed to save workspace:', err);
       setError(err.message || 'Помилка збереження workspace');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -346,9 +352,10 @@ export function useWorkspacesAdmin({
   };
 
   const handleCreateWidgetToken = async () => {
-    if (!editingId) return;
+    if (!editingId || creatingToken) return;
     setError('');
     setNewWidgetToken('');
+    setCreatingToken(true);
     try {
       const data = await api.createWidgetToken(
         editingId,
@@ -362,6 +369,8 @@ export function useWorkspacesAdmin({
     } catch (err) {
       console.error('Failed to create widget token:', err);
       setError(err.message || 'Помилка створення widget token');
+    } finally {
+      setCreatingToken(false);
     }
   };
 
@@ -443,6 +452,8 @@ export function useWorkspacesAdmin({
     documents,
     setDocuments,
     uploadingDocument,
+    saving,
+    creatingToken,
     ragStats,
     loadData,
     loadWidgetTokens,

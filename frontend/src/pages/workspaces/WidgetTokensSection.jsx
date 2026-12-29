@@ -7,6 +7,7 @@ export default function WidgetTokensSection({
   widgetTokenCourseId,
   setWidgetTokenCourseId,
   onCreateToken,
+  creatingToken = false,
   newWidgetToken,
   widgetEmbedSnippet,
   widgetTokens,
@@ -48,8 +49,8 @@ export default function WidgetTokensSection({
           />
         </div>
         <div className="form__group form__group--end">
-          <button type="submit" className="btn btn--primary">
-            Створити token
+          <button type="submit" className="btn btn--primary" disabled={creatingToken}>
+            {creatingToken ? 'Створення...' : 'Створити token'}
           </button>
         </div>
       </form>

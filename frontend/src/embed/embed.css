@@ -177,7 +177,7 @@ body {
 .embed__message--user {
   align-self: flex-end;
   background: var(--color-user);
-  color: #fff;
+  color: var(--color-on-primary, #fff);
   border-bottom-right-radius: 4px;
 }
 

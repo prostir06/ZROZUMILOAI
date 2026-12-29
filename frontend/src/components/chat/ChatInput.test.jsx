@@ -110,4 +110,23 @@ describe('ChatInput', () => {
       expect(consoleSpy).toHaveBeenCalledWith('Error in onStop handler:', stopErr);
     });
   });
+
+  it('does not submit on Enter while IME composition is active', () => {
+    const onSubmit = vi.fn();
+    render(
+      <ChatInput
+        input="Привіт"
+        setInput={() => {}}
+        onSubmit={onSubmit}
+        onStop={() => {}}
+      />,
+    );
+
+    const textarea = screen.getByPlaceholderText('Введіть повідомлення...');
+    fireEvent.keyDown(textarea, { key: 'Enter', isComposing: true });
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(textarea, { key: 'Enter', keyCode: 229 });
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
 });

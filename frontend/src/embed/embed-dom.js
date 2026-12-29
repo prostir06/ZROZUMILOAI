@@ -228,8 +228,9 @@ export function appendAssistantText(container, text) {
   if (!last) {
     return false;
   }
+  const shouldScroll = isNearBottom(container);
   last.insertAdjacentText('beforeend', text);
-  if (isNearBottom(container)) {
+  if (shouldScroll) {
     scrollToBottom(container);
   }
   return true;

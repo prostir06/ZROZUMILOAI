@@ -70,7 +70,13 @@ export default function ChatInput({
   }, [onStop]);
 
   const handleKeyDown = useCallback((e) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+    if (
+      e.key === 'Enter' &&
+      !e.shiftKey &&
+      !e.nativeEvent?.isComposing &&
+      !e.isComposing &&
+      e.keyCode !== 229
+    ) {
       e.preventDefault();
       handleSubmit(e);
     }

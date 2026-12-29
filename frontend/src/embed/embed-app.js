@@ -391,6 +391,13 @@ function notifyReady() {
   window.parent.postMessage({ type: 'zrozumiloai-ready' }, '*');
 }
 
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') {
+    const targetOrigin = store.getState().trustedOrigin || '*';
+    window.parent.postMessage({ type: 'zrozumiloai-close' }, targetOrigin);
+  }
+});
+
 notifyReady();
 render();
 
