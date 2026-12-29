@@ -92,7 +92,7 @@ class WorkspaceChatLog(models.Model):
             models.Index(fields=['workspace', 'is_resolved']),
             models.Index(fields=['workspace', 'needs_handoff', 'is_resolved']),
             models.Index(fields=['workspace', 'channel']),
-            models.Index(fields=['workspace', 'feedback']),
+            models.Index(fields=['workspace', 'feedback'], name='chats_works_workspa_f2a8b1_idx'),
         ]
 
     def __str__(self):

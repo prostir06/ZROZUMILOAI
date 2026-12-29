@@ -123,6 +123,7 @@ class ResolveProviderTests(SimpleTestCase):
         from llm.factory import invalidate_models_list_cache
 
         invalidate_models_list_cache()
+        mock_provider_cls.provider_id = 'ollama'
         mock_provider_cls.return_value.list_models.return_value = {
             'models': [{'name': 'llama3'}],
         }
