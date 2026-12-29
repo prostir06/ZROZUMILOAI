@@ -155,5 +155,30 @@ describe('public/widget.js', () => {
       type: 'zrozumiloai-config',
       config: expect.objectContaining({ openedxCourseId: 'course-v1:New+2' }),
     });
+
+    // No-op when identical courseId arrives
+    window.dispatchEvent(
+      new CustomEvent('zrozumiloai-course-change', {
+        detail: { courseId: 'course-v1:New+2' },
+      }),
+    );
+    expect(postMessageSpy).toHaveBeenCalledTimes(1);
+
+    // destroy() removes root and stops listeners
+    window.ZrozumiloAIWidget.destroy();
+    expect(document.getElementById('zrozumiloai-widget-root')).toBeNull();
+    window.dispatchEvent(
+      new CustomEvent('zrozumiloai-course-change', {
+        detail: { courseId: 'course-v1:Another+3' },
+      }),
+    );
+    expect(postMessageSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses light contrast foreground for dark launcher colors', () => {
+    mountWidgetScript({ 'data-color': '#111' });
+    const shadow = document.getElementById('zrozumiloai-widget-root').shadowRoot;
+    const styleText = shadow.querySelector('style').textContent;
+    expect(styleText).toContain('color: #fff;');
   });
 });

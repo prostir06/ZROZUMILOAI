@@ -311,4 +311,40 @@ describe('WorkspaceChatsPage RTL integration', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     errSpy.mockRestore();
   });
+
+  it('prevents double-submit on Golden QA button and hides action when prompt is blank', async () => {
+    let resolveReq;
+    const pendingPromise = new Promise((resolve) => {
+      resolveReq = resolve;
+    });
+    vi.spyOn(api, 'getWorkspaceChatLogs').mockResolvedValue({
+      count: 2,
+      results: [
+        SAMPLE_LOGS[0],
+        { ...SAMPLE_LOGS[1], id: 202, prompt: '   ' },
+      ],
+    });
+    const goldenSpy = vi.spyOn(api, 'createWorkspaceGoldenCase').mockReturnValue(pendingPromise);
+
+    render(<WorkspaceChatsPage initialWorkspaces={SAMPLE_WORKSPACES} />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Що таке бюджет?')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Деталі запису 101' }));
+    const addBtn = screen.getByRole('button', { name: 'Додати в Golden QA' });
+    fireEvent.click(addBtn);
+    fireEvent.click(addBtn);
+
+    expect(goldenSpy).toHaveBeenCalledTimes(1);
+    resolveReq({ id: 500 });
+    await waitFor(() => {
+      expect(screen.getByRole('status')).toHaveTextContent('Додано до Golden QA Set ✓');
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Закрити' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Деталі запису 202' }));
+    expect(screen.queryByRole('button', { name: 'Додати в Golden QA' })).not.toBeInTheDocument();
+  });
 });
