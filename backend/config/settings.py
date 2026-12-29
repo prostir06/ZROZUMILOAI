@@ -201,7 +201,7 @@ SPECTACULAR_SETTINGS = {
         'REST API for ZROZUMILOAI AI assistant control panel, '
         'RAG, Telegram bots, and Open edX widget.'
     ),
-    'VERSION': '1.3.1',
+    'VERSION': '1.4.0',
     'SERVE_INCLUDE_SCHEMA': False,
     'SERVE_PERMISSIONS': ['rest_framework.permissions.IsAdminUser'],
 }

@@ -4,6 +4,26 @@
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-29
+
+### Added
+- **UX для кураторів і адміністраторів (`WorkspaceChatDetailModal.jsx`, `UsersPage.jsx`, `RegisterPage.jsx`)**: модальне вікно перегляду повного діалогу (`prompt`/`response`) з 1-кліковим додаванням запитання до Golden QA Set, візуальним фідбеком копіювання API-ключа (`Скопійовано ✓`) і кнопкою копіювання ключа після реєстрації.
+- **Embed Widget v2 та Open edX MFE (`embed/utils.js`, `embed-app.js`, `widget.js`, `footer-plugin.example.jsx`)**: безпечне форматування Markdown (inline `<code>`, `**bold**`, `http(s)://` посилання з підтримкою дужок у URL, списки `• `), збереження історії в `sessionStorage` за хешованим ключем токена та курсом, динамічна синхронізація `courseId` через подію `zrozumiloai-course-change` і `window.ZrozumiloAIWidget.destroy()`.
+- **Telegram Webhook, Celery-доставка та retention (`workspaces/telegram/webhook_views.py`, `tasks.py`, `chats/tasks.py`)**: неблокуючий webhook-ендпоінт із `ScopedRateThrottle`, лімітом тіла `128 KiB`, дедуплікацією `update_id`, прокиданням `request_id` у Celery-воркер і політикою очищення старих `TelegramChatSession`.
+- **Планові бекапи та потоковий restore (`backups/tasks.py`, `backups/engine/postgres.py`)**: Celery-задача `create_scheduled_backup` із розподіленим lock і ротацією архівів, а також потокове відновлення PostgreSQL через `stdin` `psql` без дублювання SQL-файлу на диску.
+- **Якість коду та тестування (`eslint.config.js`, `playwright.config.js`)**: розширено ESLint (`--max-warnings=0`) на `public/widget.js` та `e2e/`, додано мобільний профіль `mobile-chromium` (`Pixel 5`) і скрипт `npm run test:e2e:mobile`.
+
+### Changed
+- **Інкрементальний RAG re-ingest (`workspaces/rag/ingest.py`)**: diff-оновлення `DocumentChunk` за `content_hash` із збереженням PK незмінних чанків, легковаговим `.values()` без повторного читання 768-float векторів під `select_for_update()` та збереженням `READY`-чанків при збої повторної індексації.
+- **Продуктивність, інфраструктура та архітектура (`ssrf.py`, `observability.py`, `docker-compose.yml`, `ci.yml`)**: спільний SSRF-безпечний HTTP-транспорт, типізовані помилки LLM, оновлення `gunicorn==23.0.0`, індекс `WorkspaceChatLog.feedback`, кешування списку моделей і Prometheus-метрик, розділення Redis DB (cache/results/broker), `no-new-privileges:true` і ротація логів у Docker, кешування Buildx/Playwright у CI.
+
+### Fixed
+- **Безпека та надійність**: усунуто pipe deadlock, приховування `BrokenPipeError` і ризик `\!`-метакоманд у `_stream_restore_psql`, захищено `sessionStorage` від `SecurityError` у cross-origin iframe, виправлено `href` attribute breakout у Markdown-парсері embed-віджета, додано `inactivityTimeoutMs: 90000` SSE watchdog і захист від витоку таймерів/подвійного сабміту.
+- **Логіка й UI (`/ui-code-review`, `/review-full`)**: виправлено фільтр `workspace_id` у `WorkspaceChatLogAnalysisView`, врахування `TELEGRAM_CHAT_SLOT_WAIT_SECONDS=0`, TOCTOU при очищенні Telegram-сесій, а також оформлення `WorkspaceChatDetailModal`, `role="alert"` у `renderStatus`, `44×44px` touch-targets і `100dvh` у мобільному віджеті.
+
+### Tests
+- Розширено покриття до **724** backend-тестів та **460** frontend-тестів (**75** файлів) з перевірками граничних і негативних сценаріїв.
+
 ## [1.3.1] - 2026-12-27
 
 ### Fixed
