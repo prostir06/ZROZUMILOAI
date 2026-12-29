@@ -1,4 +1,5 @@
 """API views for saved chats."""
+from django.db.models import Q
 from rest_framework import generics, permissions
 
 from config.pagination import OptionalLimitOffsetPagination
@@ -13,7 +14,7 @@ def get_user_chat_queryset(user):
     queryset = Chat.objects.filter(user=user)
     if not user.is_staff:
         workspace_ids = get_user_workspaces(user).values_list('id', flat=True)
-        queryset = queryset.filter(workspace_id__in=workspace_ids)
+        queryset = queryset.filter(Q(workspace_id__in=workspace_ids) | Q(workspace__isnull=True))
     return queryset
 
 

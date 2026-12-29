@@ -86,6 +86,7 @@ def _search_hybrid_lists(workspace, query, top_k, course_id, diagnostics=None):
     """Послідовно отримати internal + Meili (для RRF; без ThreadPool під gevent)."""
     from .meilisearch_search import search_openedx_meilisearch
 
+    candidate_k = min(max(int(top_k) * 4, 20), 60)
     internal = []
     meili = []
     try:
@@ -93,7 +94,7 @@ def _search_hybrid_lists(workspace, query, top_k, course_id, diagnostics=None):
             search_workspace_documents(
                 workspace,
                 query,
-                top_k=top_k,
+                top_k=candidate_k,
                 diagnostics=diagnostics,
             )
             or []
@@ -104,7 +105,7 @@ def _search_hybrid_lists(workspace, query, top_k, course_id, diagnostics=None):
         meili = search_openedx_meilisearch(
             workspace,
             query,
-            top_k=top_k,
+            top_k=candidate_k,
             course_id=course_id,
         ) or []
     except Exception as exc:
@@ -123,6 +124,7 @@ def search_workspace_documents(workspace, query, top_k=None, diagnostics=None):
         return []
 
     top_k = top_k or settings.RAG_TOP_K
+    candidate_k = min(max(int(top_k) * 4, 20), 60)
     query_text = query.strip()
 
     vector_results = []
@@ -133,9 +135,9 @@ def search_workspace_documents(workspace, query, top_k=None, diagnostics=None):
         )
         if query_vector:
             if uses_pgvector():
-                vector_results = search_with_pgvector(workspace, query_vector, top_k) or []
+                vector_results = search_with_pgvector(workspace, query_vector, candidate_k) or []
             else:
-                vector_results = search_with_python(workspace, query_vector, top_k) or []
+                vector_results = search_with_python(workspace, query_vector, candidate_k) or []
         elif isinstance(diagnostics, dict):
             diagnostics['vector_skipped'] = True
     except Exception as exc:
@@ -144,9 +146,10 @@ def search_workspace_documents(workspace, query, top_k=None, diagnostics=None):
         if isinstance(diagnostics, dict):
             diagnostics['vector_skipped'] = True
 
+    text_k = candidate_k if vector_results else top_k
     text_results = []
     try:
-        text_results = search_with_fulltext(workspace, query_text, top_k=top_k) or []
+        text_results = search_with_fulltext(workspace, query_text, top_k=text_k) or []
     except Exception as exc:
         logger.exception('RAG fulltext search failed: %s', exc)
         text_results = []

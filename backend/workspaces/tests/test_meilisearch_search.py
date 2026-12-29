@@ -286,3 +286,35 @@ class MeilisearchSearchTests(SimpleTestCase):
     def test_search_skipped_for_internal_source(self):
         workspace = Workspace(search_source=Workspace.SearchSource.INTERNAL)
         self.assertEqual(search_openedx_meilisearch(workspace, 'test'), [])
+
+    @override_settings(MEILISEARCH_ALLOW_PRIVATE_URLS=True)
+    @patch('workspaces.rag.meilisearch_http.meilisearch.Client')
+    def test_invalid_course_id_fails_closed_without_querying_meilisearch(self, mock_client_cls):
+        workspace = Workspace(
+            search_source=Workspace.SearchSource.MEILISEARCH,
+            meilisearch_url='https://meilisearch.local.openedx.io',
+            meilisearch_api_key='test-key',
+            meilisearch_index_prefix='tutor_',
+            meilisearch_indexes=['course_info'],
+            meilisearch_course_id='course-v1:bad id with spaces',
+        )
+
+        results = search_openedx_meilisearch(workspace, 'demo course', top_k=3)
+
+        self.assertEqual(results, [])
+        mock_client_cls.assert_not_called()
+
+    def test_serializers_reject_invalid_course_id(self):
+        from workspaces.serializers import WidgetTokenCreateSerializer, WorkspaceSerializer
+
+        ws_ser = WorkspaceSerializer(
+            data={'name': 'Test WS', 'meilisearch_course_id': 'bad course id!'},
+        )
+        self.assertFalse(ws_ser.is_valid())
+        self.assertIn('meilisearch_course_id', ws_ser.errors)
+
+        tok_ser = WidgetTokenCreateSerializer(
+            data={'label': 'Tok', 'openedx_course_id': 'x" OR 1=1'},
+        )
+        self.assertFalse(tok_ser.is_valid())
+        self.assertIn('openedx_course_id', tok_ser.errors)

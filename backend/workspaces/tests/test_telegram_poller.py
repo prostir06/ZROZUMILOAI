@@ -205,6 +205,8 @@ class TelegramPollerTests(TransactionTestCase):
             w2 = manager.workers[bot2.id][0]
             self.assertIsNot(w1.client, w2.client)
             self.assertIsNot(w1.client.session, w2.client.session)
+            self.assertTrue(w1._owns_client)
+            self.assertTrue(w2._owns_client)
         manager.stop()
 
     def test_touch_heartbeat_publishes_timestamp_to_cache(self):

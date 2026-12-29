@@ -110,6 +110,12 @@ def search_openedx_meilisearch(workspace, query, top_k=None, course_id=None):
         (course_id or '').strip()
         or (workspace.meilisearch_course_id or '').strip()
     )
+    if effective_course_id and sanitize_meilisearch_course_id(effective_course_id) is None:
+        logger.warning(
+            'Invalid Meilisearch course_id rejected (fail-closed) for workspace %s',
+            workspace.pk,
+        )
+        return []
 
     try:
         # Meilisearch Python SDK очікує timeout у секундах.

@@ -101,6 +101,7 @@ class AdminCreateUserSerializer(serializers.ModelSerializer):
             'first_name',
             'last_name',
             'is_staff',
+            'is_active',
         )
 
     def validate_password(self, value):
@@ -136,6 +137,7 @@ class AdminUpdateUserSerializer(serializers.ModelSerializer):
             'first_name',
             'last_name',
             'is_staff',
+            'is_active',
         )
 
     def validate_password(self, value):

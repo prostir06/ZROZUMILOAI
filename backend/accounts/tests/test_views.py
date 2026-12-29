@@ -422,3 +422,24 @@ class AuthThrottleAndAdminResetTests(APITestCase):
         )
         self.assertEqual(res.status_code, status.HTTP_200_OK)
         self.assertTrue(BlacklistedToken.objects.filter(token=tok).exists())
+
+    def test_admin_can_deactivate_user_but_cannot_deactivate_last_superuser(self):
+        self.client.force_authenticate(user=self.admin)
+
+        res_user = self.client.patch(
+            reverse('user_delete', kwargs={'user_id': self.user.pk}),
+            {'is_active': False},
+            format='json',
+        )
+        self.assertEqual(res_user.status_code, status.HTTP_200_OK)
+        self.user.refresh_from_db()
+        self.assertFalse(self.user.is_active)
+
+        res_self = self.client.patch(
+            reverse('user_delete', kwargs={'user_id': self.admin.pk}),
+            {'is_active': False},
+            format='json',
+        )
+        self.assertEqual(res_self.status_code, status.HTTP_400_BAD_REQUEST)
+        self.admin.refresh_from_db()
+        self.assertTrue(self.admin.is_active)

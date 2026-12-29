@@ -447,3 +447,37 @@ class TestPgvectorRealDatabaseIsolation(TestCase):
         self.assertEqual(len(results), 1)
         self.assertEqual(results[0]['document_name'], 'a_ready.txt')
         self.assertEqual(results[0]['content'], 'Allowed A ready chunk')
+
+    @unittest.skipUnless(connection.vendor == 'postgresql', 'Requires PostgreSQL FTS GIN index')
+    def test_fts_gin_index_matches_coalesce_expression_and_returns_hits(self):
+        from django.conf import settings
+
+        from workspaces.models import Workspace, WorkspaceDocument
+        from workspaces.rag.text_search import search_with_fulltext
+
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT indexdef FROM pg_indexes WHERE indexname = 'chunk_content_fts_gin_idx';"
+            )
+            row = cursor.fetchone()
+        self.assertIsNotNone(row)
+        self.assertIn('coalesce(content', row[0].lower())
+
+        ws = Workspace.objects.create(name='PgFtsWS', model_names=['llama3'])
+        doc = WorkspaceDocument.objects.create(
+            workspace=ws,
+            original_filename='syllabus.txt',
+            status=WorkspaceDocument.Status.READY,
+            file_size=64,
+        )
+        DocumentChunk.objects.create(
+            workspace=ws,
+            document=doc,
+            chunk_index=0,
+            content='Дедлайн здачі лабораторної роботи встановлюється викладачем.',
+            embedding=[0.0] * settings.RAG_EMBED_DIMENSIONS,
+        )
+
+        hits = search_with_fulltext(ws, 'дедлайн лабораторної', top_k=3)
+        self.assertEqual(len(hits), 1)
+        self.assertEqual(hits[0]['document_name'], 'syllabus.txt')

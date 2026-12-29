@@ -18,7 +18,9 @@ from llm.admission import (
     release_ollama_slot,
 )
 from llm.base import LLMProviderError
+from llm.factory import resolve_provider
 from llm.ollama_provider import OllamaProvider
+from workspaces.models import Workspace
 from workspaces.permissions import (
     IsAdminOrCurator,
     can_manage_workspace,
@@ -254,22 +256,47 @@ class WorkspaceChatLogAnalysisView(APIView):
             return Response(analyze_chat_table(logs, provider=None, model=''))
 
         release_idle_db_connection()
-        provider = OllamaProvider()
+        target_workspace = None
+        raw_ws_id = params.get('workspace')
+        if raw_ws_id not in (None, ''):
+            try:
+                target_workspace = get_manageable_workspaces(request.user).filter(
+                    pk=int(raw_ws_id),
+                ).first()
+            except (TypeError, ValueError):
+                target_workspace = None
+
+        use_openai_compat = (
+            target_workspace is not None
+            and target_workspace.llm_provider == Workspace.LLMProvider.OPENAI_COMPAT
+        )
         try:
+            provider = resolve_provider(target_workspace) if use_openai_compat else OllamaProvider()
             listed = provider.list_models().get('models', [])
-        except Exception as exc:
-            logger.warning('Ollama models unavailable for table analysis: %s', exc, exc_info=True)
+        except (LLMProviderError, requests.RequestException, ValueError) as exc:
+            logger.warning('LLM models unavailable for table analysis: %s', exc, exc_info=True)
             return Response(
-                {'error': 'Ollama недоступний'},
+                {'error': 'LLM-сервер недоступний' if use_openai_compat else 'Ollama недоступний'},
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
 
         model = pick_chat_model(listed)
         if not model:
             return Response(
-                {'error': 'Немає локальної чат-моделі'},
+                {'error': 'Немає доступної чат-моделі' if use_openai_compat else 'Немає локальної чат-моделі'},
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
+
+        if use_openai_compat:
+            try:
+                data = analyze_chat_table(logs, provider, model)
+            except (LLMProviderError, requests.RequestException) as exc:
+                logger.warning('Chat table analysis failed: %s', exc, exc_info=True)
+                return Response(
+                    {'error': 'Не вдалося проаналізувати таблицю'},
+                    status=status.HTTP_503_SERVICE_UNAVAILABLE,
+                )
+            return Response(data)
 
         token = None
         try:

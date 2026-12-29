@@ -320,7 +320,7 @@ class TelegramBotManager:
                     worker = TelegramBotWorker(
                         bot_id=bot.id,
                         stop_event=stop_event,
-                        client=self._shared_client or TelegramClient(),
+                        client=self._shared_client,
                     )
                     worker.start()
                     self.workers[bot_id] = (worker, stop_event, bot.encrypted_token)

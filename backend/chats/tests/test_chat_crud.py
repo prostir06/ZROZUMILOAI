@@ -207,3 +207,22 @@ class ChatCrudTests(APITestCase):
         self.assertEqual(resp.status_code, status.HTTP_404_NOT_FOUND)
         chat_a.refresh_from_db()
         self.assertFalse(chat_a.is_pinned)
+
+    def test_user_keeps_access_to_own_chat_after_workspace_deleted(self):
+        chat_a = Chat.objects.create(
+            user=self.user_a,
+            workspace=self.ws_a,
+            title='Осиротілий чат',
+            model='llama3',
+        )
+        self.ws_a.delete()
+        chat_a.refresh_from_db()
+        self.assertIsNone(chat_a.workspace)
+
+        self.client.force_authenticate(user=self.user_a)
+        list_resp = self.client.get(reverse('chat_list_create'))
+        self.assertEqual(list_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual([item['id'] for item in list_resp.data], [chat_a.pk])
+
+        detail_resp = self.client.get(reverse('chat_detail', kwargs={'chat_id': chat_a.pk}))
+        self.assertEqual(detail_resp.status_code, status.HTTP_200_OK)

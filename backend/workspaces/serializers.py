@@ -151,6 +151,16 @@ class WorkspaceSerializer(
     def get_openai_api_key_set(self, obj) -> bool:
         return bool(obj.openai_api_key)
 
+    def validate_meilisearch_course_id(self, value):
+        from .rag.meilisearch_openedx import sanitize_meilisearch_course_id
+
+        cleaned = (value or '').strip()
+        if cleaned and sanitize_meilisearch_course_id(cleaned) is None:
+            raise serializers.ValidationError(
+                'Некоректний формат course_id (дозволені латинські літери, цифри та : _ + - . /)',
+            )
+        return cleaned
+
     def validate_model_names(self, value):
         cleaned = []
         seen = set()
@@ -455,6 +465,16 @@ class WidgetTokenCreateSerializer(serializers.Serializer):
         required=False,
         allow_blank=True,
     )
+
+    def validate_openedx_course_id(self, value):
+        from .rag.meilisearch_openedx import sanitize_meilisearch_course_id
+
+        cleaned = (value or '').strip()
+        if cleaned and sanitize_meilisearch_course_id(cleaned) is None:
+            raise serializers.ValidationError(
+                'Некоректний формат course_id (дозволені латинські літери, цифри та : _ + - . /)',
+            )
+        return cleaned
 
 
 class WidgetTokenCreateResponseSerializer(WidgetTokenSerializer):

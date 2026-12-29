@@ -69,7 +69,7 @@ def search_with_fulltext(workspace, query, top_k=None):
                 TrigramWordSimilarity,
             )
 
-            search_query = SearchQuery(query_str, config='simple')
+            search_query = SearchQuery(query_str, config='simple', search_type='websearch')
             search_vector = SearchVector('content', config='simple')
             chunks = (
                 DocumentChunk.objects.filter(

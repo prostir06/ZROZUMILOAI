@@ -218,7 +218,7 @@ class HybridSearchWorkspaceDocumentsTests(TestCase):
         results = search_workspace_documents(self.workspace, 'test query', top_k=3)
 
         mock_python.assert_called_once()
-        mock_fulltext.assert_called_once_with(self.workspace, 'test query', top_k=3)
+        mock_fulltext.assert_called_once_with(self.workspace, 'test query', top_k=20)
         self.assertEqual(len(results), 3)
         # Multi-hit item A should be ranked #1
         self.assertEqual(results[0]['content'], 'Chunk A')
