@@ -230,7 +230,7 @@ class TelegramClient:
         except Exception as exc:
             safe_err = redact_telegram_token(str(exc), token)
             logger.warning("Failed to call setWebhook: %s", safe_err)
-            return {"ok": False, "description": safe_err}
+            return {"ok": False, "description": "Помилка мережі Telegram"}
 
     def delete_webhook(
         self,
@@ -247,4 +247,4 @@ class TelegramClient:
         except Exception as exc:
             safe_err = redact_telegram_token(str(exc), token)
             logger.warning("Failed to call deleteWebhook: %s", safe_err)
-            return {"ok": False, "description": safe_err}
+            return {"ok": False, "description": "Помилка мережі Telegram"}

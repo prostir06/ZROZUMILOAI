@@ -125,11 +125,18 @@ class TelegramBotViewSet(viewsets.ModelViewSet):
                 )
             return Response(self.get_serializer(bot).data)
 
-        error_msg = (
-            (res.get('description') if isinstance(res, dict) else None)
-            or 'Не вдалося зареєструвати Telegram Webhook'
+        logger.warning(
+            'Failed to register webhook for bot %s: %s',
+            bot.id,
+            redact_telegram_token(
+                str(res.get('description') if isinstance(res, dict) else ''),
+                token,
+            ),
         )
-        return Response({'error': error_msg}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(
+            {'error': 'Не вдалося зареєструвати Telegram Webhook'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
 
     @action(detail=True, methods=['post'], url_path='delete-webhook')
     def delete_webhook(self, request, pk=None):
@@ -147,11 +154,18 @@ class TelegramBotViewSet(viewsets.ModelViewSet):
                 )
                 res = {'ok': False, 'description': 'Помилка мережі Telegram'}
             if not (isinstance(res, dict) and res.get('ok')):
-                error_msg = (
-                    (res.get('description') if isinstance(res, dict) else None)
-                    or 'Не вдалося вимкнути Telegram Webhook'
+                logger.warning(
+                    'Failed to delete webhook for bot %s: %s',
+                    bot.id,
+                    redact_telegram_token(
+                        str(res.get('description') if isinstance(res, dict) else ''),
+                        token,
+                    ),
                 )
-                return Response({'error': error_msg}, status=status.HTTP_400_BAD_REQUEST)
+                return Response(
+                    {'error': 'Не вдалося вимкнути Telegram Webhook'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
 
         bot.delivery_mode = TelegramBot.DeliveryMode.POLLING
         bot.webhook_url = ''
