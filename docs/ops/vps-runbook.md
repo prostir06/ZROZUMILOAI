@@ -1,6 +1,6 @@
 # VPS Runbook (Compose + Caddy)
 
-Мінімум хоста: **16 GB RAM**, 4+ vCPU (llama3.2 + panel + Postgres/Redis на одному боксі).
+Мінімум хоста: **16 GB RAM**, 4+ vCPU (gemma3 + panel + Postgres/Redis на одному боксі).
 
 ## First deploy
 
@@ -65,11 +65,15 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml exec ollama olla
 docker compose -f docker-compose.yml -f docker-compose.prod.yml exec -T backend python manage.py create_backup
 ```
 
-Cron (приклад):
+Cron (приклад для зовнішнього `backup-cron.sh` — **не** вмикайте одночасно з `BACKUP_SCHEDULE_ENABLED=True` о 02:15, або рознесіть час):
 
 ```cron
 15 2 * * * cd /opt/zrozumiloai && ./scripts/backup-cron.sh >> /var/log/zrozumiloai-backup.log 2>&1
 ```
+
+Вбудований Celery Beat-бекап: встановіть `BACKUP_SCHEDULE_ENABLED=True` та `BACKUP_KEEP_DAYS=14` у `.env` (виконується о `02:15` через `create_scheduled_backup` із Redis-локом `backups:scheduled_lock`). Для retention чат-логів і Telegram-сесій задайте `CHAT_LOG_RETENTION_DAYS` (`anonymize` | `delete`) та `TELEGRAM_SESSION_RETENTION_DAYS`.
+
+> **Telegram Webhook vs Poller:** якщо бот переведений на webhook (`POST /api/telegram/webhook/<bot_id>/`), не тримайте одночасно активний `telegram_poller` для того самого токена, щоб уникнути Telegram `409 Conflict`.
 
 Після кожного backup — **скопіюйте** `./backup/` off-box (rsync/object storage). Можна автоматизувати через змінну середовища `BACKUP_OFFBOX_CMD` (виконується у `scripts/backup-cron.sh` одразу після `create_backup` і перед локальним ротуванням), наприклад:
 

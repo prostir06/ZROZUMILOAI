@@ -1,16 +1,16 @@
 # ZROZUMILOAI — Панель керування персональним помічником
 
 Веб-панель для керування AI-помічником з React frontend та Django backend.
-Підтримує **Ollama**, RAG по документах workspace та Open edX Meilisearch.
+Підтримує **Ollama** та **OpenAI-сумісні** LLM-сервери (`vLLM`, `LiteLLM`), RAG по документах workspace та Open edX Meilisearch.
 
 ## Можливості
 
-- Чат з AI-помічником (streaming) через Ollama
+- Чат з AI-помічником (streaming) через Ollama або OpenAI-сумісний API (`vLLM` / `LiteLLM`)
 - Workspaces — ізоляція моделей, system prompt, temperature, LLM-провайдера
 - **RAG** — завантаження документів (**TXT, MD, PDF, DOCX, HTML**); структурний chunking та індексація через Celery/Redis
 - **Гібридний пошук (Hybrid Search)** — RRF (Reciprocal Rank Fusion) об'єднання векторного пошуку (pgvector HNSW), повнотекстового пошуку PostgreSQL FTS та українського нечіткого пошуку `pg_trgm`; регресійна оцінка якості через `python manage.py run_golden_eval`
 - **Аналітика та Knowledge Gaps** — дашборд запитів, відстеження прогалин у знаннях з чергою резолюції для викладачів, експорт у CSV/JSON
-- **Chats Info та розмежування каналів (`Web`, `Telegram`, `Widget`)** — автоматичне тегування джерела повідомлень (`channel`: `web` | `telegram` | `widget`) та відправника (`username/email`, `@username (@bot_username)`, `Widget (<label|prefix>)`), кольорові бейджі в таблиці, фільтрація за джерелом, робочим простором, періодом (`today`, `7d`, `30d`), `needs_handoff`, `feedback` та `is_resolved`, AI-аналіз вибірки та експорт у CSV/JSON/JSONL/Alpaca
+- **Chats Info та розмежування каналів (`Web`, `Telegram`, `Widget`)** — автоматичне тегування джерела повідомлень (`channel`: `web` | `telegram` | `widget`) та відправника (`username/email`, `@username (@bot_username)`, `Widget (<label|prefix>)`), кольорові бейджі в таблиці, фільтрація за джерелом, робочим простором, періодом (`today`, `7d`, `30d`), `needs_handoff`, `feedback` та `is_resolved`, модалка повного перегляду діалогу з 1-кліковим експортом у Golden QA Set, AI-аналіз вибірки та експорт у CSV/JSON/JSONL/Alpaca
 - **Feedback / handoff** — 👍/👎 на відповіді, ескалація при низькій релевантності RAG
 - **Meilisearch / hybrid** — пошук у Open edX (Tutor) разом із локальним RAG (RRF)
 - Збережені чати на сервері (історія діалогів)
@@ -19,18 +19,18 @@
 - **Веб-чат UX** — Welcome Card з 1-клік FAQ-чіпами, пошук і inline перейменування/видалення чатів у сайдбарі, швидкі дії під повідомленнями (копіювання, перегенерація, inline-редагування останнього запиту) та клієнтський експорт діалогу (`.md`, `.txt`, копіювання Markdown, друк/PDF)
 - **RAG Playground («Тест RAG-пошуку»)** — перевірка пошуку чанків та їхніх оцінок релевантності (`top_k`, `elapsed_ms`) без запуску LLM
 - **Живий бейдж Handoff** — індикатор нерозглянутих запитів ескалації в навігації + швидке позначення «Вирішено»/«Повернути» у Chats Info
-- Embed-віджет для сторонніх сайтів (Widget-Token, course-scoped, кастомізація заголовка та кольорів, `EMBED_FRAME_ANCESTORS`)
-- **Telegram-боти** — Long Polling демон (`telegram_poller`), шифрування токенів у БД (`FIELD_ENCRYPTION_KEY`), перевірка токена через Telegram `getMe`, прив'язка ботів до робочих просторів, привітання та кнопки швидких FAQ із налаштувань workspace, ковзне вікно контексту сесії (12 останніх повідомлень) й inline-кнопки оцінки 👍/👎
+- **Embed-віджет v2** для сторонніх сайтів і Open edX MFE (Widget-Token, course-scoped `data-openedx-course-id`, динамічна синхронізація `zrozumiloai-course-change`, безпечний Markdown, історія в `sessionStorage`, кастомізація заголовка та кольорів, `EMBED_FRAME_ANCESTORS`)
+- **Telegram-боти** — Long Polling демон (`telegram_poller`) та неблокуючий Webhook (`POST /api/telegram/webhook/<bot_id>/` з HMAC-секретом і Celery-доставкою), шифрування токенів у БД (`FIELD_ENCRYPTION_KEY`), перевірка токена через Telegram `getMe`, прив'язка ботів до робочих просторів, привітання та кнопки швидких FAQ із налаштувань workspace, ковзне вікно контексту сесії (`TelegramChatSession`, retention `TELEGRAM_SESSION_RETENTION_DAYS`) й inline-кнопки оцінки 👍/👎
 - Перегляд моделей (фільтр за workspace); pull/delete — лише адміністратор
 - Реєстрація та авторизація (JWT + API-ключі)
 - Адмін-панель: користувачі, workspaces, Telegram-боти, Chats Info, аналітика, моделі, резервні копії БД
 - Налаштування зовнішнього вигляду (теми)
 - Адаптивний інтерфейс (мобільні, планшети, десктоп)
-- Docker Compose: Ollama, PostgreSQL (pgvector), Redis, Celery worker, Django, `telegram_poller`, Caddy
-- **Надійність та моніторинг (Ops)** — fail-closed Redis admission control (`HTTP 503` при недоступному Redis) та fail-closed Redis-блокування у `telegram_poller`, дуальні health-ендпоінти (`/api/health/` і `/api/health/?strict=1`), повні `.tar.gz`-бекапи (дамп БД + `media/` + `manifest.json`)
+- Docker Compose: Ollama, PostgreSQL (pgvector), Redis, Celery `worker`, Celery `beat`, Django, `telegram_poller`, Caddy
+- **Надійність та моніторинг (Ops)** — fail-closed Redis admission control (`HTTP 503` при недоступному Redis) та fail-closed Redis-блокування у `telegram_poller`, дуальні health-ендпоінти (`/api/health/` і `/api/health/?strict=1`), планові й ручні `.tar.gz`-бекапи (`BACKUP_SCHEDULE_ENABLED`, потоковий `psql` restore)
 - **OpenAPI 3 документація API** — інтерактивна специфікація через `drf-spectacular` (`/api/schema/`, `/api/docs/`, `/api/redoc/`) та уніфікований формат помилок
 - **Доступні сповіщення та діалоги** — власні `Toast` і `ConfirmDialog` (`role="alertdialog"`) замість нативних `window.alert`/`window.confirm`
-- CI: GitHub Actions (`ruff`, `bandit`, `pip-audit`, `eslint`, `manage.py test` + Postgres/pgvector/Redis, `npm test`/build, Playwright Chromium E2E, Docker Compose smoke-тести, перевірка ліцензій)
+- CI: GitHub Actions (`ruff`, `bandit`, `pip-audit`, `eslint`, `manage.py test` + Postgres/pgvector/Redis, `npm test`/build, Playwright `chromium` + `mobile-chromium` E2E, Docker Compose smoke-тести, `CodeQL`, перевірка ліцензій, `Trivy` + CycloneDX SBOM)
 
 ## Структура
 
@@ -411,7 +411,7 @@ Open edX часто блокує зовнішні скрипти. У налаш�
 
 ### Важливо
 
-- Скрипт має бути звичайним `<script src="...">` **без** `async` / `defer` (віджет використовує `document.currentScript`).
+- Скрипт підтримує як звичайне підключення, так і `async` / динамічне монтування (`querySelector('script[data-widget-token]')` fallback), а також програмне знищення через `window.ZrozumiloAIWidget.destroy()`.
 - Open edX працює по **HTTPS** — віджет теж має бути на HTTPS (див. розділ [HTTPS (Caddy)](#https-caddy)).
 - Скрипт у LMS-шаблоні показує віджет на сторінках LMS; для **CMS (Studio)** потрібен окремий шаблон.
 - `data-widget-token` видно в HTML — це нормально: token обмежений одним workspace.
@@ -421,9 +421,12 @@ Open edX часто блокує зовнішні скрипти. У налаш�
 ```html
 data-position="left"          <!-- або right (за замовчуванням) -->
 data-z-index="999999"
+data-openedx-course-id="course-v1:Org+Course+Run"
 data-api-url="https://chat.example.com/api"
 data-embed-url="https://chat.example.com/embed.html"
 ```
+
+Для SPA/MFE-переходів між курсами без перезавантаження сторінки можна надсилати `window.dispatchEvent(new CustomEvent('zrozumiloai-course-change', { detail: { courseId } }))`.
 
 ### Локальний тест
 

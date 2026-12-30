@@ -13,11 +13,14 @@ Legacy LMS тема (`zrozumilo/lms`) **не** покриває Learning MFE (Tu
 
 Каталог-приклад: [`footer-plugin.example.jsx`](footer-plugin.example.jsx).
 
-Ідея: у slot `footer` (або `footer_slot`) відрендерити:
+Ідея: у slot `footer` (або `footer_slot`) динамічно підключити `widget.js` через `useEffect` (як у `footer-plugin.example.jsx`, із `dataset.zrozumiloWidget = '1'` та `dataset.openedxCourseId`), а при SPA-переході між курсами оновити `dataset.openedxCourseId` і надіслати подію `zrozumiloai-course-change`:
 
-```jsx
-<script src={WIDGET_JS_URL} data-widget-token={TOKEN} data-title="Підтримка" />
+```js
+existingScript.dataset.openedxCourseId = nextCourseId;
+window.dispatchEvent(new CustomEvent('zrozumiloai-course-change', { detail: { courseId: nextCourseId } }));
 ```
+
+Для програмного очищення віджета при демонтажі доступний `window.ZrozumiloAIWidget?.destroy()`.
 
 Кроки (загальна схема для `@edx/frontend-component-footer` / FPF):
 
@@ -31,6 +34,7 @@ Legacy LMS тема (`zrozumilo/lms`) **не** покриває Learning MFE (Tu
 |-----|---------|
 | `ZROZUMILOAI_WIDGET_JS_URL` | `https://chat.example.com/widget.js` |
 | `ZROZUMILOAI_WIDGET_TOKEN` | `wt_...` (з адмінки Workspaces) |
+| `ZROZUMILOAI_WIDGET_ORIGIN` | `https://chat.example.com` (для CSP у `tutorzrozumilo/plugin.py`) |
 
 ## Перевірка
 

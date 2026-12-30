@@ -4,6 +4,26 @@
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-30
+
+### Security
+- **Embed Markdown ReDoS (`embed/utils.js`)**: замінено вкладені квантифікатори в URL-регексі на лінійний `O(n)` патерн (закрито CodeQL `#16`).
+- **`scripts/ensure_admin.sh`**: замінено `source .env` на безпечний построковий парсер, щоб значення з пробілами (`EMBED_FRAME_ANCESTORS`) не виконувались як команди shell.
+
+### Fixed
+- **Таймаути та стабільність запитів (`base.js`, `docker-compose.prod.yml`)**:
+  - Розширено фронтенд-таймаут до `300s` для `POST /chats/logs/analysis/`, `/ollama/models/pull/`, `/backups/` та `/rag-golden/run/` із нормалізацією query-рядка та українізацією повідомлення.
+  - Вирівняно `PROD_GUNICORN_TIMEOUT` (`120s → 300s`) у `docker-compose.prod.yml`, додано `CELERY_BROKER_URL`/`CELERY_RESULT_BACKEND` для `telegram_poller` і закоментовано `POSTGRES_CONN_MAX_AGE` у `.env.example` для коректної роботи `gevent`.
+- **UI, Embed та Backups**:
+  - Виправлено сигнатуру `useDialogFocusTrap({ isOpen, containerRef, onClose })` у `WorkspaceChatDetailModal.jsx` (відновлено роботу `Escape` та Tab focus-trap).
+  - У `DashboardPage.jsx` `/api/health/` переведено на `api.request('/health/')`.
+  - У `widget.js` виправлено перевірку 15s таймауту завантаження iframe через прапорець `readyReceived`; у `footer-plugin.example.jsx` усунуто гонку `async`-скрипта при зміні `courseId`.
+  - Додано `min-height: 100dvh` для `.auth-page`, `DEBUG`-логування `OSError` у `_stream_restore_psql`, lock `backups:scheduled_lock` у `manage.py create_backup` та дозвіл на оновлену ліцензію `numpy:2.6.0` у CI.
+
+### Docs & Tests
+- Синхронізовано `SECURITY.md`, `README.md`, `docs/ARCHITECTURE.md`, `docs/ops/vps-runbook.md`, `TemplateTutor/mfe/README.md` та `.env.example`.
+- Додано unit-тести для таймаутів `base.js`, `Escape` у `WorkspaceChatDetailModal`, `widget.js` timeout, `TelegramBotsPage` alert та `sse.js` `AbortError` (`466` frontend-тестів).
+
 ## [1.4.0] - 2026-12-29
 
 ### Added
