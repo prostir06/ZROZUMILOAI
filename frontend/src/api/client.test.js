@@ -192,4 +192,27 @@ describe('ApiClient non-JSON error resilience', () => {
       globalThis.document = originalDocument;
     }
   });
+
+  it('uses extended 300s timeout for POST /chats/logs/analysis/ and 30s timeout for normal GET requests', async () => {
+    vi.useFakeTimers();
+    const signals = [];
+    globalThis.fetch = vi.fn((_url, init) => {
+      signals.push(init.signal);
+      return new Promise(() => {});
+    });
+
+    try {
+      client.analyzeWorkspaceChatLogs({});
+      client.request('/chats/logs/');
+
+      expect(signals).toHaveLength(2);
+      await vi.advanceTimersByTimeAsync(30000);
+
+      expect(signals[0].aborted).toBe(false);
+      expect(signals[1].aborted).toBe(true);
+      expect(signals[1].reason?.message).toBe('Час очікування відповіді вичерпано');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

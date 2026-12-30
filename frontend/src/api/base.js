@@ -7,13 +7,25 @@ const LONG_REQUEST_TIMEOUT_MS = 300000;
 const REFRESH_TIMEOUT_MS = 15000;
 const AUTH_CONFIG_TIMEOUT_MS = 10000;
 
+function isLongRunningRequest(path, method = 'GET') {
+  if (String(method).toUpperCase() !== 'POST') {
+    return false;
+  }
+  return (
+    path === '/backups/'
+    || path.startsWith('/chats/logs/analysis/')
+    || /^\/backups\/[^/]+\/restore\/?$/.test(path)
+    || /^\/workspaces\/\d+\/rag-golden\/run\/?$/.test(path)
+  );
+}
+
 function withDefaultTimeout(options = {}, timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS) {
   if (options.signal || typeof AbortController === 'undefined') {
     return { signal: options.signal, cleanup: () => {} };
   }
   const controller = new AbortController();
   const timerId = setTimeout(() => {
-    controller.abort(new DOMException('Request timeout', 'TimeoutError'));
+    controller.abort(new DOMException('Час очікування відповіді вичерпано', 'TimeoutError'));
   }, timeoutMs);
   return {
     signal: controller.signal,
@@ -119,15 +131,17 @@ export class BaseApiClient {
       headers.Authorization = `Bearer ${token}`;
     }
 
-    const isLongRunning = path === '/backups/' && options.method === 'POST';
-    const { signal, cleanup } = withDefaultTimeout(
-      options,
-      isLongRunning ? LONG_REQUEST_TIMEOUT_MS : DEFAULT_REQUEST_TIMEOUT_MS,
-    );
+    const { timeoutMs: customTimeoutMs, ...fetchOptions } = options;
+    const effectiveTimeoutMs = Number.isFinite(customTimeoutMs) && customTimeoutMs > 0
+      ? customTimeoutMs
+      : (isLongRunningRequest(path, fetchOptions.method)
+        ? LONG_REQUEST_TIMEOUT_MS
+        : DEFAULT_REQUEST_TIMEOUT_MS);
+    const { signal, cleanup } = withDefaultTimeout(fetchOptions, effectiveTimeoutMs);
     let response;
     try {
       response = await fetch(`${this.baseUrl}${path}`, {
-        ...options,
+        ...fetchOptions,
         headers,
         signal,
       });
