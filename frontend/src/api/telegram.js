@@ -80,4 +80,27 @@ export const telegramApiMethods = {
     }
     return parseJsonOrThrow(response);
   },
+
+  async setTelegramBotWebhook(botId, publicBaseUrl) {
+    const response = await this.request(`/telegram-bots/${botId}/set-webhook/`, {
+      method: 'POST',
+      body: JSON.stringify(publicBaseUrl ? { public_base_url: publicBaseUrl } : {}),
+    });
+    if (!response.ok) {
+      const error = await safeJson(response, {});
+      throw new Error(extractTelegramMutationError(error, 'Не вдалося увімкнути Telegram Webhook'));
+    }
+    return parseJsonOrThrow(response);
+  },
+
+  async deleteTelegramBotWebhook(botId) {
+    const response = await this.request(`/telegram-bots/${botId}/delete-webhook/`, {
+      method: 'POST',
+    });
+    if (!response.ok) {
+      const error = await safeJson(response, {});
+      throw new Error(extractTelegramMutationError(error, 'Не вдалося перемкнути бота на Polling'));
+    }
+    return parseJsonOrThrow(response);
+  },
 };

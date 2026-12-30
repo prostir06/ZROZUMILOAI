@@ -2,7 +2,9 @@ export default function TelegramBotsTable({
   bots,
   loading,
   verifyingId,
+  webhookBusyId,
   onVerify,
+  onToggleWebhook,
   onEdit,
   onDelete,
 }) {
@@ -57,10 +59,18 @@ export default function TelegramBotsTable({
                       >
                         {bot.is_active ? 'Активний' : 'Вимкнений'}
                       </span>
-                      <small className="bot-status-meta">
-                        {bot.last_poll_at
-                          ? new Date(bot.last_poll_at).toLocaleString('uk-UA')
-                          : 'Ще не опитувався'}
+                      <span className="badge">
+                        {bot.delivery_mode === 'webhook' ? 'Webhook' : 'Polling'}
+                      </span>
+                      <small
+                        className="bot-status-meta"
+                        title={bot.delivery_mode === 'webhook' ? (bot.webhook_url || bot.webhook_endpoint) : undefined}
+                      >
+                        {bot.delivery_mode === 'webhook'
+                          ? 'Webhook активний'
+                          : bot.last_poll_at
+                            ? new Date(bot.last_poll_at).toLocaleString('uk-UA')
+                            : 'Ще не опитувався'}
                       </small>
                       {bot.last_error && (
                         <span
@@ -81,6 +91,20 @@ export default function TelegramBotsTable({
                     >
                       {verifyingId === bot.id ? 'Перевірка...' : 'Перевірити'}
                     </button>
+                    {Boolean(onToggleWebhook) && (
+                      <button
+                        type="button"
+                        className="btn btn--ghost btn--sm"
+                        disabled={webhookBusyId === bot.id}
+                        onClick={() => onToggleWebhook(bot)}
+                      >
+                        {webhookBusyId === bot.id
+                          ? 'Оновлення...'
+                          : bot.delivery_mode === 'webhook'
+                            ? 'На Polling'
+                            : 'Webhook'}
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="btn btn--ghost btn--sm"

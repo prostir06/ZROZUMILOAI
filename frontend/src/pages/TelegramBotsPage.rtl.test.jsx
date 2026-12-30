@@ -131,4 +131,33 @@ describe('TelegramBotsPage RTL interactions', () => {
     expect(errSpy).toHaveBeenCalled();
     errSpy.mockRestore();
   });
+
+  it('toggles Telegram bot between Polling and Webhook modes', async () => {
+    const setWebhookSpy = vi.spyOn(api, 'setTelegramBotWebhook').mockResolvedValue({
+      ...INITIAL_BOT,
+      delivery_mode: 'webhook',
+      webhook_url: 'https://chat.example.com/api/telegram/webhook/1/',
+    });
+    const deleteWebhookSpy = vi.spyOn(api, 'deleteTelegramBotWebhook').mockResolvedValue({
+      ...INITIAL_BOT,
+      delivery_mode: 'polling',
+      webhook_url: '',
+    });
+
+    render(<TelegramBotsPage />);
+    expect(await screen.findByText('Бот підтримки')).toBeInTheDocument();
+    expect(screen.getByText('Polling')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Webhook' }));
+    await waitFor(() => {
+      expect(setWebhookSpy).toHaveBeenCalledWith(1, window.location.origin);
+      expect(screen.getByText('Webhook активний')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'На Polling' }));
+    await waitFor(() => {
+      expect(deleteWebhookSpy).toHaveBeenCalledWith(1);
+      expect(screen.getByText('Polling')).toBeInTheDocument();
+    });
+  });
 });

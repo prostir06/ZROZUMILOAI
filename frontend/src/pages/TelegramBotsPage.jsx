@@ -29,6 +29,7 @@ export function useTelegramBots({
   const [form, setForm] = useState(initialForm || emptyForm);
   const [saving, setSaving] = useState(false);
   const [verifyingId, setVerifyingId] = useState(null);
+  const [webhookBusyId, setWebhookBusyId] = useState(null);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -224,6 +225,33 @@ export function useTelegramBots({
     }
   };
 
+  const handleToggleWebhook = async (bot) => {
+    setWebhookBusyId(bot.id);
+    setError('');
+    setNotice(null);
+    const isWebhook = bot.delivery_mode === 'webhook';
+    try {
+      const updatedBot = isWebhook
+        ? await api.deleteTelegramBotWebhook(bot.id)
+        : await api.setTelegramBotWebhook(bot.id, window.location.origin);
+      setBots((prev) => prev.map((b) => (b.id === bot.id ? updatedBot : b)));
+      setNotice({
+        type: 'success',
+        message: isWebhook
+          ? `Бота "${updatedBot.name}" перемкнено на Polling`
+          : `Webhook для бота "${updatedBot.name}" увімкнено`,
+      });
+      return updatedBot;
+    } catch (err) {
+      console.error('Failed to toggle telegram bot webhook:', err);
+      const msg = err.message || 'Не вдалося змінити режим доставки бота';
+      setError(msg);
+      return { error: msg };
+    } finally {
+      setWebhookBusyId(null);
+    }
+  };
+
   return {
     bots,
     setBots,
@@ -240,6 +268,7 @@ export function useTelegramBots({
     setForm,
     saving,
     verifyingId,
+    webhookBusyId,
     loadData,
     openCreateModal,
     openEditModal,
@@ -248,6 +277,7 @@ export function useTelegramBots({
     handleSubmit,
     handleDelete,
     handleVerify,
+    handleToggleWebhook,
   };
 }
 
@@ -268,6 +298,7 @@ export default function TelegramBotsPage({
     form,
     saving,
     verifyingId,
+    webhookBusyId,
     openCreateModal,
     openEditModal,
     closeModal,
@@ -275,6 +306,7 @@ export default function TelegramBotsPage({
     handleSubmit,
     handleDelete,
     handleVerify,
+    handleToggleWebhook,
   } = useTelegramBots({
     initialBots,
     initialWorkspaces,
@@ -326,7 +358,9 @@ export default function TelegramBotsPage({
         bots={bots}
         loading={loading}
         verifyingId={verifyingId}
+        webhookBusyId={webhookBusyId}
         onVerify={handleVerify}
+        onToggleWebhook={handleToggleWebhook}
         onEdit={openEditModal}
         onDelete={handleDelete}
       />
