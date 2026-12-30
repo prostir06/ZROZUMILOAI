@@ -346,5 +346,8 @@ describe('WorkspaceChatsPage RTL integration', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Закрити' }));
     fireEvent.click(screen.getByRole('button', { name: 'Деталі запису 202' }));
     expect(screen.queryByRole('button', { name: 'Додати в Golden QA' })).not.toBeInTheDocument();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });

@@ -8,16 +8,16 @@ import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { formatBytes } from '../utils/format';
 
-/** Безпечний JSON з fetch (не кидає при порожньому тілі). */
-async function fetchJsonSafe(url) {
+/** Безпечний JSON з API (не кидає при порожньому тілі або таймауті). */
+async function fetchApiHealthSafe() {
   try {
-    const response = await fetch(url);
+    const response = await api.request('/health/');
     if (!response.ok) {
       return null;
     }
     return await response.json();
   } catch (err) {
-    console.warn(`fetchJsonSafe failed for ${url}:`, err);
+    console.warn('fetchApiHealthSafe failed for /health/:', err);
     return null;
   }
 }
@@ -53,7 +53,7 @@ function DashboardPage() {
         ] = await Promise.all([
           track('Ollama health', api.getOllamaHealth(), null),
           track('models list', api.getModels(), { models: [] }),
-          fetchJsonSafe('/api/health/'),
+          fetchApiHealthSafe(),
           track('unresolved handoff count', api.getUnresolvedHandoffCount(), { count: null }),
           track('system health details', api.getSystemHealthDetails(), null),
         ]);

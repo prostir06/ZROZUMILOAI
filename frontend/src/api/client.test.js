@@ -203,14 +203,18 @@ describe('ApiClient non-JSON error resilience', () => {
 
     try {
       client.analyzeWorkspaceChatLogs({});
+      client.request('/chats/logs/analysis/?workspace_id=1', { method: 'POST', body: '{}' });
+      client.pullModelStream('llama3', () => {});
       client.request('/chats/logs/');
 
-      expect(signals).toHaveLength(2);
+      expect(signals).toHaveLength(4);
       await vi.advanceTimersByTimeAsync(30000);
 
       expect(signals[0].aborted).toBe(false);
-      expect(signals[1].aborted).toBe(true);
-      expect(signals[1].reason?.message).toBe('Час очікування відповіді вичерпано');
+      expect(signals[1].aborted).toBe(false);
+      expect(signals[2].aborted).toBe(false);
+      expect(signals[3].aborted).toBe(true);
+      expect(signals[3].reason?.message).toBe('Час очікування відповіді вичерпано');
     } finally {
       vi.useRealTimers();
     }

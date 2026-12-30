@@ -181,4 +181,21 @@ describe('public/widget.js', () => {
     const styleText = shadow.querySelector('style').textContent;
     expect(styleText).toContain('color: #fff;');
   });
+
+  it('logs iframe load timeout only if zrozumiloai-ready was not received within 15s', () => {
+    vi.useFakeTimers();
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      mountWidgetScript();
+      const shadow = document.getElementById('zrozumiloai-widget-root').shadowRoot;
+      const launcher = shadow.querySelector('.launcher');
+      launcher.click();
+
+      vi.advanceTimersByTime(15000);
+      expect(errSpy).toHaveBeenCalledWith('[ZrozumiloAI] Таймаут завантаження iframe чату');
+    } finally {
+      errSpy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
 });

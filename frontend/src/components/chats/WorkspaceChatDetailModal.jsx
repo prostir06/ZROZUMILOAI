@@ -16,7 +16,7 @@ export default function WorkspaceChatDetailModal({ log, workspaces = [], onClose
   const [goldenError, setGoldenError] = useState('');
   const [expectedKeyword, setExpectedKeyword] = useState('');
 
-  useDialogFocusTrap(Boolean(log), modalRef, onClose);
+  useDialogFocusTrap({ isOpen: Boolean(log), containerRef: modalRef, onClose });
 
   useEffect(() => {
     activeLogIdRef.current = log?.id;

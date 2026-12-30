@@ -11,11 +11,12 @@ function isLongRunningRequest(path, method = 'GET') {
   if (String(method).toUpperCase() !== 'POST') {
     return false;
   }
+  const cleanPath = String(path || '').split('?')[0];
   return (
-    path === '/backups/'
-    || path.startsWith('/chats/logs/analysis/')
-    || /^\/backups\/[^/]+\/restore\/?$/.test(path)
-    || /^\/workspaces\/\d+\/rag-golden\/run\/?$/.test(path)
+    cleanPath === '/backups/'
+    || cleanPath.startsWith('/chats/logs/analysis/')
+    || cleanPath === '/ollama/models/pull/'
+    || /^\/workspaces\/\d+\/rag-golden\/run\/?$/.test(cleanPath)
   );
 }
 

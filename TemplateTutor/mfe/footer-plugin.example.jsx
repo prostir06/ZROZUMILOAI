@@ -19,7 +19,10 @@ export default function ZrozumiloFooterSlot({ courseId = '' }) {
       return;
     }
     const nextCourseId = String(courseId || '').trim();
-    if (document.querySelector('script[data-zrozumilo-widget="1"]')) {
+    const existingScript = document.querySelector('script[data-zrozumilo-widget="1"]');
+    if (existingScript) {
+      // Оновлюємо dataset перед подією на випадок, якщо async-скрипт ще завантажується.
+      existingScript.dataset.openedxCourseId = nextCourseId;
       window.dispatchEvent(
         new CustomEvent('zrozumiloai-course-change', {
           detail: { courseId: nextCourseId },
@@ -33,8 +36,8 @@ export default function ZrozumiloFooterSlot({ courseId = '' }) {
     script.dataset.zrozumiloWidget = '1';
     script.dataset.widgetToken = WIDGET_TOKEN;
     script.dataset.title = 'Підтримка';
-    if (courseId) {
-      script.dataset.openedxCourseId = courseId;
+    if (nextCourseId) {
+      script.dataset.openedxCourseId = nextCourseId;
     }
     document.body.appendChild(script);
   }, [courseId]);

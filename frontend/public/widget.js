@@ -180,6 +180,7 @@
     const panel = shadow.querySelector('.panel');
     let isOpen = false;
     let loadTimeoutId = null;
+    let readyReceived = false;
     const embedOrigin = (function resolveEmbedOrigin() {
       try {
         const parsed = new URL(config.embedUrl, scriptOrigin);
@@ -243,9 +244,10 @@
       if (open) {
         if (!panel.src) {
           clearLoadTimeout();
+          readyReceived = false;
           panel.src = buildEmbedUrl();
           loadTimeoutId = setTimeout(() => {
-            if (!panel.contentWindow) {
+            if (!readyReceived) {
               console.error('[ZrozumiloAI] Таймаут завантаження iframe чату');
             }
           }, 15000);
@@ -276,6 +278,8 @@
         launcher.focus();
       }
       if (event.data?.type === 'zrozumiloai-ready') {
+        readyReceived = true;
+        clearLoadTimeout();
         sendConfig();
       }
     }, { signal });

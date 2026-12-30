@@ -15,7 +15,7 @@ describe('DashboardPage observability cards', () => {
     vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
       user: { username: 'admin', first_name: 'Олена', is_staff: true },
     });
-    globalThis.fetch = vi.fn().mockResolvedValue({
+    vi.spyOn(api, 'request').mockResolvedValue({
       ok: true,
       json: async () => ({ status: 'ok', database: 'ok', cache: 'ok' }),
     });
