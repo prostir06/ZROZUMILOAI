@@ -111,23 +111,24 @@ class BackupServiceTests(TestCase):
     )
     def test_restore_postgresql_uses_transactional_script(self):
         """Restore пише BEGIN/DROP SCHEMA/GRANT/-- dump/COMMIT і викликає psql з ON_ERROR_STOP."""
+        import io
+        from unittest.mock import MagicMock
+
         dump = Path(self.temp_dir) / 'dump.sql'
         dump.write_text('-- dump\n', encoding='utf-8')
-        captured_sql = []
+        stdin_buf = io.StringIO()
+        stdin_buf.close = MagicMock()
+        fake_proc = MagicMock(stdin=stdin_buf, returncode=0)
+        fake_proc.wait.return_value = 0
 
-        def fake_psql(*args):
-            idx = args.index('-f') + 1
-            captured_sql.append(Path(args[idx]).read_text(encoding='utf-8'))
-
-        with patch.object(self.service, '_run_psql', side_effect=fake_psql) as mock_psql:
+        with patch('backups.engine.postgres.subprocess.Popen', return_value=fake_proc) as mock_popen:
             self.service._restore_postgresql(dump)
-        mock_psql.assert_called_once()
-        args = mock_psql.call_args.args
-        self.assertEqual(args[0], '-v')
-        self.assertEqual(args[1], 'ON_ERROR_STOP=1')
-        script_path = Path(args[args.index('-f') + 1])
-        self.assertFalse(script_path.exists())
-        sql_text = captured_sql[0]
+        mock_popen.assert_called_once()
+        cmd = mock_popen.call_args.args[0]
+        self.assertIn('-v', cmd)
+        self.assertIn('ON_ERROR_STOP=1', cmd)
+        self.assertEqual(list(Path(self.temp_dir).glob('.restore_tmp_*')), [])
+        sql_text = stdin_buf.getvalue()
         for expected in ('BEGIN;', 'DROP SCHEMA', 'GRANT', '-- dump', 'COMMIT;'):
             self.assertIn(expected, sql_text)
 
@@ -338,13 +339,18 @@ class BackupServiceTests(TestCase):
         backup_dir = tmp_path / 'backups'
         service = BackupService(backup_dir=backup_dir)
 
+        import io
+        from unittest.mock import MagicMock
+
         legacy_dump = backup_dir / 'backup_test_legacy.sql'
         legacy_dump.write_text('-- legacy pg dump\n', encoding='utf-8')
 
-        with patch.object(service, '_run_psql') as mock_psql:
+        fake_proc = MagicMock(stdin=io.StringIO(), returncode=0)
+        fake_proc.wait.return_value = 0
+        with patch('backups.engine.postgres.subprocess.Popen', return_value=fake_proc) as mock_popen:
             info = service.restore_backup(legacy_dump.name)
             self.assertEqual(info['filename'], legacy_dump.name)
-            mock_psql.assert_called_once()
+            mock_popen.assert_called_once()
 
     @override_settings(
         DATABASES={
@@ -359,6 +365,7 @@ class BackupServiceTests(TestCase):
         """restore_backup розпаковує dump.sql з .tar.gz та виконує restore PostgreSQL."""
         import io
         import tarfile
+        from unittest.mock import MagicMock
 
         tmp_path = Path(self.temp_dir)
         backup_dir = tmp_path / 'backups'
@@ -379,10 +386,12 @@ class BackupServiceTests(TestCase):
             m_info.size = len(manifest)
             tar.addfile(m_info, io.BytesIO(manifest))
 
-        with patch.object(service, '_run_psql') as mock_psql:
+        fake_proc = MagicMock(stdin=io.StringIO(), returncode=0)
+        fake_proc.wait.return_value = 0
+        with patch('backups.engine.postgres.subprocess.Popen', return_value=fake_proc) as mock_popen:
             info = service.restore_backup(archive_path.name)
             self.assertEqual(info['filename'], archive_path.name)
-            mock_psql.assert_called_once()
+            mock_popen.assert_called_once()
 
     def test_restore_archive_path_traversal_prevention(self):
         """Розпакування блокує спроби path traversal (..) у членах архіву."""

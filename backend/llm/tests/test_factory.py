@@ -137,3 +137,34 @@ class ResolveProviderTests(SimpleTestCase):
         list_all_models()
         self.assertEqual(mock_provider_cls.return_value.list_models.call_count, 2)
         invalidate_models_list_cache()
+
+    @override_settings(
+        MODELS_LIST_CACHE_TTL=30,
+        OPENAI_COMPAT_BASE_URL='https://vllm.example.com/v1',
+    )
+    @patch('llm.factory.OpenAICompatibleProvider')
+    @patch('llm.factory.OllamaProvider')
+    def test_list_all_models_skips_cache_when_openai_compat_fails(
+        self,
+        mock_ollama_cls,
+        mock_compat_cls,
+    ):
+        from llm.factory import invalidate_models_list_cache
+
+        invalidate_models_list_cache()
+        mock_ollama_cls.provider_id = 'ollama'
+        mock_ollama_cls.return_value.list_models.return_value = {
+            'models': [{'name': 'llama3'}],
+        }
+        mock_compat_cls.return_value.list_models.side_effect = [
+            LLMProviderError('transient error'),
+            {'models': [{'name': 'qwen-2.5', 'provider': 'openai_compat'}]},
+        ]
+
+        first = list_all_models()
+        self.assertEqual(len(first['models']), 1)
+
+        second = list_all_models()
+        self.assertEqual(len(second['models']), 2)
+        self.assertEqual(mock_compat_cls.return_value.list_models.call_count, 2)
+        invalidate_models_list_cache()

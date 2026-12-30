@@ -79,7 +79,6 @@ class BackupService:
             filepath=filepath,
             db_config=settings.DATABASES['default'],
             backup_dir=self.backup_dir,
-            run_psql_fn=self._run_psql,
         )
 
     def _restore_sqlite(self, filepath):

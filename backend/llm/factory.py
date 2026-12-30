@@ -70,6 +70,7 @@ def list_all_models():
         entry['provider'] = OllamaProvider.provider_id
         models.append(entry)
 
+    compat_failed = False
     compat_url = getattr(settings, 'OPENAI_COMPAT_BASE_URL', '')
     if compat_url:
         raw_key = getattr(settings, 'OPENAI_COMPAT_API_KEY', '')
@@ -81,10 +82,11 @@ def list_all_models():
             ).list_models()
             models.extend(compat_data.get('models', []))
         except (LLMProviderError, SecretDecryptionError, requests.RequestException) as exc:
+            compat_failed = True
             logger.warning('Failed to list OpenAI-compatible models: %s', exc)
 
     result = {'models': models}
-    if ttl > 0:
+    if ttl > 0 and not compat_failed:
         try:
             cache.set(MODELS_LIST_CACHE_KEY, result, timeout=ttl)
         except Exception as exc:
