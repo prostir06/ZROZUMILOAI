@@ -208,3 +208,43 @@ class TelegramClient:
             safe_err = redact_telegram_token(str(exc), token)
             logger.warning("Failed to call editMessageReplyMarkup: %s", safe_err)
             return {"ok": False, "description": safe_err}
+
+    def set_webhook(
+        self,
+        token: str,
+        url: str,
+        secret_token: str = "",
+        timeout: int = 10,
+    ) -> dict[str, Any]:
+        """Register webhook URL and HMAC secret_token via Telegram setWebhook."""
+        endpoint = self._url(token, "setWebhook")
+        payload: dict[str, Any] = {
+            "url": url,
+            "drop_pending_updates": False,
+        }
+        if secret_token:
+            payload["secret_token"] = secret_token
+        try:
+            resp = self.session.post(endpoint, json=payload, timeout=timeout)
+            return self._parse_response(resp, "setWebhook", token=token)
+        except Exception as exc:
+            safe_err = redact_telegram_token(str(exc), token)
+            logger.warning("Failed to call setWebhook: %s", safe_err)
+            return {"ok": False, "description": safe_err}
+
+    def delete_webhook(
+        self,
+        token: str,
+        drop_pending_updates: bool = False,
+        timeout: int = 10,
+    ) -> dict[str, Any]:
+        """Remove registered webhook via Telegram deleteWebhook."""
+        endpoint = self._url(token, "deleteWebhook")
+        payload: dict[str, Any] = {"drop_pending_updates": bool(drop_pending_updates)}
+        try:
+            resp = self.session.post(endpoint, json=payload, timeout=timeout)
+            return self._parse_response(resp, "deleteWebhook", token=token)
+        except Exception as exc:
+            safe_err = redact_telegram_token(str(exc), token)
+            logger.warning("Failed to call deleteWebhook: %s", safe_err)
+            return {"ok": False, "description": safe_err}

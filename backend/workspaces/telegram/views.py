@@ -1,5 +1,6 @@
 """Views for Telegram bot management."""
 import logging
+from urllib.parse import urlparse
 
 from django.db import DatabaseError
 from rest_framework import status, viewsets
@@ -11,6 +12,7 @@ from config.pagination import OptionalLimitOffsetPagination
 from workspaces.models import TelegramBot
 from workspaces.telegram.client import TelegramClient, redact_telegram_token
 from workspaces.telegram.serializers import TelegramBotSerializer
+from workspaces.telegram.webhook_views import compute_telegram_webhook_secret
 
 logger = logging.getLogger(__name__)
 
@@ -73,3 +75,93 @@ class TelegramBotViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
         return Response({'error': error_msg}, status=status.HTTP_400_BAD_REQUEST)
+
+    @action(detail=True, methods=['post'], url_path='set-webhook')
+    def set_webhook(self, request, pk=None):
+        bot = self.get_object()
+        token = bot.get_token()
+        if not token:
+            return Response(
+                {'error': 'Токен відсутній'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        raw_base = (
+            request.data.get('public_base_url')
+            if isinstance(request.data, dict)
+            else None
+        ) or request.build_absolute_uri('/')
+        parsed = urlparse(str(raw_base).strip())
+        if parsed.scheme != 'https' or not parsed.netloc:
+            return Response(
+                {'error': 'Для Telegram Webhook потрібен публічний HTTPS-домен'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        full_url = f'{parsed.scheme}://{parsed.netloc}/api/telegram/webhook/{bot.id}/'
+        secret = compute_telegram_webhook_secret(bot)
+        try:
+            with TelegramClient() as client:
+                res = client.set_webhook(token, full_url, secret_token=secret)
+        except Exception as exc:
+            logger.warning(
+                'Unexpected error setting webhook for bot %s: %s',
+                bot.id,
+                redact_telegram_token(str(exc), token),
+            )
+            res = {'ok': False, 'description': 'Помилка мережі Telegram'}
+
+        if isinstance(res, dict) and res.get('ok'):
+            bot.delivery_mode = TelegramBot.DeliveryMode.WEBHOOK
+            bot.webhook_url = full_url
+            bot.last_error = ''
+            try:
+                bot.save(update_fields=['delivery_mode', 'webhook_url', 'last_error', 'updated_at'])
+            except DatabaseError as exc:
+                logger.exception('Failed to save webhook state for bot %s: %s', bot.id, exc)
+                return Response(
+                    {'error': 'Не вдалося зберегти статус webhook'},
+                    status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                )
+            return Response(self.get_serializer(bot).data)
+
+        error_msg = (
+            (res.get('description') if isinstance(res, dict) else None)
+            or 'Не вдалося зареєструвати Telegram Webhook'
+        )
+        return Response({'error': error_msg}, status=status.HTTP_400_BAD_REQUEST)
+
+    @action(detail=True, methods=['post'], url_path='delete-webhook')
+    def delete_webhook(self, request, pk=None):
+        bot = self.get_object()
+        token = bot.get_token()
+        if token:
+            try:
+                with TelegramClient() as client:
+                    res = client.delete_webhook(token)
+            except Exception as exc:
+                logger.warning(
+                    'Unexpected error deleting webhook for bot %s: %s',
+                    bot.id,
+                    redact_telegram_token(str(exc), token),
+                )
+                res = {'ok': False, 'description': 'Помилка мережі Telegram'}
+            if not (isinstance(res, dict) and res.get('ok')):
+                error_msg = (
+                    (res.get('description') if isinstance(res, dict) else None)
+                    or 'Не вдалося вимкнути Telegram Webhook'
+                )
+                return Response({'error': error_msg}, status=status.HTTP_400_BAD_REQUEST)
+
+        bot.delivery_mode = TelegramBot.DeliveryMode.POLLING
+        bot.webhook_url = ''
+        bot.last_error = ''
+        try:
+            bot.save(update_fields=['delivery_mode', 'webhook_url', 'last_error', 'updated_at'])
+        except DatabaseError as exc:
+            logger.exception('Failed to clear webhook state for bot %s: %s', bot.id, exc)
+            return Response(
+                {'error': 'Не вдалося зберегти статус бота'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+        return Response(self.get_serializer(bot).data)

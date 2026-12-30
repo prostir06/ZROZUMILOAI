@@ -306,6 +306,10 @@ class WidgetToken(models.Model):
 class TelegramBot(models.Model):
     """Телеграм-бот, підключений до системи та прив'язаний до Workspace."""
 
+    class DeliveryMode(models.TextChoices):
+        POLLING = 'polling', 'Long Polling'
+        WEBHOOK = 'webhook', 'Webhook'
+
     name = models.CharField(max_length=150, help_text='Назва бота для адмін-панелі')
     encrypted_token = models.TextField(blank=True, default='')
     bot_username = models.CharField(max_length=150, blank=True, default='')
@@ -317,6 +321,12 @@ class TelegramBot(models.Model):
         related_name='telegram_bots',
     )
     is_active = models.BooleanField(default=True)
+    delivery_mode = models.CharField(
+        max_length=16,
+        choices=DeliveryMode.choices,
+        default=DeliveryMode.POLLING,
+    )
+    webhook_url = models.URLField(max_length=500, blank=True, default='')
     last_update_id = models.BigIntegerField(default=0)
     last_poll_at = models.DateTimeField(null=True, blank=True)
     last_error = models.TextField(blank=True, default='')
@@ -371,7 +381,7 @@ class TelegramChatSession(models.Model):
     telegram_chat_id = models.BigIntegerField()
     telegram_username = models.CharField(max_length=150, blank=True, default='')
     messages = models.JSONField(default=list, blank=True)
-    updated_at = models.DateTimeField(auto_now=True)
+    updated_at = models.DateTimeField(auto_now=True, db_index=True)
 
     class Meta:
         constraints = [

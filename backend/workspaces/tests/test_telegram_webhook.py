@@ -157,3 +157,53 @@ class TelegramWebhookTests(TestCase):
                 process_telegram_update_task(self.bot.id, {'update_id': 55}, request_id='req-tg-55')
                 mock_handle.assert_called_once()
             self.assertEqual(get_request_id(), '-')
+
+    @patch('workspaces.telegram.views.TelegramClient')
+    def test_admin_set_and_delete_webhook_and_poller_skips_webhook_bots(self, mock_client_cls):
+        from django.contrib.auth import get_user_model
+
+        from workspaces.telegram.poller import TelegramBotManager
+
+        User = get_user_model()
+        admin = User.objects.create_superuser(username='tg_wh_admin', email='a@b.c', password='pass')
+        self.client.force_authenticate(user=admin)
+
+        set_url = reverse('telegram-bot-set-webhook', kwargs={'pk': self.bot.id})
+        del_url = reverse('telegram-bot-delete-webhook', kwargs={'pk': self.bot.id})
+
+        # HTTP (non-HTTPS) rejected
+        resp_http = self.client.post(set_url, {'public_base_url': 'http://localhost'}, format='json')
+        self.assertEqual(resp_http.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Valid HTTPS registers webhook and sets delivery_mode='webhook'
+        client_inst = mock_client_cls.return_value.__enter__.return_value
+        client_inst.set_webhook.return_value = {'ok': True, 'result': True}
+        resp_ok = self.client.post(
+            set_url,
+            {'public_base_url': 'https://chat.example.com'},
+            format='json',
+        )
+        self.assertEqual(resp_ok.status_code, status.HTTP_200_OK)
+        self.assertEqual(resp_ok.data['delivery_mode'], 'webhook')
+        self.assertEqual(
+            resp_ok.data['webhook_url'],
+            f'https://chat.example.com/api/telegram/webhook/{self.bot.id}/',
+        )
+        client_inst.set_webhook.assert_called_once_with(
+            '123456:SECRET_TOKEN',
+            f'https://chat.example.com/api/telegram/webhook/{self.bot.id}/',
+            secret_token=self.secret,
+        )
+
+        # Poller sync_bots skips webhook bots
+        with patch('workspaces.telegram.poller.TelegramBotWorker') as mock_worker_cls:
+            mgr = TelegramBotManager()
+            mgr.sync_bots()
+            mock_worker_cls.assert_not_called()
+
+        # delete-webhook switches back to polling
+        client_inst.delete_webhook.return_value = {'ok': True, 'result': True}
+        resp_del = self.client.post(del_url, {}, format='json')
+        self.assertEqual(resp_del.status_code, status.HTTP_200_OK)
+        self.assertEqual(resp_del.data['delivery_mode'], 'polling')
+        self.assertEqual(resp_del.data['webhook_url'], '')

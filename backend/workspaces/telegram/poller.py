@@ -140,8 +140,8 @@ class TelegramBotWorker(threading.Thread):
             logger.info("Bot %s does not exist, worker exiting.", self.bot_id)
             return False
 
-        if not bot.is_active or not bot.workspace:
-            logger.info("Bot %s is inactive or unassigned, worker exiting.", self.bot_id)
+        if not bot.is_active or not bot.workspace or bot.delivery_mode != TelegramBot.DeliveryMode.POLLING:
+            logger.info("Bot %s is inactive, unassigned, or in webhook mode, worker exiting.", self.bot_id)
             return False
 
         token = bot.get_token()
@@ -298,6 +298,7 @@ class TelegramBotManager:
         active_bots = TelegramBot.objects.filter(
             is_active=True,
             workspace__isnull=False,
+            delivery_mode=TelegramBot.DeliveryMode.POLLING,
         ).select_related("workspace")
         active_bot_map = {bot.id: bot for bot in active_bots}
 

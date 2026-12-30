@@ -39,6 +39,7 @@ class TelegramBotSerializer(serializers.ModelSerializer):
     token_masked = serializers.CharField(read_only=True)
     has_token = serializers.SerializerMethodField()
     workspace_name = serializers.CharField(source='workspace.name', read_only=True)
+    webhook_endpoint = serializers.SerializerMethodField()
 
     class Meta:
         model = TelegramBot
@@ -52,15 +53,29 @@ class TelegramBotSerializer(serializers.ModelSerializer):
             'workspace',
             'workspace_name',
             'is_active',
+            'delivery_mode',
+            'webhook_url',
+            'webhook_endpoint',
             'last_poll_at',
             'last_error',
             'created_at',
             'updated_at',
         )
-        read_only_fields = ('last_poll_at', 'last_error', 'created_at', 'updated_at')
+        read_only_fields = (
+            'delivery_mode',
+            'webhook_url',
+            'webhook_endpoint',
+            'last_poll_at',
+            'last_error',
+            'created_at',
+            'updated_at',
+        )
 
     def get_has_token(self, obj: TelegramBot) -> bool:
         return bool(obj.encrypted_token)
+
+    def get_webhook_endpoint(self, obj: TelegramBot) -> str:
+        return f'/api/telegram/webhook/{obj.pk}/' if obj.pk else ''
 
     def validate_token(self, value):
         cleaned = (value or '').strip()
