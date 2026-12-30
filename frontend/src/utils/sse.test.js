@@ -159,4 +159,30 @@ describe('consumeSSE', () => {
       vi.useRealTimers();
     }
   });
+
+  it('негайно відхиляє потік із AbortError при перериванні signal під час очікування', async () => {
+    vi.useFakeTimers();
+    const controller = new AbortController();
+    const cancelSpy = vi.fn().mockResolvedValue(undefined);
+    const response = {
+      body: {
+        getReader: () => ({
+          read: () => new Promise(() => {}),
+          cancel: cancelSpy,
+        }),
+      },
+    };
+
+    try {
+      const promise = consumeSSE(response, () => {}, {
+        signal: controller.signal,
+        inactivityTimeoutMs: 5000,
+      });
+      const assertion = expect(promise).rejects.toMatchObject({ name: 'AbortError' });
+      controller.abort();
+      await assertion;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

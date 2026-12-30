@@ -118,4 +118,17 @@ describe('TelegramBotsPage RTL interactions', () => {
       expect(screen.queryByText('Оновлений бот')).not.toBeInTheDocument();
     });
   });
+
+  it('logs error and renders alert when initial bots load fails', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(api, 'getTelegramBots').mockRejectedValue(new Error('Сервер недоступний'));
+
+    render(<TelegramBotsPage />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent('Сервер недоступний');
+    });
+    expect(errSpy).toHaveBeenCalled();
+    errSpy.mockRestore();
+  });
 });

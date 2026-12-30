@@ -169,8 +169,8 @@ def _stream_restore_psql(
             timed_out.set()
             try:
                 proc.kill()
-            except OSError:
-                pass
+            except OSError as exc:
+                logger.debug('psql kill on timeout skipped: %s', exc)
 
         watchdog = threading.Timer(timeout, _on_timeout)
         watchdog.daemon = True
@@ -202,14 +202,14 @@ def _stream_restore_psql(
             finally:
                 try:
                     proc.stdin.close()
-                except OSError:
-                    pass
+                except OSError as exc:
+                    logger.debug('psql stdin close skipped: %s', exc)
             proc.wait()
         except BaseException:
             try:
                 proc.kill()
-            except OSError:
-                pass
+            except OSError as exc:
+                logger.debug('psql kill on cleanup skipped: %s', exc)
             proc.wait()
             raise
         finally:
