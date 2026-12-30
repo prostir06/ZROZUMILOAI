@@ -8,10 +8,22 @@ ENV_FILE="${PROJECT_DIR}/.env"
 BACKEND_DIR="${PROJECT_DIR}/backend"
 
 if [ -f "$ENV_FILE" ]; then
-  set -a
-  # shellcheck source=/dev/null
-  source "$ENV_FILE"
-  set +a
+  # Безпечний построковий парсер .env (не виконує значення з пробілами на кшталт EMBED_FRAME_ANCESTORS).
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line%$'\r'}"
+    case "$line" in
+      ''|\#*) continue ;;
+      *=*)
+        key="${line%%=*}"
+        val="${line#*=}"
+        val="${val#\"}"
+        val="${val%\"}"
+        val="${val#\'}"
+        val="${val%\'}"
+        export "$key=$val"
+        ;;
+    esac
+  done < "$ENV_FILE"
 fi
 
 cd "$BACKEND_DIR"
