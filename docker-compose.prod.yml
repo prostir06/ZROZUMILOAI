@@ -19,7 +19,7 @@ services:
 
   redis:
     # Закріплено на BSD Redis 7.2.x (не 7.4+/SSPL). Альтернатива: valkey/valkey:8-alpine.
-    image: redis:7.2.7-alpine
+    image: redis:7.4.12-alpine
     mem_limit: 512m
     cpus: 0.5
     pids_limit: 128
