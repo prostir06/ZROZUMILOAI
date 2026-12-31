@@ -412,15 +412,16 @@ class WorkspaceChatLogApiTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data['results'], [])
 
-    @patch('chats.log_views.acquire_ollama_slot')
-    @patch('chats.log_views.analyze_chat_table')
-    @patch('chats.log_views.resolve_provider')
+    @patch('chats.tasks.acquire_ollama_slot')
+    @patch('chats.tasks.analyze_chat_table')
+    @patch('chats.tasks.resolve_provider')
     def test_analysis_uses_openai_compat_provider_for_workspace_id_without_ollama_slot(
         self,
         mock_resolve_provider,
         mock_analyze,
         mock_acquire_slot,
     ):
+        from django.test import override_settings
         from llm.base import LLMProviderError
 
         ws = Workspace.objects.create(
@@ -442,15 +443,19 @@ class WorkspaceChatLogApiTests(APITestCase):
         self.client.force_authenticate(user=self.admin)
         url = reverse('workspace_chat_logs_analysis')
 
-        resp_ok = self.client.post(url, {'workspace_id': ws.id}, format='json')
-        self.assertEqual(resp_ok.status_code, status.HTTP_200_OK)
-        self.assertEqual(resp_ok.data['summary'], 'ok')
+        with override_settings(CELERY_TASK_ALWAYS_EAGER=True):
+            resp_ok = self.client.post(url, {'workspace_id': ws.id}, format='json')
+        self.assertEqual(resp_ok.status_code, status.HTTP_202_ACCEPTED)
+        self.assertEqual(resp_ok.data['status'], 'completed')
+        self.assertEqual(resp_ok.data['result']['summary'], 'ok')
         mock_resolve_provider.assert_called_once_with(ws)
         mock_acquire_slot.assert_not_called()
 
         provider.list_models.side_effect = LLMProviderError('down')
-        resp_503 = self.client.post(url, {'workspace_id': ws.id}, format='json')
-        self.assertEqual(resp_503.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
-        self.assertEqual(resp_503.data['error'], 'LLM-сервер недоступний')
+        with override_settings(CELERY_TASK_ALWAYS_EAGER=True):
+            resp_fail = self.client.post(url, {'workspace_id': ws.id}, format='json')
+        self.assertEqual(resp_fail.status_code, status.HTTP_202_ACCEPTED)
+        self.assertEqual(resp_fail.data['status'], 'failed')
+        self.assertEqual(resp_fail.data['error'], 'LLM-сервер недоступний')
 
 

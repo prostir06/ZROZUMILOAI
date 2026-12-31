@@ -1,6 +1,7 @@
 """API views for database backups."""
 import logging
 
+from django.core.cache import cache
 from django.http import FileResponse
 from rest_framework import status
 from rest_framework.permissions import IsAdminUser
@@ -10,6 +11,7 @@ from rest_framework.views import APIView
 from accounts.throttling import ClientIPScopedRateThrottle
 
 from .services import BackupService
+from .tasks import BACKUP_TASK_CACHE_TTL, _backup_task_key, create_manual_backup
 
 logger = logging.getLogger(__name__)
 
@@ -38,15 +40,51 @@ class BackupListCreateView(APIView):
 
     def post(self, request):
         try:
-            service = BackupService()
-            backup = service.create_backup()
-            return Response(backup, status=status.HTTP_201_CREATED)
-        except (RuntimeError, FileNotFoundError, OSError, PermissionError) as exc:
-            logger.exception('Backup create failed: %s', exc)
+            async_res = create_manual_backup.delay()
+            task_id = str(async_res.id)
+            state = cache.get(_backup_task_key(task_id))
+            if not isinstance(state, dict):
+                state = {'status': 'pending', 'result': None, 'error': ''}
+                cache.set(
+                    _backup_task_key(task_id),
+                    state,
+                    timeout=BACKUP_TASK_CACHE_TTL,
+                )
             return Response(
-                {'error': 'Не вдалося створити резервну копію'},
+                {
+                    'task_id': task_id,
+                    'status': state.get('status', 'pending'),
+                    'result': state.get('result'),
+                    'error': state.get('error', ''),
+                },
+                status=status.HTTP_202_ACCEPTED,
+            )
+        except Exception as exc:
+            logger.exception('Backup enqueue failed: %s', exc)
+            return Response(
+                {'error': 'Не вдалося запустити створення резервної копії'},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
+
+
+class BackupTaskStatusView(APIView):
+    """Poll status of an async manual backup task."""
+
+    permission_classes = (IsAdminUser,)
+
+    def get(self, request, task_id):
+        state = cache.get(_backup_task_key(task_id))
+        if not isinstance(state, dict):
+            return Response(
+                {'error': 'Задачу резервного копіювання не знайдено'},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        return Response({
+            'task_id': task_id,
+            'status': state.get('status', 'pending'),
+            'result': state.get('result'),
+            'error': state.get('error', ''),
+        })
 
 
 class BackupDownloadView(APIView):

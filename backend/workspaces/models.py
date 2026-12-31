@@ -421,3 +421,38 @@ class RagGoldenCase(models.Model):
         return f'{self.workspace.name}: {self.question[:50]}'
 
 
+class RagGoldenEvalRun(models.Model):
+    """Історія прогонів оцінки якості RAG-пошуку на Golden QA Set."""
+
+    workspace = models.ForeignKey(
+        Workspace,
+        on_delete=models.CASCADE,
+        related_name='rag_golden_runs',
+    )
+    total = models.PositiveIntegerField(default=0)
+    passed = models.PositiveIntegerField(default=0)
+    hit_rate = models.FloatField(default=0.0)
+    mrr = models.FloatField(default=0.0)
+    avg_top_score = models.FloatField(default=0.0)
+    top_k = models.PositiveIntegerField(default=5)
+    vector_skipped_count = models.PositiveIntegerField(default=0)
+    elapsed_ms = models.PositiveIntegerField(default=0)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='rag_golden_runs',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ('-created_at', '-id')
+        indexes = [models.Index(fields=['workspace', '-created_at'])]
+        verbose_name = 'Прогін Golden QA'
+        verbose_name_plural = 'Прогони Golden QA'
+
+    def __str__(self):
+        return f'{self.workspace.name} eval ({self.passed}/{self.total}, MRR={self.mrr})'
+
+

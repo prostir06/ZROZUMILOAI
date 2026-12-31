@@ -279,6 +279,8 @@ MEDIA_ROOT.mkdir(parents=True, exist_ok=True)
 
 RAG_ENABLED = os.getenv('RAG_ENABLED', 'True').lower() in ('true', '1', 'yes')
 RAG_EMBED_MODEL = os.getenv('RAG_EMBED_MODEL', 'nomic-embed-text')
+RAG_OPENAI_EMBED_MODEL = os.getenv('RAG_OPENAI_EMBED_MODEL', '').strip()
+RAG_RERANK_ENABLED = os.getenv('RAG_RERANK_ENABLED', 'False').lower() in ('true', '1', 'yes')
 RAG_EMBED_DIMENSIONS = int(os.getenv('RAG_EMBED_DIMENSIONS', '768'))
 RAG_CHUNK_SIZE = int(os.getenv('RAG_CHUNK_SIZE', '800'))
 RAG_CHUNK_OVERLAP = int(os.getenv('RAG_CHUNK_OVERLAP', '100'))

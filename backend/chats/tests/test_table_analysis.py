@@ -3,6 +3,7 @@ from unittest.mock import MagicMock, patch
 
 import requests
 from django.contrib.auth import get_user_model
+from django.test import override_settings
 from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APITestCase
@@ -64,6 +65,7 @@ class TableAnalysisParseTests(APITestCase):
         self.assertEqual(parsed['topics'], [])
 
 
+@override_settings(CELERY_TASK_ALWAYS_EAGER=True)
 class WorkspaceChatLogAnalysisApiTests(APITestCase):
     """POST /api/chats/logs/analysis/ лише для admin."""
 
@@ -92,16 +94,16 @@ class WorkspaceChatLogAnalysisApiTests(APITestCase):
     def test_empty_table_does_not_call_model(self):
         WorkspaceChatLog.objects.all().delete()
         self.client.force_authenticate(user=self.admin)
-        with patch('chats.log_views.OllamaProvider') as provider_cls:
+        with patch('chats.tasks.OllamaProvider') as provider_cls:
             response = self.client.post(self.url, {}, format='json')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data['total'], 0)
         self.assertEqual(response.data['channels'], {'web': 0, 'telegram': 0, 'widget': 0})
         provider_cls.assert_not_called()
 
-    @patch('chats.log_views.release_ollama_slot')
-    @patch('chats.log_views.acquire_ollama_slot', return_value='token-1')
-    @patch('chats.log_views.OllamaProvider')
+    @patch('chats.tasks.release_ollama_slot')
+    @patch('chats.tasks.acquire_ollama_slot', return_value='token-1')
+    @patch('chats.tasks.OllamaProvider')
     def test_returns_dashboard_from_local_model(self, provider_cls, _acquire, release):
         provider = MagicMock()
         provider.list_models.return_value = {'models': [{'name': 'qwen3:latest'}]}
@@ -115,11 +117,13 @@ class WorkspaceChatLogAnalysisApiTests(APITestCase):
 
         response = self.client.post(self.url, {}, format='json')
 
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(response.data['model'], 'qwen3:latest')
-        self.assertEqual(response.data['total'], 1)
-        self.assertEqual(response.data['channels'], {'web': 1, 'telegram': 0, 'widget': 0})
-        self.assertIn('сертифікат', response.data['summary'])
+        self.assertEqual(response.status_code, status.HTTP_202_ACCEPTED)
+        self.assertEqual(response.data['status'], 'completed')
+        result = response.data['result']
+        self.assertEqual(result['model'], 'qwen3:latest')
+        self.assertEqual(result['total'], 1)
+        self.assertEqual(result['channels'], {'web': 1, 'telegram': 0, 'widget': 0})
+        self.assertIn('сертифікат', result['summary'])
         provider.chat.assert_called_once()
         prompt_msg = provider.chat.call_args.args[1][1]['content']
         self.assertIn('Канали: Web=1, Telegram=0, Widget=0', prompt_msg)
@@ -127,22 +131,31 @@ class WorkspaceChatLogAnalysisApiTests(APITestCase):
         self.assertEqual(provider.chat.call_args.kwargs['options']['num_ctx'], 2048)
         release.assert_called_once_with('token-1')
 
-    @patch('chats.log_views.acquire_ollama_slot', side_effect=OllamaBusy)
-    @patch('chats.log_views.OllamaProvider')
-    def test_busy_model_is_429(self, provider_cls, _acquire):
+        status_url = reverse(
+            'workspace_chat_logs_analysis_status',
+            kwargs={'task_id': response.data['task_id']},
+        )
+        poll_resp = self.client.get(status_url)
+        self.assertEqual(poll_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(poll_resp.data['status'], 'completed')
+
+    @patch('chats.tasks.acquire_ollama_slot', side_effect=OllamaBusy)
+    @patch('chats.tasks.OllamaProvider')
+    def test_busy_model_sets_failed_ollama_busy(self, provider_cls, _acquire):
         provider_cls.return_value.list_models.return_value = {
             'models': [{'name': 'qwen3:latest'}],
         }
         self.client.force_authenticate(user=self.admin)
         response = self.client.post(self.url, {}, format='json')
-        self.assertEqual(response.status_code, status.HTTP_429_TOO_MANY_REQUESTS)
+        self.assertEqual(response.status_code, status.HTTP_202_ACCEPTED)
+        self.assertEqual(response.data['status'], 'failed')
         self.assertEqual(response.data['code'], 'ollama_busy')
         provider_cls.return_value.chat.assert_not_called()
 
-    @patch('chats.log_views.release_ollama_slot')
-    @patch('chats.log_views.acquire_ollama_slot', return_value='token-1')
-    @patch('chats.log_views.OllamaProvider')
-    def test_provider_error_is_503_and_releases_slot(self, provider_cls, _acquire, release):
+    @patch('chats.tasks.release_ollama_slot')
+    @patch('chats.tasks.acquire_ollama_slot', return_value='token-1')
+    @patch('chats.tasks.OllamaProvider')
+    def test_provider_error_sets_failed_and_releases_slot(self, provider_cls, _acquire, release):
         provider = MagicMock()
         provider.list_models.return_value = {'models': [{'name': 'qwen3:latest'}]}
         provider.chat.side_effect = LLMProviderError('down')
@@ -151,13 +164,14 @@ class WorkspaceChatLogAnalysisApiTests(APITestCase):
 
         response = self.client.post(self.url, {}, format='json')
 
-        self.assertEqual(response.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
+        self.assertEqual(response.status_code, status.HTTP_202_ACCEPTED)
+        self.assertEqual(response.data['status'], 'failed')
         release.assert_called_once_with('token-1')
 
-    @patch('chats.log_views.release_ollama_slot')
-    @patch('chats.log_views.acquire_ollama_slot', side_effect=AdmissionUnavailable('redis down'))
-    @patch('chats.log_views.OllamaProvider')
-    def test_admission_unavailable_returns_503(self, provider_cls, _acquire, release):
+    @patch('chats.tasks.release_ollama_slot')
+    @patch('chats.tasks.acquire_ollama_slot', side_effect=AdmissionUnavailable('redis down'))
+    @patch('chats.tasks.OllamaProvider')
+    def test_admission_unavailable_sets_failed(self, provider_cls, _acquire, release):
         provider_cls.return_value.list_models.return_value = {
             'models': [{'name': 'qwen3:latest'}],
         }
@@ -165,14 +179,15 @@ class WorkspaceChatLogAnalysisApiTests(APITestCase):
 
         response = self.client.post(self.url, {}, format='json')
 
-        self.assertEqual(response.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
+        self.assertEqual(response.status_code, status.HTTP_202_ACCEPTED)
+        self.assertEqual(response.data['status'], 'failed')
         provider_cls.return_value.chat.assert_not_called()
         release.assert_called_once_with(None)
 
-    @patch('chats.log_views.release_ollama_slot')
-    @patch('chats.log_views.acquire_ollama_slot', return_value='token-1')
-    @patch('chats.log_views.OllamaProvider')
-    def test_request_exception_returns_503_and_releases_slot(self, provider_cls, _acquire, release):
+    @patch('chats.tasks.release_ollama_slot')
+    @patch('chats.tasks.acquire_ollama_slot', return_value='token-1')
+    @patch('chats.tasks.OllamaProvider')
+    def test_request_exception_sets_failed_and_releases_slot(self, provider_cls, _acquire, release):
         provider = MagicMock()
         provider.list_models.return_value = {'models': [{'name': 'qwen3:latest'}]}
         provider.chat.side_effect = requests.RequestException('timeout')
@@ -181,8 +196,33 @@ class WorkspaceChatLogAnalysisApiTests(APITestCase):
 
         response = self.client.post(self.url, {}, format='json')
 
-        self.assertEqual(response.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
+        self.assertEqual(response.status_code, status.HTTP_202_ACCEPTED)
+        self.assertEqual(response.data['status'], 'failed')
         release.assert_called_once_with('token-1')
+
+    def test_status_endpoint_enforces_owner_for_curator_and_404_missing(self):
+        from django.core.cache import cache
+
+        curator_a = User.objects.create_user(username='cur_a', password='pw')
+        curator_b = User.objects.create_user(username='cur_b', password='pw')
+        ws_b = Workspace.objects.create(name='CurWS_B')
+        self.workspace.curators.add(curator_a)
+        ws_b.curators.add(curator_b)
+        cache.set(
+            'chat_analysis_task:task-a',
+            {'status': 'pending', 'user_id': curator_a.id, 'result': None, 'error': '', 'code': ''},
+            timeout=60,
+        )
+        url = reverse('workspace_chat_logs_analysis_status', kwargs={'task_id': 'task-a'})
+
+        self.client.force_authenticate(user=curator_b)
+        self.assertEqual(self.client.get(url).status_code, status.HTTP_404_NOT_FOUND)
+
+        self.client.force_authenticate(user=curator_a)
+        self.assertEqual(self.client.get(url).status_code, status.HTTP_200_OK)
+
+        missing_url = reverse('workspace_chat_logs_analysis_status', kwargs={'task_id': 'missing'})
+        self.assertEqual(self.client.get(missing_url).status_code, status.HTTP_404_NOT_FOUND)
 
     def test_analyze_chat_table_handles_non_dict_message_payload(self):
         provider = MagicMock()

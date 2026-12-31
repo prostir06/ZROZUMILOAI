@@ -77,9 +77,9 @@ describe('Curator navigation and route guards', () => {
     );
 
     expect(screen.getByRole('heading', { name: 'Кабінет куратора' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Огляд' })).toHaveAttribute('href', '/admin/overview');
     expect(screen.getByRole('link', { name: 'Workspaces' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Chats Info' })).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Огляд' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Телеграм-бот' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Моделі' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Користувачі' })).not.toBeInTheDocument();

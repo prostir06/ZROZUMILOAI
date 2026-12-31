@@ -102,7 +102,7 @@ class BackupApiAclTests(APITestCase):
         )
 
     def test_backup_service_init_permission_error_returns_500(self):
-        """PermissionError при ініціалізації BackupService повертає 500 JSON у всіх view."""
+        """PermissionError при ініціалізації BackupService повертає 500 JSON у sync-view."""
         from unittest.mock import patch
 
         self.client.force_authenticate(user=self.admin)
@@ -111,13 +111,36 @@ class BackupApiAclTests(APITestCase):
 
         with patch('backups.views.BackupService', side_effect=PermissionError('denied')):
             resp_get = self.client.get(self.list_url)
-            resp_post = self.client.post(self.list_url)
             resp_dl = self.client.get(download_url)
             resp_del = self.client.delete(delete_url)
 
-        for resp in (resp_get, resp_post, resp_dl, resp_del):
+        for resp in (resp_get, resp_dl, resp_del):
             self.assertEqual(resp.status_code, status.HTTP_500_INTERNAL_SERVER_ERROR)
             self.assertIn('error', resp.data)
+
+    def test_create_backup_returns_202_and_status_endpoint_polls(self):
+        """POST /api/backups/ повертає 202 з task_id, а GET /api/backups/tasks/<id>/ — статус."""
+        from unittest.mock import MagicMock, patch
+
+        self.client.force_authenticate(user=self.admin)
+        fake_res = MagicMock()
+        fake_res.id = 'backup-task-123'
+
+        with patch('backups.views.create_manual_backup.delay', return_value=fake_res):
+            resp_post = self.client.post(self.list_url)
+
+        self.assertEqual(resp_post.status_code, status.HTTP_202_ACCEPTED)
+        self.assertEqual(resp_post.data['task_id'], 'backup-task-123')
+        self.assertEqual(resp_post.data['status'], 'pending')
+
+        status_url = reverse('backup_task_status', kwargs={'task_id': 'backup-task-123'})
+        resp_status = self.client.get(status_url)
+        self.assertEqual(resp_status.status_code, status.HTTP_200_OK)
+        self.assertEqual(resp_status.data['status'], 'pending')
+
+        missing_url = reverse('backup_task_status', kwargs={'task_id': 'unknown-task'})
+        resp_missing = self.client.get(missing_url)
+        self.assertEqual(resp_missing.status_code, status.HTTP_404_NOT_FOUND)
 
 
 class BackupCrudRealTests(APITestCase):
@@ -153,7 +176,11 @@ class BackupCrudRealTests(APITestCase):
 
         with tempfile.TemporaryDirectory() as tmp_dir:
             with (
-                override_settings(BACKUP_DIR=tmp_dir, MEDIA_ROOT=tmp_dir),
+                override_settings(
+                    BACKUP_DIR=tmp_dir,
+                    MEDIA_ROOT=tmp_dir,
+                    CELERY_TASK_ALWAYS_EAGER=True,
+                ),
                 patch.object(
                     BackupService,
                     '_dump_postgresql',
@@ -168,8 +195,9 @@ class BackupCrudRealTests(APITestCase):
                 self.client.force_authenticate(user=self.admin)
 
                 create_resp = self.client.post(self.list_url, {}, format='json')
-                self.assertEqual(create_resp.status_code, status.HTTP_201_CREATED)
-                filename = create_resp.data['filename']
+                self.assertEqual(create_resp.status_code, status.HTTP_202_ACCEPTED)
+                self.assertEqual(create_resp.data['status'], 'completed')
+                filename = create_resp.data['result']['filename']
                 self.assertTrue(filename.endswith('.tar.gz'))
 
                 dl_url = reverse('backup_download', kwargs={'filename': filename})

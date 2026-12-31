@@ -89,6 +89,7 @@ function renderStatusBadge(isResolved) {
 export default function KnowledgeGapsTable({
   gaps = [],
   onUploadClick,
+  onQuickAnswerClick,
   onResolveClick,
   resolvingId = null,
   filter: controlledFilter = null,
@@ -233,6 +234,16 @@ export default function KnowledgeGapsTable({
                     </td>
                     <td className="table__actions">
                       <div className="gap-actions-group">
+                        {onQuickAnswerClick && (
+                          <button
+                            type="button"
+                            className="btn btn--ghost btn--sm gap-quick-answer-btn"
+                            onClick={() => onQuickAnswerClick(gap)}
+                            title="Швидко додати відповідь у RAG та Golden QA"
+                          >
+                            ⚡ Швидка відповідь
+                          </button>
+                        )}
                         <button
                           type="button"
                           className="btn btn--ghost btn--sm gap-upload-btn"

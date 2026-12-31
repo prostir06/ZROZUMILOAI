@@ -4,6 +4,7 @@ import { formatHandoffBadgeCount, useOptionalHandoff } from '../context/HandoffC
 
 const ADMIN_LINKS = [
   { to: '/admin/dashboard', label: 'Огляд', adminOnly: true },
+  { to: '/admin/overview', label: 'Огляд', curatorOnly: true },
   { to: '/admin/workspaces', label: 'Workspaces', adminOnly: false },
   { to: '/admin/telegram-bots', label: 'Телеграм-бот', adminOnly: true },
   { to: '/admin/chats', label: 'Chats Info', adminOnly: false },
@@ -15,7 +16,11 @@ const ADMIN_LINKS = [
 function AdminLayout() {
   const { isAdmin } = useAuth();
   const { unresolvedCount } = useOptionalHandoff();
-  const visibleLinks = ADMIN_LINKS.filter((link) => isAdmin || !link.adminOnly);
+  const visibleLinks = ADMIN_LINKS.filter((link) => {
+    if (link.adminOnly) return isAdmin;
+    if (link.curatorOnly) return !isAdmin;
+    return true;
+  });
   const title = isAdmin ? 'Адміністрування' : 'Кабінет куратора';
 
   return (

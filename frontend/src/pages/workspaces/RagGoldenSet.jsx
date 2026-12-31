@@ -29,6 +29,7 @@ export default function RagGoldenSet({ workspaceId, documents = [] }) {
   const [expectedKeyword, setExpectedKeyword] = useState('');
   const [topK, setTopK] = useState(5);
   const [evalResult, setEvalResult] = useState(null);
+  const [history, setHistory] = useState([]);
 
   const mountedRef = useRef(true);
   const requestSeqRef = useRef(0);
@@ -49,6 +50,7 @@ export default function RagGoldenSet({ workspaceId, documents = [] }) {
     setExpectedDocument('');
     setExpectedKeyword('');
     setEvalResult(null);
+    setHistory([]);
     setError('');
     setSubmitting(false);
     setRunning(false);
@@ -65,6 +67,7 @@ export default function RagGoldenSet({ workspaceId, documents = [] }) {
       .then((data) => {
         if (!mountedRef.current || requestSeqRef.current !== seq) return;
         setCases(normalizeCasesPayload(data));
+        setHistory(Array.isArray(data?.history) ? data.history : []);
       })
       .catch((err) => {
         if (!mountedRef.current || requestSeqRef.current !== seq) return;
@@ -178,6 +181,20 @@ export default function RagGoldenSet({ workspaceId, documents = [] }) {
       const result = await api.runWorkspaceGoldenEval(workspaceId, { topK });
       if (!mountedRef.current || requestSeqRef.current !== seq) return;
       setEvalResult(result);
+      if (result) {
+        setHistory((prev) => [
+          {
+            id: result.run_id || Date.now(),
+            total: result.total ?? 0,
+            passed: result.passed ?? 0,
+            hit_rate: result.hit_rate ?? 0,
+            mrr: result.mrr ?? 0,
+            top_k: result.top_k ?? topK,
+            created_at: new Date().toISOString(),
+          },
+          ...prev,
+        ].slice(0, 10));
+      }
     } catch (err) {
       if (!mountedRef.current || requestSeqRef.current !== seq) return;
       setError(err?.message || 'Не вдалося виконати перевірку Golden QA');
@@ -294,6 +311,25 @@ export default function RagGoldenSet({ workspaceId, documents = [] }) {
             Час: {evalResult.elapsed_ms ?? 0} мс
           </span>
         </div>
+      )}
+
+      {history.length > 0 && (
+        <details className="rag-golden__history">
+          <summary>Історія перевірок ({history.length})</summary>
+          <ul className="rag-golden__history-list">
+            {history.map((run) => (
+              <li key={run.id}>
+                <span>{new Date(run.created_at).toLocaleString('uk-UA')}</span>
+                {' · '}
+                <span>Hit@{run.top_k}: {Math.round((run.hit_rate || 0) * 100)}%</span>
+                {' · '}
+                <span>MRR: {Number(run.mrr || 0).toFixed(2)}</span>
+                {' · '}
+                <span>{run.passed}/{run.total}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
 
       {loading ? (

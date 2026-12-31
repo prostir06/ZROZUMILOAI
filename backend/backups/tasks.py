@@ -35,6 +35,45 @@ def _prune_old_backups(backup_dir: Path, keep_days: int) -> int:
 
 
 _SCHEDULED_BACKUP_LOCK_KEY = 'backups:scheduled_lock'
+BACKUP_TASK_CACHE_PREFIX = 'backup_task:'
+BACKUP_TASK_CACHE_TTL = 3600
+
+
+def _backup_task_key(task_id: str) -> str:
+    return f'{BACKUP_TASK_CACHE_PREFIX}{task_id}'
+
+
+@shared_task(
+    bind=True,
+    soft_time_limit=600,
+    time_limit=660,
+)
+def create_manual_backup(self) -> dict:
+    """Асинхронне створення резервної копії з адмін-панелі."""
+    release_idle_db_connection()
+    task_id = self.request.id
+    try:
+        service = BackupService()
+        info = service.create_backup()
+        payload = {'status': 'completed', 'result': info, 'error': ''}
+        if task_id:
+            cache.set(_backup_task_key(task_id), payload, timeout=BACKUP_TASK_CACHE_TTL)
+        return info
+    except (RuntimeError, FileNotFoundError, OSError, PermissionError) as exc:
+        logger.exception('Manual backup task %s failed: %s', task_id, exc)
+        if task_id:
+            cache.set(
+                _backup_task_key(task_id),
+                {
+                    'status': 'failed',
+                    'result': None,
+                    'error': 'Не вдалося створити резервну копію',
+                },
+                timeout=BACKUP_TASK_CACHE_TTL,
+            )
+        raise
+    finally:
+        release_idle_db_connection()
 
 
 @shared_task(

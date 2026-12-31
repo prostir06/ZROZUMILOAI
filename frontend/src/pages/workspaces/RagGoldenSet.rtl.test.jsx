@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../../api/client';
 import RagGoldenSet from './RagGoldenSet';
@@ -181,10 +181,11 @@ describe('RagGoldenSet RTL interactions', () => {
       expect(runSpy).toHaveBeenCalledWith(12, { topK: 3 });
     });
 
-    expect(await screen.findByText('Hit@3: 50%')).toBeInTheDocument();
-    expect(screen.getByText('MRR: 0.25')).toBeInTheDocument();
-    expect(screen.getByText('Пройдено: 1/2')).toBeInTheDocument();
-    expect(screen.getByText('Час: 85 мс')).toBeInTheDocument();
+    const kpiBox = await screen.findByLabelText('Результати Golden QA');
+    expect(within(kpiBox).getByText('Hit@3: 50%')).toBeInTheDocument();
+    expect(within(kpiBox).getByText('MRR: 0.25')).toBeInTheDocument();
+    expect(within(kpiBox).getByText('Пройдено: 1/2')).toBeInTheDocument();
+    expect(within(kpiBox).getByText('Час: 85 мс')).toBeInTheDocument();
 
     expect(screen.getByText('✓ Ранг #2')).toBeInTheDocument();
     expect(screen.getByText('✗ Не знайдено')).toBeInTheDocument();

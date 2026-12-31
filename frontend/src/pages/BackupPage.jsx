@@ -34,8 +34,25 @@ function BackupPage() {
     setError('');
     setSuccess('');
     try {
-      const backup = await api.createBackup();
-      setSuccess(`Резервну копію створено: ${backup.filename}`);
+      let data = await api.createBackup();
+      if (data?.task_id && data?.status === 'pending') {
+        const deadline = Date.now() + 180000;
+        while (Date.now() < deadline) {
+          await new Promise((resolve) => setTimeout(resolve, 1500));
+          data = await api.getBackupTaskStatus(data.task_id);
+          if (data?.status === 'completed' || data?.status === 'failed') {
+            break;
+          }
+        }
+        if (data?.status === 'pending') {
+          throw new Error('Створення резервної копії триває у фоні. Оновіть список трохи пізніше.');
+        }
+      }
+      if (data?.status === 'failed') {
+        throw new Error(data.error || 'Помилка створення backup');
+      }
+      const backup = data?.result || data;
+      setSuccess(`Резервну копію створено: ${backup?.filename || ''}`.trim());
       loadBackups();
     } catch (err) {
       console.error('Failed to create backup:', err);

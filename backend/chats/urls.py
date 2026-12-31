@@ -2,6 +2,7 @@
 from django.urls import path
 
 from .log_views import (
+    WorkspaceChatLogAnalysisStatusView,
     WorkspaceChatLogAnalysisView,
     WorkspaceChatLogClearView,
     WorkspaceChatLogDetailView,
@@ -26,6 +27,11 @@ urlpatterns = [
         'logs/analysis/',
         WorkspaceChatLogAnalysisView.as_view(),
         name='workspace_chat_logs_analysis',
+    ),
+    path(
+        'logs/analysis/<str:task_id>/',
+        WorkspaceChatLogAnalysisStatusView.as_view(),
+        name='workspace_chat_logs_analysis_status',
     ),
     path(
         'logs/<int:log_id>/feedback/',

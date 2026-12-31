@@ -21,6 +21,7 @@ const WorkspacesPage = lazy(() => import('./pages/WorkspacesPage'));
 const TelegramBotsPage = lazy(() => import('./pages/TelegramBotsPage'));
 const WorkspaceChatsPage = lazy(() => import('./pages/WorkspaceChatsPage'));
 const DashboardPage = lazy(() => import('./pages/DashboardPage'));
+const CuratorOverviewPage = lazy(() => import('./pages/CuratorOverviewPage'));
 
 function RouteFallback() {
   return (
@@ -130,6 +131,7 @@ function App() {
             >
               <Route index element={<AdminIndexRedirect />} />
               <Route path="dashboard" element={<AdminRoute><DashboardPage /></AdminRoute>} />
+              <Route path="overview" element={<CuratorOverviewPage />} />
               <Route path="workspaces" element={<WorkspacesPage />} />
               <Route path="telegram-bots" element={<AdminRoute><TelegramBotsPage /></AdminRoute>} />
               <Route path="chats" element={<WorkspaceChatsPage />} />

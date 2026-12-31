@@ -20,6 +20,15 @@ export const backupApiMethods = {
     return response.json();
   },
 
+  async getBackupTaskStatus(taskId) {
+    const response = await this.request(`/backups/tasks/${encodeURIComponent(taskId)}/`);
+    if (!response.ok) {
+      const error = await safeJson(response, {});
+      throw new Error(error.error || 'Не вдалося перевірити статус backup');
+    }
+    return response.json();
+  },
+
   async deleteBackup(filename) {
     const response = await this.request(
       `/backups/${encodeURIComponent(filename)}/`,

@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useContext, useEffect, useState } from 'react';
+import { UNSAFE_NavigationContext } from 'react-router-dom';
 import { api } from '../../api/client';
 import { useOptionalHandoff } from '../../context/HandoffContext';
 import KpiCards from '../../components/analytics/KpiCards';
 import KnowledgeGapsTable from '../../components/analytics/KnowledgeGapsTable';
+import QuickGapAnswerModal from '../../components/analytics/QuickGapAnswerModal';
 import TimelineChart from '../../components/analytics/TimelineChart';
 import '../../styles/analytics.css';
 
@@ -27,11 +29,13 @@ export default function AnalyticsSection({
   initialAnalytics = null,
 }) {
   const { refreshHandoffCount } = useOptionalHandoff();
+  const navigationContext = useContext(UNSAFE_NavigationContext);
   const [range, setRange] = useState('30d');
   const [analytics, setAnalytics] = useState(initialAnalytics);
   const [loading, setLoading] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [resolvingGapId, setResolvingGapId] = useState(null);
+  const [quickGap, setQuickGap] = useState(null);
   const [error, setError] = useState('');
 
   const loadAnalytics = useCallback(
@@ -108,6 +112,35 @@ export default function AnalyticsSection({
     }
   };
 
+  const handleTimelinePointClick = useCallback(() => {
+    if (!workspaceId) return;
+    const params = new URLSearchParams({ workspace_id: String(workspaceId) });
+    if (range && range !== 'all') {
+      params.set('range', range);
+    }
+    const target = `/admin/chats?${params.toString()}`;
+    if (navigationContext?.navigator?.push) {
+      navigationContext.navigator.push(target);
+    } else if (typeof window !== 'undefined') {
+      window.location.assign(target);
+    }
+  }, [navigationContext, range, workspaceId]);
+
+  const handleQuickGapSaved = useCallback((savedGap) => {
+    refreshHandoffCount?.();
+    setAnalytics((prev) => {
+      if (!prev || !prev.knowledge_gaps) return prev;
+      return {
+        ...prev,
+        knowledge_gaps: prev.knowledge_gaps.map((item) => (
+          item.id === savedGap.id
+            ? { ...item, is_resolved: true, resolved_at: new Date().toISOString() }
+            : item
+        )),
+      };
+    });
+  }, [refreshHandoffCount]);
+
   return (
     <div
       className="form workspaces-section workspaces-section--analytics workspaces-section--divided"
@@ -164,7 +197,11 @@ export default function AnalyticsSection({
         <>
           <KpiCards analytics={analytics} isLoading={loading} />
 
-          <TimelineChart timeline={analytics?.timeline} isLoading={loading} />
+          <TimelineChart
+            timeline={analytics?.timeline}
+            isLoading={loading}
+            onPointClick={handleTimelinePointClick}
+          />
 
           <div className="knowledge-gaps-section">
             <div className="section__subheading knowledge-gaps-section__header">
@@ -179,10 +216,17 @@ export default function AnalyticsSection({
             <KnowledgeGapsTable
               gaps={analytics?.knowledge_gaps}
               onUploadClick={onUploadMaterial}
+              onQuickAnswerClick={setQuickGap}
               onResolveClick={handleResolveGap}
               resolvingId={resolvingGapId}
             />
           </div>
+          <QuickGapAnswerModal
+            gap={quickGap}
+            workspaceId={workspaceId}
+            onClose={() => setQuickGap(null)}
+            onSaved={handleQuickGapSaved}
+          />
         </>
       )}
     </div>

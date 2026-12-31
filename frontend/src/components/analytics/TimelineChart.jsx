@@ -84,8 +84,9 @@ function shouldRenderXLabel(index, totalPoints, labelStep) {
  * @param {Object} props
  * @param {Array<Object>} [props.timeline=[]] - Daily timeline points returned by workspace analytics API.
  * @param {boolean} [props.isLoading=false] - Loading indicator state.
+ * @param {(point: Object) => void} [props.onPointClick] - Optional drill-down callback when clicking a day bar.
  */
-export default function TimelineChart({ timeline = [], isLoading = false }) {
+export default function TimelineChart({ timeline = [], isLoading = false, onPointClick }) {
   const [visibleChannels, setVisibleChannels] = useState({
     web: true,
     telegram: true,
@@ -266,7 +267,10 @@ export default function TimelineChart({ timeline = [], isLoading = false }) {
                     tabIndex={0}
                     role="group"
                     aria-label={summaryText}
-                    onClick={() => setPinnedIndex((prev) => (prev === idx ? null : idx))}
+                    onClick={() => {
+                      setPinnedIndex((prev) => (prev === idx ? null : idx));
+                      onPointClick?.(point);
+                    }}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault();

@@ -21,13 +21,22 @@ export const PAGE_SIZE = 50;
 export function useWorkspaceChats({ initialWorkspaces = [] } = {}) {
   const { refreshHandoffCount } = useOptionalHandoff();
   const { confirm } = useNotifications();
+  const initialSearch = typeof window !== 'undefined'
+    ? new URLSearchParams(window.location.search)
+    : null;
+  const initialWs = initialSearch?.get('workspace_id') || '';
+  const rawInitialRange = initialSearch?.get('range') || 'all';
+  const initialRange = ['today', '7d', '30d', 'all'].includes(rawInitialRange)
+    ? rawInitialRange
+    : 'all';
+
   const [logs, setLogs] = useState([]);
   const [total, setTotal] = useState(0);
   const [offset, setOffset] = useState(0);
   const [handoffFilter, setHandoffFilter] = useState('all');
   const [feedbackFilter, setFeedbackFilter] = useState('all');
-  const [workspaceFilter, setWorkspaceFilter] = useState('');
-  const [rangeFilter, setRangeFilter] = useState('all');
+  const [workspaceFilter, setWorkspaceFilter] = useState(initialWs);
+  const [rangeFilter, setRangeFilter] = useState(initialRange);
   const [channelFilter, setChannelFilter] = useState('all');
   const [workspaces, setWorkspaces] = useState(initialWorkspaces);
   const [loading, setLoading] = useState(true);
@@ -235,7 +244,26 @@ export function useWorkspaceChats({ initialWorkspaces = [] } = {}) {
       if (workspaceFilter) payload.workspace_id = workspaceFilter;
       if (rangeFilter !== 'all') payload.range = rangeFilter;
       if (channelFilter !== 'all') payload.channel = channelFilter;
-      setAnalysis(await api.analyzeWorkspaceChatLogs(payload));
+      let data = await api.analyzeWorkspaceChatLogs(payload);
+      if (data?.task_id && data?.status === 'pending') {
+        const deadline = Date.now() + 180000;
+        while (Date.now() < deadline) {
+          await new Promise((resolve) => setTimeout(resolve, 1500));
+          data = await api.getChatTableAnalysisStatus(data.task_id);
+          if (data?.status === 'completed' || data?.status === 'failed') {
+            break;
+          }
+        }
+        if (data?.status === 'pending') {
+          throw new Error('Аналіз таблиці триває занадто довго. Спробуйте пізніше.');
+        }
+      }
+      if (data?.status === 'failed') {
+        const err = new Error(data.error || 'Не вдалося проаналізувати таблицю');
+        err.code = data.code || '';
+        throw err;
+      }
+      setAnalysis(data?.result ?? data);
     } catch (err) {
       console.error('Failed to analyze chat table:', err);
       setAnalysis(null);

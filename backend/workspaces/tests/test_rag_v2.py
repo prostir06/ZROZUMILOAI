@@ -1,0 +1,137 @@
+"""Юніт-тести RAG 2.0: EmbeddingProvider, rerank_chunks та історія RagGoldenEvalRun."""
+from unittest.mock import MagicMock, patch
+
+from django.contrib.auth import get_user_model
+from django.test import TestCase, override_settings
+from rest_framework.test import APIClient
+
+from workspaces.models import RagGoldenCase, RagGoldenEvalRun, Workspace
+from workspaces.rag.embeddings import (
+    OllamaEmbeddingProvider,
+    OpenAICompatibleEmbeddingProvider,
+    resolve_embedding_provider,
+)
+from workspaces.rag.rerank import rerank_chunks
+
+User = get_user_model()
+
+
+class EmbeddingProviderTests(TestCase):
+    """Тести абстракції EmbeddingProvider."""
+
+    def setUp(self):
+        self.ollama_ws = Workspace.objects.create(
+            name='Ollama WS',
+            llm_provider=Workspace.LLMProvider.OLLAMA,
+        )
+        self.openai_ws = Workspace.objects.create(
+            name='OpenAI WS',
+            llm_provider=Workspace.LLMProvider.OPENAI_COMPAT,
+            openai_base_url='https://llm.example.com/v1',
+        )
+        self.openai_ws.openai_api_key = 'sk-test-secret'
+        self.openai_ws.save()
+
+    def test_resolve_defaults_to_ollama_when_openai_embed_model_unset(self):
+        with override_settings(RAG_OPENAI_EMBED_MODEL='', RAG_EMBED_MODEL='nomic-embed-text'):
+            provider, model, is_ollama = resolve_embedding_provider(self.openai_ws)
+        self.assertIsInstance(provider, OllamaEmbeddingProvider)
+        self.assertEqual(model, 'nomic-embed-text')
+        self.assertTrue(is_ollama)
+
+    @patch('workspaces.rag.embeddings.validate_openai_base_url', side_effect=lambda u: u)
+    def test_resolve_uses_openai_compat_when_configured(self, _mock_validate):
+        with override_settings(RAG_OPENAI_EMBED_MODEL='text-embedding-3-small'):
+            provider, model, is_ollama = resolve_embedding_provider(self.openai_ws)
+        self.assertIsInstance(provider, OpenAICompatibleEmbeddingProvider)
+        self.assertEqual(model, 'text-embedding-3-small')
+        self.assertFalse(is_ollama)
+
+    @patch('workspaces.rag.embeddings.validate_openai_base_url', side_effect=lambda u: u)
+    @patch('workspaces.rag.embeddings.requests.post')
+    def test_openai_compat_embed_batch_sorts_by_index(self, mock_post, _mock_validate):
+        resp = MagicMock()
+        resp.json.return_value = {
+            'data': [
+                {'index': 1, 'embedding': [0.2, 0.3]},
+                {'index': 0, 'embedding': [0.1, 0.9]},
+            ],
+        }
+        mock_post.return_value = resp
+
+        provider = OpenAICompatibleEmbeddingProvider(
+            base_url='https://llm.example.com/v1',
+            api_key='sk-test',
+        )
+        vectors = provider.embed_batch('text-embedding-3-small', ['first', 'second'])
+        self.assertEqual(vectors, [[0.1, 0.9], [0.2, 0.3]])
+        mock_post.assert_called_once()
+
+
+class RerankTests(TestCase):
+    """Тести легкого лексичного reranking."""
+
+    def test_rerank_boosts_exact_query_token_and_phrase_match(self):
+        chunks = [
+            {
+                'content': 'Загальна інформація про платформу та реєстрацію.',
+                'document_name': 'intro.md',
+                'score': 0.9,
+            },
+            {
+                'content': 'Щоб отримати сертифікат, потрібно набрати 60% балів.',
+                'document_name': 'certificate.md',
+                'score': 0.75,
+            },
+        ]
+        reranked = rerank_chunks('Як отримати сертифікат?', chunks, top_k=2)
+        self.assertEqual(reranked[0]['document_name'], 'certificate.md')
+        self.assertIn('rerank_score', reranked[0])
+
+
+class GoldenEvalHistoryTests(TestCase):
+    """Тести збереження та видачі історії прогонів Golden QA."""
+
+    def setUp(self):
+        self.admin = User.objects.create_user(
+            username='rag_admin',
+            password='pw',
+            is_staff=True,
+        )
+        self.workspace = Workspace.objects.create(name='Golden History WS')
+        self.case = RagGoldenCase.objects.create(
+            workspace=self.workspace,
+            question='Як отримати сертифікат?',
+            expected_keyword='сертифікат',
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.admin)
+
+    @patch('workspaces.golden_views.run_golden_eval')
+    def test_evaluate_persists_run_and_get_returns_history(self, mock_eval):
+        mock_eval.return_value = {
+            'total': 1,
+            'passed': 1,
+            'vector_skipped_count': 0,
+            'hit_rate': 1.0,
+            'mrr': 1.0,
+            'avg_top_score': 0.88,
+            'top_k': 5,
+            'elapsed_ms': 42,
+            'cases': [],
+        }
+
+        post_res = self.client.post(
+            f'/api/workspaces/{self.workspace.id}/rag-golden/run/',
+            {'top_k': 5},
+            format='json',
+        )
+        self.assertEqual(post_res.status_code, 200)
+        self.assertIn('run_id', post_res.data)
+        self.assertEqual(RagGoldenEvalRun.objects.filter(workspace=self.workspace).count(), 1)
+
+        get_res = self.client.get(f'/api/workspaces/{self.workspace.id}/rag-golden/')
+        self.assertEqual(get_res.status_code, 200)
+        self.assertEqual(len(get_res.data['history']), 1)
+        self.assertEqual(get_res.data['history'][0]['passed'], 1)
+        self.assertEqual(get_res.data['history'][0]['mrr'], 1.0)

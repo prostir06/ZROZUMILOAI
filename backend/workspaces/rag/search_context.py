@@ -15,8 +15,10 @@ from llm.admission import (
 from ollama_proxy.services import OllamaService
 
 from ..models import Workspace
+from .embeddings import OllamaEmbeddingProvider, resolve_embedding_provider
 from .fusion import reciprocal_rank_fusion
 from .python_search import search_with_python
+from .rerank import rerank_chunks
 from .text_search import search_with_fulltext
 from .vector_search import search_with_pgvector, uses_pgvector
 
@@ -51,7 +53,10 @@ def search_workspace_context(workspace, query, top_k=None, course_id=None, diagn
             course_id,
             diagnostics=diagnostics,
         )
-        return reciprocal_rank_fusion([internal, meili], top_k=top_k)
+        fused = reciprocal_rank_fusion([internal, meili], top_k=top_k)
+        if getattr(settings, 'RAG_RERANK_ENABLED', False):
+            return rerank_chunks(query, fused, top_k=top_k)
+        return fused
 
     chunks = []
     if use_internal:
@@ -79,6 +84,8 @@ def search_workspace_context(workspace, query, top_k=None, course_id=None, diagn
         return []
 
     chunks.sort(key=lambda item: item.get('score', 0), reverse=True)
+    if getattr(settings, 'RAG_RERANK_ENABLED', False):
+        return rerank_chunks(query, chunks, top_k=top_k)
     return chunks[:top_k]
 
 
@@ -132,6 +139,7 @@ def search_workspace_documents(workspace, query, top_k=None, diagnostics=None):
         query_vector = cached_query_embedding(
             workspace_id=workspace.pk,
             query=query_text,
+            workspace=workspace,
         )
         if query_vector:
             if uses_pgvector():
@@ -155,21 +163,28 @@ def search_workspace_documents(workspace, query, top_k=None, diagnostics=None):
         text_results = []
 
     if vector_results and text_results:
-        return reciprocal_rank_fusion([vector_results, text_results], top_k=top_k)
+        fused = reciprocal_rank_fusion([vector_results, text_results], top_k=top_k)
+        if getattr(settings, 'RAG_RERANK_ENABLED', False):
+            return rerank_chunks(query_text, fused, top_k=top_k)
+        return fused
     if vector_results:
+        if getattr(settings, 'RAG_RERANK_ENABLED', False):
+            return rerank_chunks(query_text, vector_results, top_k=top_k)
         return vector_results[:top_k]
     if text_results:
+        if getattr(settings, 'RAG_RERANK_ENABLED', False):
+            return rerank_chunks(query_text, text_results, top_k=top_k)
         return text_results[:top_k]
     return []
 
 
-def cached_query_embedding(workspace_id, query, *, already_admitted=False):
+def cached_query_embedding(workspace_id, query, *, already_admitted=False, workspace=None):
     """
     Embed запиту з коротким кешем (Redis/FileBased).
-
-    Embeddings завжди йдуть через Ollama.
     """
-    embed_model = settings.RAG_EMBED_MODEL
+    provider, embed_model, is_ollama = resolve_embedding_provider(workspace)
+    if is_ollama:
+        provider = OllamaEmbeddingProvider(OllamaService())
     digest = hashlib.sha256(query.encode('utf-8')).hexdigest()
     try:
         ws_key = str(int(workspace_id))
@@ -185,7 +200,7 @@ def cached_query_embedding(workspace_id, query, *, already_admitted=False):
     except Exception as exc:
         logger.warning('Failed to read query embedding cache: %s', exc)
 
-    need_slot = not already_admitted and not is_current_context_admitted()
+    need_slot = is_ollama and not already_admitted and not is_current_context_admitted()
     slot_token = None
     if need_slot:
         wait_seconds = float(
@@ -202,8 +217,7 @@ def cached_query_embedding(workspace_id, query, *, already_admitted=False):
 
     release_idle_db_connection()
     try:
-        ollama = OllamaService()
-        vector = ollama.embed(embed_model, query)
+        vector = provider.embed(embed_model, query)
     finally:
         if need_slot:
             release_ollama_slot(slot_token)

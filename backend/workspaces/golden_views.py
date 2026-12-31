@@ -5,7 +5,7 @@ from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .models import RagGoldenCase
+from .models import RagGoldenCase, RagGoldenEvalRun
 from .permissions import IsAdminOrCurator, get_manageable_workspace_or_404
 from .rag.golden_eval import run_golden_eval
 
@@ -24,6 +24,21 @@ def _serialize_case(case):
         'expected_keyword': case.expected_keyword,
         'created_at': case.created_at.isoformat(),
         'updated_at': case.updated_at.isoformat(),
+    }
+
+
+def _serialize_run(run):
+    return {
+        'id': run.id,
+        'total': run.total,
+        'passed': run.passed,
+        'hit_rate': run.hit_rate,
+        'mrr': run.mrr,
+        'avg_top_score': run.avg_top_score,
+        'top_k': run.top_k,
+        'vector_skipped_count': run.vector_skipped_count,
+        'elapsed_ms': run.elapsed_ms,
+        'created_at': run.created_at.isoformat(),
     }
 
 
@@ -59,7 +74,11 @@ class RagGoldenCaseListCreateView(APIView):
     def get(self, request, workspace_id):
         workspace = get_manageable_workspace_or_404(request.user, workspace_id)
         cases = workspace.rag_golden_cases.all()
-        return Response({'cases': [_serialize_case(c) for c in cases]})
+        runs = workspace.rag_golden_runs.all()[:10]
+        return Response({
+            'cases': [_serialize_case(c) for c in cases],
+            'history': [_serialize_run(r) for r in runs],
+        })
 
     def post(self, request, workspace_id):
         workspace = get_manageable_workspace_or_404(request.user, workspace_id)
@@ -169,4 +188,16 @@ class RagGoldenEvalRunView(APIView):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
-        return Response(summary)
+        run = RagGoldenEvalRun.objects.create(
+            workspace=workspace,
+            total=summary.get('total', 0),
+            passed=summary.get('passed', 0),
+            hit_rate=summary.get('hit_rate', 0.0),
+            mrr=summary.get('mrr', 0.0),
+            avg_top_score=summary.get('avg_top_score', 0.0),
+            top_k=summary.get('top_k', top_k),
+            vector_skipped_count=summary.get('vector_skipped_count', 0),
+            elapsed_ms=summary.get('elapsed_ms', 0),
+            created_by=request.user if request.user.is_authenticated else None,
+        )
+        return Response({**summary, 'run_id': run.id})

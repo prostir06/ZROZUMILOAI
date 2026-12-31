@@ -39,7 +39,11 @@ from .feedback import ALLOWED_FEEDBACK, apply_feedback_fields, save_log_feedback
 from .models import WorkspaceChatLog
 from .serializers import WorkspaceChatLogSerializer
 from .services import ALLOWED_CHANNELS
-from .table_analysis import analyze_chat_table, pick_chat_model
+from .tasks import (
+    CHAT_ANALYSIS_TASK_TTL,
+    _analysis_task_key,
+    analyze_chat_table_task,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -253,76 +257,74 @@ class WorkspaceChatLogAnalysisView(APIView):
         params = request.data if isinstance(request.data, dict) else {}
         logs = filtered_chat_logs(params, user=request.user)
         if logs.count() == 0:
+            from .table_analysis import analyze_chat_table
+
             return Response(analyze_chat_table(logs, provider=None, model=''))
 
-        target_workspace = None
-        raw_ws_id = params.get('workspace_id') or params.get('workspace')
-        if raw_ws_id not in (None, ''):
-            try:
-                target_workspace = get_manageable_workspaces(request.user).filter(
-                    pk=int(raw_ws_id),
-                ).first()
-            except (TypeError, ValueError):
-                target_workspace = None
-
-        release_idle_db_connection()
-        use_openai_compat = (
-            target_workspace is not None
-            and target_workspace.llm_provider == Workspace.LLMProvider.OPENAI_COMPAT
-        )
         try:
-            provider = resolve_provider(target_workspace) if use_openai_compat else OllamaProvider()
-            listed = provider.list_models().get('models', [])
-        except (LLMProviderError, requests.RequestException, ValueError) as exc:
-            logger.warning('LLM models unavailable for table analysis: %s', exc, exc_info=True)
-            return Response(
-                {'error': 'LLM-сервер недоступний' if use_openai_compat else 'Ollama недоступний'},
-                status=status.HTTP_503_SERVICE_UNAVAILABLE,
-            )
+            async_res = analyze_chat_table_task.delay(params, request.user.id)
+            task_id = str(async_res.id)
+            from django.core.cache import cache
 
-        model = pick_chat_model(listed)
-        if not model:
-            return Response(
-                {'error': 'Немає доступної чат-моделі' if use_openai_compat else 'Немає локальної чат-моделі'},
-                status=status.HTTP_503_SERVICE_UNAVAILABLE,
-            )
-
-        if use_openai_compat:
-            try:
-                data = analyze_chat_table(logs, provider, model)
-            except (LLMProviderError, requests.RequestException) as exc:
-                logger.warning('Chat table analysis failed: %s', exc, exc_info=True)
-                return Response(
-                    {'error': 'Не вдалося проаналізувати таблицю'},
-                    status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            state = cache.get(_analysis_task_key(task_id))
+            if not isinstance(state, dict):
+                state = {
+                    'status': 'pending',
+                    'user_id': request.user.id,
+                    'result': None,
+                    'error': '',
+                    'code': '',
+                }
+                cache.set(
+                    _analysis_task_key(task_id),
+                    state,
+                    timeout=CHAT_ANALYSIS_TASK_TTL,
                 )
-            return Response(data)
+            return Response(
+                {
+                    'task_id': task_id,
+                    'status': state.get('status', 'pending'),
+                    'result': state.get('result'),
+                    'error': state.get('error', ''),
+                    'code': state.get('code', ''),
+                },
+                status=status.HTTP_202_ACCEPTED,
+            )
+        except Exception as exc:
+            logger.exception('Failed to enqueue chat table analysis: %s', exc)
+            return Response(
+                {'error': 'Не вдалося запустити аналіз таблиці'},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
 
-        token = None
-        try:
-            token = acquire_ollama_slot()
-            data = analyze_chat_table(logs, provider, model)
-        except OllamaBusy:
+
+class WorkspaceChatLogAnalysisStatusView(APIView):
+    """Отримати статус фонової задачі AI-аналізу таблиці чатів."""
+
+    permission_classes = (IsAdminOrCurator,)
+
+    def get(self, request, task_id):
+        from django.core.cache import cache
+
+        state = cache.get(_analysis_task_key(task_id))
+        if not isinstance(state, dict):
             return Response(
-                {'error': OLLAMA_BUSY_MESSAGE, 'code': OLLAMA_BUSY_CODE},
-                status=status.HTTP_429_TOO_MANY_REQUESTS,
-                headers={'Retry-After': RETRY_AFTER_SECONDS},
+                {'error': 'Задачу аналізу не знайдено'},
+                status=status.HTTP_404_NOT_FOUND,
             )
-        except AdmissionUnavailable as exc:
-            logger.error('Admission unavailable during table analysis: %s', exc, exc_info=True)
+        owner_id = state.get('user_id')
+        if not request.user.is_staff and owner_id != request.user.id:
             return Response(
-                {'error': 'Сервіс тимчасово недоступний. Спробуйте пізніше.'},
-                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+                {'error': 'Задачу аналізу не знайдено'},
+                status=status.HTTP_404_NOT_FOUND,
             )
-        except (LLMProviderError, requests.RequestException) as exc:
-            logger.warning('Chat table analysis failed: %s', exc, exc_info=True)
-            return Response(
-                {'error': 'Не вдалося проаналізувати таблицю'},
-                status=status.HTTP_503_SERVICE_UNAVAILABLE,
-            )
-        finally:
-            release_ollama_slot(token)
-        return Response(data)
+        return Response({
+            'task_id': task_id,
+            'status': state.get('status', 'pending'),
+            'result': state.get('result'),
+            'error': state.get('error', ''),
+            'code': state.get('code', ''),
+        })
 
 
 class WorkspaceChatLogClearView(APIView):

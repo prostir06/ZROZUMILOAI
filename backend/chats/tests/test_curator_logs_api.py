@@ -83,10 +83,12 @@ class CuratorChatLogsApiTests(APITestCase):
             [],
         )
 
-    @patch('chats.log_views.release_ollama_slot')
-    @patch('chats.log_views.acquire_ollama_slot', return_value='token-1')
-    @patch('chats.log_views.OllamaProvider')
+    @patch('chats.tasks.release_ollama_slot')
+    @patch('chats.tasks.acquire_ollama_slot', return_value='token-1')
+    @patch('chats.tasks.OllamaProvider')
     def test_curator_analysis_scoped_to_own_workspaces(self, provider_cls, _acquire, release):
+        from django.test import override_settings
+
         provider = MagicMock()
         provider.list_models.return_value = {'models': [{'name': 'qwen3:latest'}]}
         provider.chat.return_value = {
@@ -100,9 +102,11 @@ class CuratorChatLogsApiTests(APITestCase):
         analysis_url = reverse('workspace_chat_logs_analysis')
 
         # Аналіз без фільтра включає лише лог власного workspace
-        resp = self.client.post(analysis_url, {}, format='json')
-        self.assertEqual(resp.status_code, status.HTTP_200_OK)
-        self.assertEqual(resp.data['total'], 1)
+        with override_settings(CELERY_TASK_ALWAYS_EAGER=True):
+            resp = self.client.post(analysis_url, {}, format='json')
+        self.assertEqual(resp.status_code, status.HTTP_202_ACCEPTED)
+        self.assertEqual(resp.data['status'], 'completed')
+        self.assertEqual(resp.data['result']['total'], 1)
         prompt_msg = provider.chat.call_args.args[1][1]['content']
         self.assertIn('Своє питання', prompt_msg)
         self.assertNotIn('Чуже питання', prompt_msg)

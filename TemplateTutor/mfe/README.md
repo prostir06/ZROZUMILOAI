@@ -9,7 +9,17 @@ Legacy LMS тема (`zrozumilo/lms`) **не** покриває Learning MFE (Tu
    (наприклад `https://chat.example.com`), або
 2. Підключіть `widget.js` через custom frontend plugin (див. нижче).
 
-## Мінімальний frontend plugin
+## Автоматичне підключення через Tutor plugin (Turnkey)
+
+Починаючи з версії з підтримкою `tutormfe`, [`../tutorzrozumilo/plugin.py`](../tutorzrozumilo/plugin.py) автоматично додає патч `mfe-env-config-buildtime-learning` для слота `org.openedx.frontend.layout.footer.v1` у Learning MFE:
+
+1. Увімкніть плагін: `tutor plugins enable zrozumilo`
+2. Задайте параметри `ZROZUMILOAI_WIDGET_JS_URL`, `ZROZUMILOAI_WIDGET_TOKEN`, `ZROZUMILOAI_WIDGET_ORIGIN` (опційно `ZROZUMILOAI_MFE_ENABLED: true`).
+3. Перезберіть MFE-образ: `tutor images build mfe && tutor local launch`
+
+Віджет автоматично визначає `course-v1:...` із URL та оновлює `openedxCourseId` при SPA-переходах (`pushState`/`replaceState`/`popstate`).
+
+## Мінімальний frontend plugin (ручне підключення)
 
 Каталог-приклад: [`footer-plugin.example.jsx`](footer-plugin.example.jsx).
 

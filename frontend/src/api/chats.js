@@ -112,6 +112,17 @@ export const chatApiMethods = {
     return data;
   },
 
+  async getChatTableAnalysisStatus(taskId) {
+    const response = await this.request(`/chats/logs/analysis/${encodeURIComponent(taskId)}/`);
+    const data = await safeJson(response, {});
+    if (!response.ok) {
+      const err = new Error(data.error || data.detail || 'Не вдалося перевірити статус аналізу');
+      err.code = data.code || '';
+      throw err;
+    }
+    return data;
+  },
+
   async getWorkspaceChatLogs({
     needsHandoff,
     needs_handoff,

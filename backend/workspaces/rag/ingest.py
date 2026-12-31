@@ -15,6 +15,7 @@ from ollama_proxy.services import OllamaService
 
 from ..models import DocumentChunk, WorkspaceDocument
 from .chunker import split_text_into_chunks
+from .embeddings import OllamaEmbeddingProvider, resolve_embedding_provider
 from .text_extractor import extract_text_from_file
 
 logger = logging.getLogger(__name__)
@@ -45,8 +46,9 @@ def ingest_workspace_document(document, *, mark_failed_on_error=True):
         if not chunk_texts:
             raise ValueError('Не вдалося створити фрагменти тексту')
 
-        ollama = OllamaService()
-        embed_model = settings.RAG_EMBED_MODEL
+        provider, embed_model, is_ollama = resolve_embedding_provider(document.workspace)
+        if is_ollama:
+            provider = OllamaEmbeddingProvider(OllamaService())
         chunk_hashes = [_hash_chunk_content(chunk_text, embed_model) for chunk_text in chunk_texts]
 
         existing_embeddings = {}
@@ -72,7 +74,12 @@ def ingest_workspace_document(document, *, mark_failed_on_error=True):
         embeddings_by_hash = dict(existing_embeddings)
         if missing_texts:
             release_idle_db_connection()
-            new_embeddings = _embed_texts_batched(ollama, embed_model, missing_texts)
+            new_embeddings = _embed_texts_batched(
+                provider,
+                embed_model,
+                missing_texts,
+                use_ollama_slot=is_ollama,
+            )
             for chunk_hash, embedding in zip(missing_hashes, new_embeddings, strict=True):
                 if embedding is None or len(embedding) == 0:
                     raise ValueError('Порожній вектор embedding від моделі')
@@ -281,8 +288,8 @@ def _embed_single_batch(ollama, embed_model, batch):
     return [ollama.embed(embed_model, text) for text in batch]
 
 
-def _embed_texts_batched(ollama, embed_model, texts):
-    """Послідовні батчі embeddings з поступливим захопленням слота Ollama."""
+def _embed_texts_batched(provider, embed_model, texts, *, use_ollama_slot=True):
+    """Послідовні батчі embeddings з поступливим захопленням слота Ollama (для локальної моделі)."""
     batch_size = max(1, int(getattr(settings, 'RAG_EMBED_BATCH_SIZE', 16)))
     wait_seconds = float(
         getattr(settings, 'OLLAMA_INGEST_SLOT_WAIT_SECONDS', 60.0)
@@ -296,12 +303,16 @@ def _embed_texts_batched(ollama, embed_model, texts):
 
     for start in range(0, total, batch_size):
         batch = texts[start:start + batch_size]
-        slot_token = acquire_ollama_slot(wait_seconds=wait_seconds)
-        try:
-            batch_vectors = _embed_single_batch(ollama, embed_model, batch)
+        if use_ollama_slot:
+            slot_token = acquire_ollama_slot(wait_seconds=wait_seconds)
+            try:
+                batch_vectors = _embed_single_batch(provider, embed_model, batch)
+                results.extend(batch_vectors)
+            finally:
+                release_ollama_slot(slot_token)
+        else:
+            batch_vectors = _embed_single_batch(provider, embed_model, batch)
             results.extend(batch_vectors)
-        finally:
-            release_ollama_slot(slot_token)
 
         if pause_seconds > 0 and start + batch_size < total:
             time.sleep(pause_seconds)
