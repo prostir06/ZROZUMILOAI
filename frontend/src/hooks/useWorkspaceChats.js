@@ -49,6 +49,15 @@ export function useWorkspaceChats({ initialWorkspaces = [] } = {}) {
   const [analysisError, setAnalysisError] = useState('');
   const exportRef = useRef(null);
   const logsSeqRef = useRef(0);
+  const analysisSeqRef = useRef(0);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -228,6 +237,7 @@ export function useWorkspaceChats({ initialWorkspaces = [] } = {}) {
   };
 
   const loadAnalysis = useCallback(async () => {
+    const seq = ++analysisSeqRef.current;
     setAnalysisLoading(true);
     setAnalysisError('');
     try {
@@ -245,15 +255,18 @@ export function useWorkspaceChats({ initialWorkspaces = [] } = {}) {
       if (rangeFilter !== 'all') payload.range = rangeFilter;
       if (channelFilter !== 'all') payload.channel = channelFilter;
       let data = await api.analyzeWorkspaceChatLogs(payload);
+      if (!mountedRef.current || seq !== analysisSeqRef.current) return;
       if (data?.task_id && data?.status === 'pending') {
         const deadline = Date.now() + 180000;
-        while (Date.now() < deadline) {
+        while (mountedRef.current && seq === analysisSeqRef.current && Date.now() < deadline) {
           await new Promise((resolve) => setTimeout(resolve, 1500));
+          if (!mountedRef.current || seq !== analysisSeqRef.current) return;
           data = await api.getChatTableAnalysisStatus(data.task_id);
           if (data?.status === 'completed' || data?.status === 'failed') {
             break;
           }
         }
+        if (!mountedRef.current || seq !== analysisSeqRef.current) return;
         if (data?.status === 'pending') {
           throw new Error('Аналіз таблиці триває занадто довго. Спробуйте пізніше.');
         }
@@ -265,6 +278,7 @@ export function useWorkspaceChats({ initialWorkspaces = [] } = {}) {
       }
       setAnalysis(data?.result ?? data);
     } catch (err) {
+      if (!mountedRef.current || seq !== analysisSeqRef.current) return;
       console.error('Failed to analyze chat table:', err);
       setAnalysis(null);
       setAnalysisError(
@@ -273,7 +287,9 @@ export function useWorkspaceChats({ initialWorkspaces = [] } = {}) {
           : (err.message || 'Не вдалося проаналізувати таблицю'),
       );
     } finally {
-      setAnalysisLoading(false);
+      if (mountedRef.current && seq === analysisSeqRef.current) {
+        setAnalysisLoading(false);
+      }
     }
   }, [feedbackFilter, handoffFilter, workspaceFilter, rangeFilter, channelFilter]);
 

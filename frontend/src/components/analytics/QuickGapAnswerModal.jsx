@@ -13,11 +13,19 @@ export default function QuickGapAnswerModal({
   onSaved,
 }) {
   const modalRef = useRef(null);
+  const mountedRef = useRef(true);
   const [answer, setAnswer] = useState('');
   const [addGolden, setAddGolden] = useState(true);
   const [keyword, setKeyword] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     setAnswer('');
@@ -57,13 +65,18 @@ export default function QuickGapAnswerModal({
       }
 
       await api.resolveKnowledgeGap(workspaceId, gap.id, true);
+      if (!mountedRef.current) return;
       onSaved?.(gap);
       onClose?.();
     } catch (err) {
       console.error('Failed to save quick gap answer:', err);
-      setError(err?.message || 'Не вдалося зберегти відповідь у RAG');
+      if (mountedRef.current) {
+        setError(err?.message || 'Не вдалося зберегти відповідь у RAG');
+      }
     } finally {
-      setSaving(false);
+      if (mountedRef.current) {
+        setSaving(false);
+      }
     }
   };
 
@@ -71,7 +84,7 @@ export default function QuickGapAnswerModal({
     <div className="modal-backdrop" role="presentation" onClick={saving ? undefined : onClose}>
       <div
         ref={modalRef}
-        className="modal card"
+        className="modal"
         role="dialog"
         aria-modal="true"
         aria-labelledby="quick-gap-modal-title"
@@ -84,7 +97,7 @@ export default function QuickGapAnswerModal({
           </h3>
           <button
             type="button"
-            className="btn btn--ghost btn--sm"
+            className="modal__close"
             aria-label="Закрити"
             onClick={onClose}
             disabled={saving}
@@ -93,7 +106,7 @@ export default function QuickGapAnswerModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="form">
+        <form onSubmit={handleSubmit} className="modal__body form">
           <div className="form__group">
             <span className="form__group-label">Питання студента</span>
             <p className="chat-detail__text">{gap.prompt}</p>

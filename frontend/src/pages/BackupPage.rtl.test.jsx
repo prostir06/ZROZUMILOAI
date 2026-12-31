@@ -111,4 +111,38 @@ describe('BackupPage', () => {
 
     expect(deleteBackupSpy).not.toHaveBeenCalled();
   });
+
+  it('polls async backup task status when createBackup returns pending 202 payload', async () => {
+    vi.spyOn(api, 'getBackups')
+      .mockResolvedValueOnce({ backups: [] })
+      .mockResolvedValueOnce({ backups: SAMPLE_BACKUPS });
+    vi.spyOn(api, 'createBackup').mockResolvedValue({
+      task_id: 'bak-task-1',
+      status: 'pending',
+    });
+    const statusSpy = vi.spyOn(api, 'getBackupTaskStatus').mockResolvedValue({
+      task_id: 'bak-task-1',
+      status: 'completed',
+      result: { filename: 'backup-async.tar.gz' },
+    });
+
+    render(
+      <NotificationProvider>
+        <BackupPage />
+      </NotificationProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Створити backup' })).toBeEnabled();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Створити backup' }));
+
+    await waitFor(() => {
+      expect(statusSpy).toHaveBeenCalledWith('bak-task-1');
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'Резервну копію створено: backup-async.tar.gz',
+      );
+    }, { timeout: 3000 });
+  });
 });

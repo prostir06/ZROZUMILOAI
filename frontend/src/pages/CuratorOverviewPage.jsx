@@ -38,7 +38,7 @@ function CuratorOverviewPage() {
 
   if (loading) {
     return (
-      <div className="page-loading" role="status" aria-live="polite">
+      <div className="page-loading" role="status" aria-live="polite" aria-label="Завантаження огляду куратора">
         <div className="spinner" />
       </div>
     );
@@ -76,9 +76,9 @@ function CuratorOverviewPage() {
             <table className="table">
               <thead>
                 <tr>
-                  <th>Курс / Workspace</th>
-                  <th>Модель</th>
-                  <th>Дії</th>
+                  <th scope="col">Курс / Workspace</th>
+                  <th scope="col">Модель</th>
+                  <th scope="col">Дії</th>
                 </tr>
               </thead>
               <tbody>

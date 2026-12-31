@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api/client';
 import { useNotifications } from '../context/NotificationContext';
 import { formatBytes } from '../utils/format';
@@ -10,6 +10,14 @@ function BackupPage() {
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const loadBackups = useCallback(async () => {
     setLoading(true);
@@ -37,17 +45,20 @@ function BackupPage() {
       let data = await api.createBackup();
       if (data?.task_id && data?.status === 'pending') {
         const deadline = Date.now() + 180000;
-        while (Date.now() < deadline) {
+        while (mountedRef.current && Date.now() < deadline) {
           await new Promise((resolve) => setTimeout(resolve, 1500));
+          if (!mountedRef.current) return;
           data = await api.getBackupTaskStatus(data.task_id);
           if (data?.status === 'completed' || data?.status === 'failed') {
             break;
           }
         }
+        if (!mountedRef.current) return;
         if (data?.status === 'pending') {
           throw new Error('Створення резервної копії триває у фоні. Оновіть список трохи пізніше.');
         }
       }
+      if (!mountedRef.current) return;
       if (data?.status === 'failed') {
         throw new Error(data.error || 'Помилка створення backup');
       }
@@ -56,9 +67,13 @@ function BackupPage() {
       loadBackups();
     } catch (err) {
       console.error('Failed to create backup:', err);
-      setError(err.message || 'Помилка створення backup');
+      if (mountedRef.current) {
+        setError(err.message || 'Помилка створення backup');
+      }
     } finally {
-      setCreating(false);
+      if (mountedRef.current) {
+        setCreating(false);
+      }
     }
   };
 

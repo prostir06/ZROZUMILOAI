@@ -75,7 +75,10 @@ class OpenAICompatibleEmbeddingProvider(BaseEmbeddingProvider):
             timeout=self.timeout,
         )
         resp.raise_for_status()
-        data = resp.json()
+        try:
+            data = resp.json()
+        except ValueError as exc:
+            raise ValueError('Некоректний JSON від /embeddings') from exc
         items = data.get('data') if isinstance(data, dict) else None
         if not isinstance(items, list):
             raise ValueError('Некоректна відповідь /embeddings від LLM-сервера')

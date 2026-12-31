@@ -122,7 +122,11 @@ export default function AnalyticsSection({
     if (navigationContext?.navigator?.push) {
       navigationContext.navigator.push(target);
     } else if (typeof window !== 'undefined') {
-      window.location.assign(target);
+      try {
+        window.location.assign(target);
+      } catch (err) {
+        console.warn('Failed to navigate from TimelineChart:', err);
+      }
     }
   }, [navigationContext, range, workspaceId]);
 
