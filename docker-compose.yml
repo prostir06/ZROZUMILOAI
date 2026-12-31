@@ -6,7 +6,7 @@ x-logging: &default-logging
 
 services:
   db:
-    image: pgvector/pgvector:0.8.0-pg16
+    image: pgvector/pgvector:0.8.7-pg16
     security_opt:
       - no-new-privileges:true
     logging: *default-logging
