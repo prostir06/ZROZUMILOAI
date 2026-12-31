@@ -70,7 +70,7 @@ updates:
       - dependency-name: "pgvector/pgvector"
         update-types: ["version-update:semver-major"]
       - dependency-name: "redis"
-        update-types: ["version-update:semver-major"]
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
       - dependency-name: "ollama/ollama"
         update-types: ["version-update:semver-major"]
 

@@ -1,5 +1,4 @@
-import { useCallback, useContext, useEffect, useState } from 'react';
-import { UNSAFE_NavigationContext } from 'react-router-dom';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import { useOptionalHandoff } from '../../context/HandoffContext';
 import KpiCards from '../../components/analytics/KpiCards';
@@ -26,10 +25,10 @@ const RANGE_OPTIONS = [
 export default function AnalyticsSection({
   workspaceId,
   onUploadMaterial,
+  onNavigate,
   initialAnalytics = null,
 }) {
   const { refreshHandoffCount } = useOptionalHandoff();
-  const navigationContext = useContext(UNSAFE_NavigationContext);
   const [range, setRange] = useState('30d');
   const [analytics, setAnalytics] = useState(initialAnalytics);
   const [loading, setLoading] = useState(false);
@@ -37,20 +36,26 @@ export default function AnalyticsSection({
   const [resolvingGapId, setResolvingGapId] = useState(null);
   const [quickGap, setQuickGap] = useState(null);
   const [error, setError] = useState('');
+  const analyticsSeqRef = useRef(0);
 
   const loadAnalytics = useCallback(
     async (selectedRange) => {
       if (!workspaceId) return;
+      const seq = ++analyticsSeqRef.current;
       setLoading(true);
       setError('');
       try {
         const data = await api.getWorkspaceAnalytics(workspaceId, { range: selectedRange });
+        if (seq !== analyticsSeqRef.current) return;
         setAnalytics(data);
       } catch (err) {
+        if (seq !== analyticsSeqRef.current) return;
         console.error('Failed to load workspace analytics:', err);
         setError(err.message || 'Не вдалося завантажити аналітику');
       } finally {
-        setLoading(false);
+        if (seq === analyticsSeqRef.current) {
+          setLoading(false);
+        }
       }
     },
     [workspaceId],
@@ -119,8 +124,8 @@ export default function AnalyticsSection({
       params.set('range', range);
     }
     const target = `/admin/chats?${params.toString()}`;
-    if (navigationContext?.navigator?.push) {
-      navigationContext.navigator.push(target);
+    if (onNavigate) {
+      onNavigate(target);
     } else if (typeof window !== 'undefined') {
       try {
         window.location.assign(target);
@@ -128,7 +133,7 @@ export default function AnalyticsSection({
         console.warn('Failed to navigate from TimelineChart:', err);
       }
     }
-  }, [navigationContext, range, workspaceId]);
+  }, [onNavigate, range, workspaceId]);
 
   const handleQuickGapSaved = useCallback((savedGap) => {
     refreshHandoffCount?.();

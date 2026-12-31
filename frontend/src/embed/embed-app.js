@@ -339,9 +339,10 @@ async function handleSend(text) {
 
 /** Обмежити apiUrl поточним origin, щоб не приймати підміну хоста через postMessage. */
 function normalizeEmbedConfig(nextConfig) {
+  const safeInput = nextConfig && typeof nextConfig === 'object' ? nextConfig : {};
   const currentOrigin = window.location.origin;
   const defaultApiUrl = `${currentOrigin}/api`;
-  const rawApiUrl = nextConfig?.apiUrl;
+  const rawApiUrl = safeInput.apiUrl;
   let safeApiUrl = defaultApiUrl;
   if (rawApiUrl) {
     try {
@@ -354,7 +355,7 @@ function normalizeEmbedConfig(nextConfig) {
       safeApiUrl = defaultApiUrl;
     }
   }
-  return { ...nextConfig, apiUrl: safeApiUrl };
+  return { ...safeInput, apiUrl: safeApiUrl };
 }
 
 let configSeq = 0;
@@ -415,6 +416,8 @@ async function applyConfig(nextConfig) {
   const persistedMessages = loadPersistedMessages(safeConfig);
   store.setState({
     config: safeConfig,
+    workspace: null,
+    model: '',
     initError: '',
     messages: persistedMessages,
     isStreaming: false,

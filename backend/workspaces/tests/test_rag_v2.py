@@ -5,6 +5,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
+from llm.base import LLMProviderError
 from workspaces.models import RagGoldenCase, RagGoldenEvalRun, Workspace
 from workspaces.rag.embeddings import (
     OllamaEmbeddingProvider,
@@ -48,16 +49,21 @@ class EmbeddingProviderTests(TestCase):
         self.assertFalse(is_ollama)
 
     @patch('workspaces.rag.embeddings.validate_openai_base_url', side_effect=lambda u: u)
-    @patch('workspaces.rag.embeddings.requests.post')
-    def test_openai_compat_embed_batch_sorts_by_index(self, mock_post, _mock_validate):
+    @patch('workspaces.rag.embeddings._get_shared_openai_session')
+    @override_settings(RAG_EMBED_DIMENSIONS=2)
+    def test_openai_compat_embed_batch_sorts_by_index(self, mock_session_fn, _mock_validate):
         resp = MagicMock()
+        resp.status_code = 200
         resp.json.return_value = {
             'data': [
                 {'index': 1, 'embedding': [0.2, 0.3]},
                 {'index': 0, 'embedding': [0.1, 0.9]},
             ],
         }
-        mock_post.return_value = resp
+        cm = MagicMock()
+        cm.__enter__.return_value = resp
+        cm.__exit__.return_value = False
+        mock_session_fn.return_value.post.return_value = cm
 
         provider = OpenAICompatibleEmbeddingProvider(
             base_url='https://llm.example.com/v1',
@@ -65,7 +71,43 @@ class EmbeddingProviderTests(TestCase):
         )
         vectors = provider.embed_batch('text-embedding-3-small', ['first', 'second'])
         self.assertEqual(vectors, [[0.1, 0.9], [0.2, 0.3]])
-        mock_post.assert_called_once()
+        mock_session_fn.return_value.post.assert_called_once()
+        self.assertFalse(mock_session_fn.return_value.post.call_args.kwargs['allow_redirects'])
+
+    @patch('workspaces.rag.embeddings.validate_openai_base_url', side_effect=lambda u: u)
+    def test_openai_compat_rejects_control_chars_in_api_key(self, _mock_validate):
+        with self.assertRaises(ValueError):
+            OpenAICompatibleEmbeddingProvider(
+                base_url='https://llm.example.com/v1',
+                api_key='sk-bad\r\nInjected: 1',
+            )
+
+    @patch('workspaces.rag.embeddings.validate_openai_base_url', side_effect=lambda u: u)
+    @patch('workspaces.rag.embeddings._get_shared_openai_session')
+    def test_openai_compat_rejects_redirect_and_invalid_vectors(self, mock_session_fn, _mock_validate):
+        resp_redir = MagicMock(status_code=302)
+        cm = MagicMock()
+        cm.__enter__.return_value = resp_redir
+        cm.__exit__.return_value = False
+        mock_session_fn.return_value.post.return_value = cm
+
+        provider = OpenAICompatibleEmbeddingProvider(base_url='https://llm.example.com/v1')
+        with self.assertRaises(LLMProviderError):
+            provider.embed_batch('m', ['hello'])
+
+        resp_nan = MagicMock(status_code=200)
+        resp_nan.json.return_value = {'data': [{'index': 0, 'embedding': [float('nan')]}]}
+        cm.__enter__.return_value = resp_nan
+        with override_settings(RAG_EMBED_DIMENSIONS=1):
+            with self.assertRaises(ValueError):
+                provider.embed_batch('m', ['hello'])
+
+        resp_bool_idx = MagicMock(status_code=200)
+        resp_bool_idx.json.return_value = {'data': [{'index': True, 'embedding': [0.5]}]}
+        cm.__enter__.return_value = resp_bool_idx
+        with override_settings(RAG_EMBED_DIMENSIONS=1):
+            with self.assertRaises(ValueError):
+                provider.embed_batch('m', ['hello'])
 
 
 class RerankTests(TestCase):
@@ -87,6 +129,16 @@ class RerankTests(TestCase):
         reranked = rerank_chunks('Як отримати сертифікат?', chunks, top_k=2)
         self.assertEqual(reranked[0]['document_name'], 'certificate.md')
         self.assertIn('rerank_score', reranked[0])
+
+    def test_rerank_handles_zero_top_k_and_malformed_fields(self):
+        chunks = [
+            {'content': 123, 'document_name': None, 'score': float('nan')},
+            {'content': 'Сертифікат курсу', 'document_name': 'faq.md', 'score': None},
+        ]
+        self.assertEqual(rerank_chunks('сертифікат', chunks, top_k=0), [])
+        res = rerank_chunks('сертифікат', chunks, top_k=2)
+        self.assertEqual(len(res), 2)
+        self.assertEqual(res[0]['document_name'], 'faq.md')
 
 
 class GoldenEvalHistoryTests(TestCase):
@@ -135,3 +187,14 @@ class GoldenEvalHistoryTests(TestCase):
         self.assertEqual(len(get_res.data['history']), 1)
         self.assertEqual(get_res.data['history'][0]['passed'], 1)
         self.assertEqual(get_res.data['history'][0]['mrr'], 1.0)
+
+    def test_zero_case_eval_does_not_persist_run(self):
+        RagGoldenCase.objects.filter(workspace=self.workspace).delete()
+        post_res = self.client.post(
+            f'/api/workspaces/{self.workspace.id}/rag-golden/run/',
+            {'top_k': 5},
+            format='json',
+        )
+        self.assertEqual(post_res.status_code, 200)
+        self.assertIsNone(post_res.data.get('id'))
+        self.assertEqual(RagGoldenEvalRun.objects.filter(workspace=self.workspace).count(), 0)

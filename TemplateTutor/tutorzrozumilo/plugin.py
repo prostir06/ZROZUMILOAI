@@ -11,7 +11,6 @@ config = {
         'ZROZUMILOAI_WIDGET_ORIGIN': 'https://chat.example.com',
         # Turnkey Open edX Learning MFE (tutormfe >= 20 / FPF footer slot)
         'ZROZUMILOAI_MFE_ENABLED': True,
-        'ZROZUMILOAI_MFE_APPS': ['learning'],
     },
 }
 
@@ -61,7 +60,14 @@ import { PLUGIN_OPERATIONS } from '@openedx/frontend-plugin-framework';
 
 function extractCourseIdFromPath(pathname) {
   const match = String(pathname || '').match(/(course-v1:[^/]+)/);
-  return match ? decodeURIComponent(match[1]) : '';
+  if (!match) {
+    return '';
+  }
+  try {
+    return decodeURIComponent(match[1]);
+  } catch (err) {
+    return match[1];
+  }
 }
 
 function ZrozumiloLearningFooterWidget() {

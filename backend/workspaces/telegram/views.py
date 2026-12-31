@@ -2,12 +2,15 @@
 import logging
 from urllib.parse import urlparse
 
+from django.conf import settings
 from django.db import DatabaseError
+from django.http.request import validate_host
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAdminUser, IsAuthenticated
 from rest_framework.response import Response
 
+from config.http_utils import release_idle_db_connection
 from config.pagination import OptionalLimitOffsetPagination
 from workspaces.models import TelegramBot
 from workspaces.telegram.client import TelegramClient, redact_telegram_token
@@ -33,6 +36,7 @@ class TelegramBotViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        release_idle_db_connection()
         try:
             with TelegramClient() as client:
                 res = client.get_me(token)
@@ -91,15 +95,36 @@ class TelegramBotViewSet(viewsets.ModelViewSet):
             if isinstance(request.data, dict)
             else None
         ) or request.build_absolute_uri('/')
-        parsed = urlparse(str(raw_base).strip())
-        if parsed.scheme != 'https' or not parsed.netloc:
+        cleaned_base = str(raw_base).strip()
+        if any(ch.isspace() or ord(ch) < 32 for ch in cleaned_base):
+            return Response(
+                {'error': 'Некоректний формат URL для Telegram Webhook'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        parsed = urlparse(cleaned_base)
+        if (
+            parsed.scheme != 'https'
+            or not parsed.netloc
+            or parsed.username is not None
+            or parsed.password is not None
+            or '@' in parsed.netloc
+            or not parsed.hostname
+        ):
             return Response(
                 {'error': 'Для Telegram Webhook потрібен публічний HTTPS-домен'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+        allowed_hosts = getattr(settings, 'ALLOWED_HOSTS', []) or []
+        if allowed_hosts and '*' not in allowed_hosts:
+            if not validate_host(parsed.hostname, allowed_hosts):
+                return Response(
+                    {'error': 'Домен Webhook не входить до дозволених хостів'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
 
         full_url = f'{parsed.scheme}://{parsed.netloc}/api/telegram/webhook/{bot.id}/'
         secret = compute_telegram_webhook_secret(bot)
+        release_idle_db_connection()
         try:
             with TelegramClient() as client:
                 res = client.set_webhook(token, full_url, secret_token=secret)
@@ -143,6 +168,7 @@ class TelegramBotViewSet(viewsets.ModelViewSet):
         bot = self.get_object()
         token = bot.get_token()
         if token:
+            release_idle_db_connection()
             try:
                 with TelegramClient() as client:
                     res = client.delete_webhook(token)

@@ -9,6 +9,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.throttling import ClientIPScopedRateThrottle
+from config.middleware import get_request_id
 
 from .services import BackupService
 from .tasks import BACKUP_TASK_CACHE_TTL, _backup_task_key, create_manual_backup
@@ -40,16 +41,17 @@ class BackupListCreateView(APIView):
 
     def post(self, request):
         try:
-            async_res = create_manual_backup.delay()
+            async_res = create_manual_backup.delay(request_id=get_request_id())
             task_id = str(async_res.id)
+            initial = {'status': 'pending', 'result': None, 'error': ''}
+            cache.add(
+                _backup_task_key(task_id),
+                initial,
+                timeout=BACKUP_TASK_CACHE_TTL,
+            )
             state = cache.get(_backup_task_key(task_id))
             if not isinstance(state, dict):
-                state = {'status': 'pending', 'result': None, 'error': ''}
-                cache.set(
-                    _backup_task_key(task_id),
-                    state,
-                    timeout=BACKUP_TASK_CACHE_TTL,
-                )
+                state = initial
             return Response(
                 {
                     'task_id': task_id,
@@ -80,7 +82,7 @@ class BackupTaskStatusView(APIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
         return Response({
-            'task_id': task_id,
+            'task_id': str(task_id),
             'status': state.get('status', 'pending'),
             'result': state.get('result'),
             'error': state.get('error', ''),

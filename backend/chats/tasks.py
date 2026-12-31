@@ -12,6 +12,7 @@ from django.utils import timezone
 
 from chats.models import WorkspaceChatLog
 from config.http_utils import release_idle_db_connection
+from config.middleware import get_request_id, set_request_id
 from llm.admission import (
     OLLAMA_BUSY_CODE,
     OLLAMA_BUSY_MESSAGE,
@@ -26,7 +27,7 @@ from llm.ollama_provider import OllamaProvider
 from workspaces.models import TelegramChatSession, Workspace
 from workspaces.permissions import get_manageable_workspaces
 
-from .table_analysis import analyze_chat_table, pick_chat_model
+from .table_analysis import analyze_chat_table, build_table_digest, pick_chat_model
 
 logger = logging.getLogger(__name__)
 User = get_user_model()
@@ -249,10 +250,12 @@ def run_chat_table_analysis(params: dict, user) -> tuple[dict | None, str, str]:
             logger.warning('Chat table analysis failed: %s', exc, exc_info=True)
             return None, 'Не вдалося проаналізувати таблицю', ''
 
+    digest = build_table_digest(logs)
+    release_idle_db_connection()
     token = None
     try:
         token = acquire_ollama_slot()
-        return analyze_chat_table(logs, provider, model), '', ''
+        return analyze_chat_table(logs, provider, model, digest=digest), '', ''
     except OllamaBusy:
         return None, OLLAMA_BUSY_MESSAGE, OLLAMA_BUSY_CODE
     except AdmissionUnavailable as exc:
@@ -270,13 +273,16 @@ def run_chat_table_analysis(params: dict, user) -> tuple[dict | None, str, str]:
     soft_time_limit=300,
     time_limit=330,
 )
-def analyze_chat_table_task(self, params: dict, user_id: int) -> dict | None:
+def analyze_chat_table_task(self, params: dict, user_id: int, request_id: str = '-') -> dict | None:
     """Celery-задача для фонового аналізу таблиці Chats Info."""
     release_idle_db_connection()
+    prev_request_id = get_request_id()
+    set_request_id(request_id or '-')
     task_id = self.request.id
     try:
-        user = User.objects.filter(pk=user_id).first()
+        user = User.objects.filter(pk=user_id, is_active=True).first()
         if user is None:
+            logger.warning('Chat table analysis task %s aborted: active user %s not found', task_id, user_id)
             _set_task_state(
                 task_id,
                 {
@@ -328,4 +334,5 @@ def analyze_chat_table_task(self, params: dict, user_id: int) -> dict | None:
         )
         return None
     finally:
+        set_request_id(prev_request_id)
         release_idle_db_connection()

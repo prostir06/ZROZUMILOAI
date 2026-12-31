@@ -1,26 +1,13 @@
 """Admin API for workspace chat logs (Chats Info dashboard)."""
 import logging
 
-import requests
+from django.core.cache import cache
 from rest_framework import status
 from rest_framework.permissions import IsAdminUser, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from config.http_utils import release_idle_db_connection
-from llm.admission import (
-    OLLAMA_BUSY_CODE,
-    OLLAMA_BUSY_MESSAGE,
-    RETRY_AFTER_SECONDS,
-    AdmissionUnavailable,
-    OllamaBusy,
-    acquire_ollama_slot,
-    release_ollama_slot,
-)
-from llm.base import LLMProviderError
-from llm.factory import resolve_provider
-from llm.ollama_provider import OllamaProvider
-from workspaces.models import Workspace
+from config.middleware import get_request_id
 from workspaces.permissions import (
     IsAdminOrCurator,
     can_manage_workspace,
@@ -66,7 +53,9 @@ def filtered_chat_logs(params, user=None, *, with_workspace=True):
         logs = logs.filter(feedback=feedback)
 
     workspace_id = params.get('workspace_id')
-    if workspace_id:
+    if workspace_id in (None, ''):
+        workspace_id = params.get('workspace')
+    if workspace_id not in (None, '') and not isinstance(workspace_id, bool):
         try:
             logs = logs.filter(workspace_id=int(workspace_id))
         except (ValueError, TypeError) as exc:
@@ -242,6 +231,17 @@ class WorkspaceChatLogFeedbackView(APIView):
         return Response(WorkspaceChatLogSerializer(log).data)
 
 
+_ANALYSIS_ALLOWED_KEYS = frozenset({
+    'needs_handoff',
+    'feedback',
+    'workspace_id',
+    'workspace',
+    'is_resolved',
+    'range',
+    'channel',
+})
+
+
 class WorkspaceChatLogAnalysisView(APIView):
     """Дашборд: локальна модель аналізує поточну таблицю чатів."""
 
@@ -254,7 +254,8 @@ class WorkspaceChatLogAnalysisView(APIView):
         return [ClientIPScopedRateThrottle()]
 
     def post(self, request):
-        params = request.data if isinstance(request.data, dict) else {}
+        raw_params = request.data if isinstance(request.data, dict) else {}
+        params = {k: raw_params[k] for k in _ANALYSIS_ALLOWED_KEYS if k in raw_params}
         logs = filtered_chat_logs(params, user=request.user)
         if logs.count() == 0:
             from .table_analysis import analyze_chat_table
@@ -262,24 +263,27 @@ class WorkspaceChatLogAnalysisView(APIView):
             return Response(analyze_chat_table(logs, provider=None, model=''))
 
         try:
-            async_res = analyze_chat_table_task.delay(params, request.user.id)
+            async_res = analyze_chat_table_task.delay(
+                params,
+                request.user.id,
+                request_id=get_request_id(),
+            )
             task_id = str(async_res.id)
-            from django.core.cache import cache
-
+            initial = {
+                'status': 'pending',
+                'user_id': request.user.id,
+                'result': None,
+                'error': '',
+                'code': '',
+            }
+            cache.add(
+                _analysis_task_key(task_id),
+                initial,
+                timeout=CHAT_ANALYSIS_TASK_TTL,
+            )
             state = cache.get(_analysis_task_key(task_id))
             if not isinstance(state, dict):
-                state = {
-                    'status': 'pending',
-                    'user_id': request.user.id,
-                    'result': None,
-                    'error': '',
-                    'code': '',
-                }
-                cache.set(
-                    _analysis_task_key(task_id),
-                    state,
-                    timeout=CHAT_ANALYSIS_TASK_TTL,
-                )
+                state = initial
             return Response(
                 {
                     'task_id': task_id,
@@ -304,8 +308,6 @@ class WorkspaceChatLogAnalysisStatusView(APIView):
     permission_classes = (IsAdminOrCurator,)
 
     def get(self, request, task_id):
-        from django.core.cache import cache
-
         state = cache.get(_analysis_task_key(task_id))
         if not isinstance(state, dict):
             return Response(
@@ -313,13 +315,13 @@ class WorkspaceChatLogAnalysisStatusView(APIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
         owner_id = state.get('user_id')
-        if not request.user.is_staff and owner_id != request.user.id:
+        if not is_admin(request.user) and owner_id != request.user.id:
             return Response(
                 {'error': 'Задачу аналізу не знайдено'},
                 status=status.HTTP_404_NOT_FOUND,
             )
         return Response({
-            'task_id': task_id,
+            'task_id': str(task_id),
             'status': state.get('status', 'pending'),
             'result': state.get('result'),
             'error': state.get('error', ''),

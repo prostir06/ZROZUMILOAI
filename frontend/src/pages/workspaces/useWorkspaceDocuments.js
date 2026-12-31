@@ -38,18 +38,20 @@ export function useWorkspaceDocuments({ editingId, setError }) {
         loadRagStats(workspaceId),
       ]);
       if (!mountedRef.current || seq !== requestSeqRef.current) {
-        return;
+        return true;
       }
       setDocuments(docs);
       setRagStats(stats);
+      return true;
     } catch (err) {
       if (!mountedRef.current || seq !== requestSeqRef.current) {
-        return;
+        return false;
       }
       console.error('Failed to load workspace documents:', err);
       setError?.(err.message || 'Не вдалося завантажити документи');
       setDocuments([]);
       setRagStats(null);
+      return false;
     }
   }, [loadRagStats, setError]);
 

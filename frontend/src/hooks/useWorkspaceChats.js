@@ -50,12 +50,17 @@ export function useWorkspaceChats({ initialWorkspaces = [] } = {}) {
   const exportRef = useRef(null);
   const logsSeqRef = useRef(0);
   const analysisSeqRef = useRef(0);
+  const pollTimerRef = useRef(null);
   const mountedRef = useRef(true);
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      if (pollTimerRef.current) {
+        clearTimeout(pollTimerRef.current);
+        pollTimerRef.current = null;
+      }
     };
   }, []);
 
@@ -257,17 +262,26 @@ export function useWorkspaceChats({ initialWorkspaces = [] } = {}) {
       let data = await api.analyzeWorkspaceChatLogs(payload);
       if (!mountedRef.current || seq !== analysisSeqRef.current) return;
       if (data?.task_id && data?.status === 'pending') {
+        const taskId = data.task_id;
         const deadline = Date.now() + 180000;
         while (mountedRef.current && seq === analysisSeqRef.current && Date.now() < deadline) {
-          await new Promise((resolve) => setTimeout(resolve, 1500));
+          await new Promise((resolve) => {
+            pollTimerRef.current = setTimeout(resolve, 1500);
+          });
+          pollTimerRef.current = null;
           if (!mountedRef.current || seq !== analysisSeqRef.current) return;
-          data = await api.getChatTableAnalysisStatus(data.task_id);
+          data = await api.getChatTableAnalysisStatus(taskId);
           if (data?.status === 'completed' || data?.status === 'failed') {
             break;
           }
         }
         if (!mountedRef.current || seq !== analysisSeqRef.current) return;
-        if (data?.status === 'pending') {
+        if (data?.status === 'failed') {
+          const err = new Error(data.error || 'Не вдалося проаналізувати таблицю');
+          err.code = data.code || '';
+          throw err;
+        }
+        if (data?.status !== 'completed') {
           throw new Error('Аналіз таблиці триває занадто довго. Спробуйте пізніше.');
         }
       }
@@ -295,6 +309,11 @@ export function useWorkspaceChats({ initialWorkspaces = [] } = {}) {
 
   useEffect(() => {
     if (!analysisOpen) {
+      analysisSeqRef.current += 1;
+      if (pollTimerRef.current) {
+        clearTimeout(pollTimerRef.current);
+        pollTimerRef.current = null;
+      }
       return;
     }
     loadAnalysis();

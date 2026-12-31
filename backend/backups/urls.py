@@ -11,7 +11,7 @@ from .views import (
 urlpatterns = [
     path('', BackupListCreateView.as_view(), name='backup_list_create'),
     path(
-        'tasks/<str:task_id>/',
+        'tasks/<uuid:task_id>/',
         BackupTaskStatusView.as_view(),
         name='backup_task_status',
     ),

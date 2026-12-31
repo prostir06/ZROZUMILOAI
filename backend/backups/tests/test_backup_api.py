@@ -119,28 +119,47 @@ class BackupApiAclTests(APITestCase):
             self.assertIn('error', resp.data)
 
     def test_create_backup_returns_202_and_status_endpoint_polls(self):
-        """POST /api/backups/ повертає 202 з task_id, а GET /api/backups/tasks/<id>/ — статус."""
+        """POST /api/backups/ повертає 202 з task_id, а GET /api/backups/tasks/<uuid>/ — статус."""
         from unittest.mock import MagicMock, patch
 
         self.client.force_authenticate(user=self.admin)
+        task_id = '11111111-1111-4111-8111-111111111111'
+        missing_id = '22222222-2222-4222-8222-222222222222'
         fake_res = MagicMock()
-        fake_res.id = 'backup-task-123'
+        fake_res.id = task_id
 
         with patch('backups.views.create_manual_backup.delay', return_value=fake_res):
             resp_post = self.client.post(self.list_url)
 
         self.assertEqual(resp_post.status_code, status.HTTP_202_ACCEPTED)
-        self.assertEqual(resp_post.data['task_id'], 'backup-task-123')
+        self.assertEqual(resp_post.data['task_id'], task_id)
         self.assertEqual(resp_post.data['status'], 'pending')
 
-        status_url = reverse('backup_task_status', kwargs={'task_id': 'backup-task-123'})
+        status_url = reverse('backup_task_status', kwargs={'task_id': task_id})
         resp_status = self.client.get(status_url)
         self.assertEqual(resp_status.status_code, status.HTTP_200_OK)
         self.assertEqual(resp_status.data['status'], 'pending')
 
-        missing_url = reverse('backup_task_status', kwargs={'task_id': 'unknown-task'})
+        missing_url = reverse('backup_task_status', kwargs={'task_id': missing_id})
         resp_missing = self.client.get(missing_url)
         self.assertEqual(resp_missing.status_code, status.HTTP_404_NOT_FOUND)
+
+        invalid_resp = self.client.get('/api/backups/tasks/not-a-uuid/')
+        self.assertEqual(invalid_resp.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_manual_backup_skips_when_shared_lock_is_held(self):
+        """create_manual_backup не стартує, якщо спільний _BACKUP_LOCK_KEY вже зайнятий."""
+        from django.core.cache import cache
+
+        from backups.tasks import _BACKUP_LOCK_KEY, _backup_task_key, create_manual_backup
+
+        cache.set(_BACKUP_LOCK_KEY, 'other-owner', timeout=60)
+        with self.assertRaises(RuntimeError):
+            create_manual_backup.apply(args=(), kwargs={'request_id': 'req-42'}, throw=True)
+        # Замок чужого власника не затерто
+        self.assertEqual(cache.get(_BACKUP_LOCK_KEY), 'other-owner')
+        cache.delete(_BACKUP_LOCK_KEY)
+        cache.delete(_backup_task_key('None'))
 
 
 class BackupCrudRealTests(APITestCase):

@@ -208,12 +208,14 @@ class WorkspaceChatLogAnalysisApiTests(APITestCase):
         ws_b = Workspace.objects.create(name='CurWS_B')
         self.workspace.curators.add(curator_a)
         ws_b.curators.add(curator_b)
+        task_a_id = '11111111-1111-4111-8111-111111111111'
+        missing_id = '22222222-2222-4222-8222-222222222222'
         cache.set(
-            'chat_analysis_task:task-a',
+            f'chat_analysis_task:{task_a_id}',
             {'status': 'pending', 'user_id': curator_a.id, 'result': None, 'error': '', 'code': ''},
             timeout=60,
         )
-        url = reverse('workspace_chat_logs_analysis_status', kwargs={'task_id': 'task-a'})
+        url = reverse('workspace_chat_logs_analysis_status', kwargs={'task_id': task_a_id})
 
         self.client.force_authenticate(user=curator_b)
         self.assertEqual(self.client.get(url).status_code, status.HTTP_404_NOT_FOUND)
@@ -221,8 +223,48 @@ class WorkspaceChatLogAnalysisApiTests(APITestCase):
         self.client.force_authenticate(user=curator_a)
         self.assertEqual(self.client.get(url).status_code, status.HTTP_200_OK)
 
-        missing_url = reverse('workspace_chat_logs_analysis_status', kwargs={'task_id': 'missing'})
+        missing_url = reverse(
+            'workspace_chat_logs_analysis_status',
+            kwargs={'task_id': missing_id},
+        )
         self.assertEqual(self.client.get(missing_url).status_code, status.HTTP_404_NOT_FOUND)
+
+        invalid_resp = self.client.get('/api/chats/logs/analysis/not-a-uuid/')
+        self.assertEqual(invalid_resp.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_filtered_chat_logs_supports_workspace_alias_and_rejects_bool(self):
+        from chats.log_views import filtered_chat_logs
+
+        self.assertEqual(
+            filtered_chat_logs({'workspace': self.workspace.id}, user=self.admin).count(),
+            1,
+        )
+        # bool не повинен інтерпретуватися як workspace_id=1
+        ws_other = Workspace.objects.create(name='other', model_names=['llama3'])
+        WorkspaceChatLog.objects.create(
+            sent_by='student2',
+            workspace=ws_other,
+            prompt='Питання 2',
+            response='Відповідь 2',
+        )
+        self.assertEqual(
+            filtered_chat_logs({'workspace_id': True}, user=self.admin).count(),
+            2,
+        )
+
+    def test_analysis_post_whitelists_filter_keys_before_delay(self):
+        self.client.force_authenticate(user=self.admin)
+        fake_res = MagicMock()
+        fake_res.id = '33333333-3333-4333-8333-333333333333'
+        with patch('chats.log_views.analyze_chat_table_task.delay', return_value=fake_res) as mock_delay:
+            resp = self.client.post(
+                self.url,
+                {'workspace_id': self.workspace.id, 'evil_extra': 'drop_table'},
+                format='json',
+            )
+        self.assertEqual(resp.status_code, status.HTTP_202_ACCEPTED)
+        passed_params = mock_delay.call_args.args[0]
+        self.assertEqual(passed_params, {'workspace_id': self.workspace.id})
 
     def test_analyze_chat_table_handles_non_dict_message_payload(self):
         provider = MagicMock()

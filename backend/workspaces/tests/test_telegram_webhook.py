@@ -22,6 +22,7 @@ class TelegramWebhookTests(TestCase):
             bot_username='webhook_bot',
             workspace=self.workspace,
             is_active=True,
+            delivery_mode=TelegramBot.DeliveryMode.WEBHOOK,
         )
         self.bot.set_token('123456:SECRET_TOKEN')
         self.bot.save()
@@ -42,6 +43,17 @@ class TelegramWebhookTests(TestCase):
             HTTP_X_TELEGRAM_BOT_API_SECRET_TOKEN='wrong-secret',
         )
         self.assertEqual(resp_wrong.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_polling_bot_webhook_returns_403(self):
+        self.bot.delivery_mode = TelegramBot.DeliveryMode.POLLING
+        self.bot.save(update_fields=['delivery_mode'])
+        resp = self.client.post(
+            self.url,
+            {'update_id': 1},
+            format='json',
+            HTTP_X_TELEGRAM_BOT_API_SECRET_TOKEN=self.secret,
+        )
+        self.assertEqual(resp.status_code, status.HTTP_403_FORBIDDEN)
 
     def test_non_dict_payload_returns_400(self):
         resp = self.client.post(
@@ -161,6 +173,7 @@ class TelegramWebhookTests(TestCase):
     @patch('workspaces.telegram.views.TelegramClient')
     def test_admin_set_and_delete_webhook_and_poller_skips_webhook_bots(self, mock_client_cls):
         from django.contrib.auth import get_user_model
+        from django.test import override_settings
 
         from workspaces.telegram.poller import TelegramBotManager
 
@@ -175,25 +188,34 @@ class TelegramWebhookTests(TestCase):
         resp_http = self.client.post(set_url, {'public_base_url': 'http://localhost'}, format='json')
         self.assertEqual(resp_http.status_code, status.HTTP_400_BAD_REQUEST)
 
-        # Valid HTTPS registers webhook and sets delivery_mode='webhook'
-        client_inst = mock_client_cls.return_value.__enter__.return_value
-        client_inst.set_webhook.return_value = {'ok': True, 'result': True}
-        resp_ok = self.client.post(
-            set_url,
-            {'public_base_url': 'https://chat.example.com'},
-            format='json',
-        )
-        self.assertEqual(resp_ok.status_code, status.HTTP_200_OK)
-        self.assertEqual(resp_ok.data['delivery_mode'], 'webhook')
-        self.assertEqual(
-            resp_ok.data['webhook_url'],
-            f'https://chat.example.com/api/telegram/webhook/{self.bot.id}/',
-        )
-        client_inst.set_webhook.assert_called_once_with(
-            '123456:SECRET_TOKEN',
-            f'https://chat.example.com/api/telegram/webhook/{self.bot.id}/',
-            secret_token=self.secret,
-        )
+        with override_settings(ALLOWED_HOSTS=['chat.example.com', 'testserver', 'localhost']):
+            # Unlisted host rejected
+            resp_unlisted = self.client.post(
+                set_url,
+                {'public_base_url': 'https://evil.example.org'},
+                format='json',
+            )
+            self.assertEqual(resp_unlisted.status_code, status.HTTP_400_BAD_REQUEST)
+
+            # Valid HTTPS registers webhook and sets delivery_mode='webhook'
+            client_inst = mock_client_cls.return_value.__enter__.return_value
+            client_inst.set_webhook.return_value = {'ok': True, 'result': True}
+            resp_ok = self.client.post(
+                set_url,
+                {'public_base_url': 'https://chat.example.com'},
+                format='json',
+            )
+            self.assertEqual(resp_ok.status_code, status.HTTP_200_OK)
+            self.assertEqual(resp_ok.data['delivery_mode'], 'webhook')
+            self.assertEqual(
+                resp_ok.data['webhook_url'],
+                f'https://chat.example.com/api/telegram/webhook/{self.bot.id}/',
+            )
+            client_inst.set_webhook.assert_called_once_with(
+                '123456:SECRET_TOKEN',
+                f'https://chat.example.com/api/telegram/webhook/{self.bot.id}/',
+                secret_token=self.secret,
+            )
 
         # Poller sync_bots skips webhook bots
         with patch('workspaces.telegram.poller.TelegramBotWorker') as mock_worker_cls:

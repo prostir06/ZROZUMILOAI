@@ -1,10 +1,12 @@
 """Абстракція провайдерів ембедінгів для RAG (Ollama та OpenAI-сумісний /v1/embeddings)."""
 from abc import ABC, abstractmethod
+import math
 
 import requests
 from django.conf import settings
 
-from llm.openai_compat_provider import validate_openai_base_url
+from llm.base import LLMConnectionError, LLMProviderError, LLMTimeoutError
+from llm.openai_compat_provider import _get_shared_openai_session, validate_openai_base_url
 from ollama_proxy.services import OllamaService
 
 from ..models import Workspace
@@ -50,7 +52,10 @@ class OpenAICompatibleEmbeddingProvider(BaseEmbeddingProvider):
         self.base_url = validate_openai_base_url(base_url)
         if not self.base_url:
             raise ValueError('OpenAI-сумісний Base URL не задано')
-        self.api_key = (api_key or '').strip()
+        cleaned_key = (api_key or '').strip()
+        if any(ch in cleaned_key for ch in ('\r', '\n', '\x00')):
+            raise ValueError('Некоректний формат API-ключа')
+        self.api_key = cleaned_key
         self.timeout = timeout
 
     def _headers(self) -> dict[str, str]:
@@ -68,24 +73,54 @@ class OpenAICompatibleEmbeddingProvider(BaseEmbeddingProvider):
             return []
         url = f'{self.base_url}/embeddings'
         payload = {'model': model, 'input': list(texts)}
-        resp = requests.post(
-            url,
-            json=payload,
-            headers=self._headers(),
-            timeout=self.timeout,
-        )
-        resp.raise_for_status()
+        timeout_val = float(self.timeout)
+        req_timeout = (min(5.0, timeout_val), timeout_val)
+        session = _get_shared_openai_session()
         try:
-            data = resp.json()
-        except ValueError as exc:
-            raise ValueError('Некоректний JSON від /embeddings') from exc
+            with session.post(
+                url,
+                json=payload,
+                headers=self._headers(),
+                timeout=req_timeout,
+                allow_redirects=False,
+            ) as resp:
+                if 300 <= resp.status_code < 400:
+                    raise LLMProviderError('Редирект від /embeddings заборонено')
+                if resp.status_code >= 400:
+                    raise LLMProviderError(f'Помилка /embeddings (HTTP {resp.status_code})')
+                try:
+                    data = resp.json()
+                except ValueError as exc:
+                    raise ValueError('Некоректний JSON від /embeddings') from exc
+        except requests.exceptions.Timeout as exc:
+            raise LLMTimeoutError('Таймаут запиту до /embeddings') from exc
+        except requests.exceptions.RequestException as exc:
+            raise LLMConnectionError('Помилка з\'єднання з /embeddings') from exc
+
         items = data.get('data') if isinstance(data, dict) else None
         if not isinstance(items, list):
             raise ValueError('Некоректна відповідь /embeddings від LLM-сервера')
-        sorted_items = sorted(items, key=lambda item: int(item.get('index', 0)))
+        for item in items:
+            if not isinstance(item, dict):
+                raise ValueError('Некоректний елемент відповіді /embeddings')
+            idx = item.get('index')
+            if not isinstance(idx, int) or isinstance(idx, bool):
+                raise ValueError('Некоректний індекс у відповіді /embeddings')
+        sorted_items = sorted(items, key=lambda item: item['index'])
         vectors = [item.get('embedding') for item in sorted_items]
-        if len(vectors) != len(texts) or any(not isinstance(v, list) or not v for v in vectors):
+        expected_dim = getattr(settings, 'RAG_EMBED_DIMENSIONS', None)
+        if len(vectors) != len(texts):
             raise ValueError('Порожній або неповний вектор ембедінгу від /embeddings')
+        for vec in vectors:
+            if not isinstance(vec, list) or not vec:
+                raise ValueError('Порожній або неповний вектор ембедінгу від /embeddings')
+            if expected_dim is not None and len(vec) != expected_dim:
+                raise ValueError('Невідповідна розмірність вектора ембедінгу від /embeddings')
+            if not all(
+                isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+                for x in vec
+            ):
+                raise ValueError('Некоректне значення координати у векторі /embeddings')
         return vectors
 
 

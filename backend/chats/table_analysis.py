@@ -143,9 +143,10 @@ def parse_model_analysis(text):
     }
 
 
-def analyze_chat_table(logs, provider, model):
+def analyze_chat_table(logs, provider, model, *, digest=None):
     """Повернути дашборд. Порожню таблицю модель не викликає."""
-    digest = build_table_digest(logs)
+    if digest is None:
+        digest = build_table_digest(logs)
     result = {
         'model': model,
         'total': digest['total'],

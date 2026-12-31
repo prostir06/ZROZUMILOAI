@@ -191,9 +191,33 @@ def ingest_workspace_document(document, *, mark_failed_on_error=True):
         logger.exception('Document ingest failed for %s', document.pk)
         if mark_failed_on_error:
             if was_ready:
-                document.status = WorkspaceDocument.Status.READY
-                document.error_message = sanitize_document_error(exc)
-                document.save(update_fields=['status', 'error_message', 'updated_at'])
+                try:
+                    error_text = sanitize_document_error(exc)
+                    with transaction.atomic():
+                        locked_doc = (
+                            WorkspaceDocument.objects.select_for_update()
+                            .filter(pk=document.pk)
+                            .first()
+                        )
+                        if locked_doc is None:
+                            logger.info(
+                                'Document %s already deleted; skipping ready restore',
+                                document.pk,
+                            )
+                        else:
+                            locked_doc.status = WorkspaceDocument.Status.READY
+                            locked_doc.error_message = error_text
+                            locked_doc.save(
+                                update_fields=['status', 'error_message', 'updated_at'],
+                            )
+                            document.status = locked_doc.status
+                            document.error_message = locked_doc.error_message
+                except Exception as restore_exc:
+                    logger.error(
+                        'Failed to restore READY status for document %s: %s',
+                        document.pk,
+                        restore_exc,
+                    )
             else:
                 mark_document_failed_atomic(document, exc)
         raise

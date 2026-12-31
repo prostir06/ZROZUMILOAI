@@ -350,4 +350,30 @@ describe('WorkspaceChatsPage RTL integration', () => {
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
+
+  it('cancels pending analysis polling when analysis modal is closed', async () => {
+    vi.spyOn(api, 'analyzeWorkspaceChatLogs').mockResolvedValue({
+      task_id: '44444444-4444-4444-8444-444444444444',
+      status: 'pending',
+    });
+    const statusSpy = vi.spyOn(api, 'getChatTableAnalysisStatus').mockResolvedValue({
+      task_id: '44444444-4444-4444-8444-444444444444',
+      status: 'completed',
+      result: { total: 3, summary: 'Готово', topics: [], problems: [], recommendations: [] },
+    });
+
+    render(<WorkspaceChatsPage initialWorkspaces={SAMPLE_WORKSPACES} />);
+    await waitFor(() => {
+      expect(screen.getByText('Що таке бюджет?')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Аналітика курсів' }));
+    await waitFor(() => {
+      expect(api.analyzeWorkspaceChatLogs).toHaveBeenCalledTimes(1);
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Аналітика курсів' }));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(statusSpy).not.toHaveBeenCalled();
+  });
 });

@@ -1,6 +1,7 @@
 """API для управління Golden QA Set та запуску оцінки RAG-пошуку workspace."""
 import logging
 
+from django.db import IntegrityError
 from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -127,12 +128,18 @@ class RagGoldenCaseListCreateView(APIView):
                     status=status.HTTP_400_BAD_REQUEST,
                 )
 
-            case = RagGoldenCase.objects.create(
-                workspace=locked_ws,
-                question=question,
-                expected_document=expected_document,
-                expected_keyword=expected_keyword,
-            )
+            try:
+                case = RagGoldenCase.objects.create(
+                    workspace=locked_ws,
+                    question=question,
+                    expected_document=expected_document,
+                    expected_keyword=expected_keyword,
+                )
+            except IntegrityError:
+                return Response(
+                    {'error': 'Не вдалося зберегти еталонне питання'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
         return Response(_serialize_case(case), status=status.HTTP_201_CREATED)
 
 
@@ -187,6 +194,9 @@ class RagGoldenEvalRunView(APIView):
                 {'error': 'Не вдалося виконати оцінку Golden QA'},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
+
+        if not cases:
+            return Response({**summary, 'id': None}, status=status.HTTP_200_OK)
 
         run = RagGoldenEvalRun.objects.create(
             workspace=workspace,

@@ -1169,11 +1169,11 @@ class BackupServiceTests(TestCase):
             self.assertTrue(dotfile.exists())
             self.assertTrue(txtfile.exists())
 
-            cache.set('backups:scheduled_lock', '1', timeout=60)
+            cache.set('backups:active_lock', '1', timeout=60)
             try:
                 self.assertEqual(
                     create_scheduled_backup(),
                     {'status': 'skipped', 'reason': 'already_running'},
                 )
             finally:
-                cache.delete('backups:scheduled_lock')
+                cache.delete('backups:active_lock')

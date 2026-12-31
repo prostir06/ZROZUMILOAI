@@ -119,10 +119,11 @@ export function renderMessages({ messages = [], isStreaming = false, typedGreeti
   }
 
   const html = messages.map((msg, index) => {
+    const safeRole = msg.role === 'user' ? 'user' : 'assistant';
     const isPendingAssistant = (
       isStreaming
       && index === messages.length - 1
-      && msg.role === 'assistant'
+      && safeRole === 'assistant'
       && !msg.content.trim()
     );
 
@@ -131,13 +132,13 @@ export function renderMessages({ messages = [], isStreaming = false, typedGreeti
     }
 
     const bubble = `
-      <div class="embed__message embed__message--${msg.role}">
-        ${formatMessageContent(msg.content, msg.role)}
-        ${msg.role === 'assistant' && !isStreaming ? renderSources(msg.sources) : ''}
-        ${msg.role === 'assistant' && msg.needsHandoff
+      <div class="embed__message embed__message--${safeRole}">
+        ${formatMessageContent(msg.content, safeRole)}
+        ${safeRole === 'assistant' && !isStreaming ? renderSources(msg.sources) : ''}
+        ${safeRole === 'assistant' && msg.needsHandoff
           ? '<div class="embed__handoff">Якщо відповідь не допомогла — зверніться до підтримки курсу.</div>'
           : ''}
-        ${msg.role === 'assistant' && msg.logId && msg.feedbackToken && !isStreaming
+        ${safeRole === 'assistant' && msg.logId && msg.feedbackToken && !isStreaming
           ? `<div class="embed__feedback" data-log-id="${escapeHtml(String(msg.logId))}" data-feedback-token="${escapeHtml(msg.feedbackToken)}">
               <button type="button" class="embed__feedback-btn" data-feedback="up" aria-label="Корисна відповідь" aria-pressed="${msg.feedback === 'up' ? 'true' : 'false'}">👍</button>
               <button type="button" class="embed__feedback-btn" data-feedback="down" aria-label="Некорисна відповідь" aria-pressed="${msg.feedback === 'down' ? 'true' : 'false'}">👎</button>
@@ -148,7 +149,7 @@ export function renderMessages({ messages = [], isStreaming = false, typedGreeti
           : ''}
       </div>
     `;
-    if (msg.role === 'assistant') {
+    if (safeRole === 'assistant') {
       return wrapAssistantMessage(bubble);
     }
     return bubble;

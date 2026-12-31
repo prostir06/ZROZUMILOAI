@@ -55,7 +55,11 @@ class TelegramWebhookView(APIView):
                 status=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
             )
 
-        bot = TelegramBot.objects.filter(pk=bot_id, is_active=True).first()
+        bot = TelegramBot.objects.filter(
+            pk=bot_id,
+            is_active=True,
+            delivery_mode=TelegramBot.DeliveryMode.WEBHOOK,
+        ).first()
         if not bot:
             return Response(
                 {'error': 'Недійсний webhook-токен'},

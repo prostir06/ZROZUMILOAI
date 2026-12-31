@@ -11,11 +11,17 @@ function BackupPage() {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const mountedRef = useRef(true);
+  const creatingRef = useRef(false);
+  const pollTimerRef = useRef(null);
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      if (pollTimerRef.current) {
+        clearTimeout(pollTimerRef.current);
+        pollTimerRef.current = null;
+      }
     };
   }, []);
 
@@ -24,12 +30,16 @@ function BackupPage() {
     setError('');
     try {
       const data = await api.getBackups();
+      if (!mountedRef.current) return;
       setBackups(data.backups || []);
     } catch (err) {
+      if (!mountedRef.current) return;
       console.error('Failed to load backups:', err);
       setError(err.message || 'Не вдалося завантажити список');
     } finally {
-      setLoading(false);
+      if (mountedRef.current) {
+        setLoading(false);
+      }
     }
   }, []);
 
@@ -38,6 +48,8 @@ function BackupPage() {
   }, [loadBackups]);
 
   const handleCreate = async () => {
+    if (creatingRef.current) return;
+    creatingRef.current = true;
     setCreating(true);
     setError('');
     setSuccess('');
@@ -46,7 +58,10 @@ function BackupPage() {
       if (data?.task_id && data?.status === 'pending') {
         const deadline = Date.now() + 180000;
         while (mountedRef.current && Date.now() < deadline) {
-          await new Promise((resolve) => setTimeout(resolve, 1500));
+          await new Promise((resolve) => {
+            pollTimerRef.current = setTimeout(resolve, 1500);
+          });
+          pollTimerRef.current = null;
           if (!mountedRef.current) return;
           data = await api.getBackupTaskStatus(data.task_id);
           if (data?.status === 'completed' || data?.status === 'failed') {
@@ -63,6 +78,9 @@ function BackupPage() {
         throw new Error(data.error || 'Помилка створення backup');
       }
       const backup = data?.result || data;
+      if (data?.status !== 'completed' && !backup?.filename) {
+        throw new Error(data?.error || 'Невідомий статус створення резервної копії');
+      }
       setSuccess(`Резервну копію створено: ${backup?.filename || ''}`.trim());
       loadBackups();
     } catch (err) {
@@ -71,6 +89,7 @@ function BackupPage() {
         setError(err.message || 'Помилка створення backup');
       }
     } finally {
+      creatingRef.current = false;
       if (mountedRef.current) {
         setCreating(false);
       }

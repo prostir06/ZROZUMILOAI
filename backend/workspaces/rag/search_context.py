@@ -46,6 +46,8 @@ def search_workspace_context(workspace, query, top_k=None, course_id=None, diagn
     )
 
     if use_internal and use_meili:
+        candidate_k = min(max(int(top_k) * 4, 20), 60)
+        do_rerank = bool(getattr(settings, 'RAG_RERANK_ENABLED', False))
         internal, meili = _search_hybrid_lists(
             workspace,
             query,
@@ -53,8 +55,11 @@ def search_workspace_context(workspace, query, top_k=None, course_id=None, diagn
             course_id,
             diagnostics=diagnostics,
         )
-        fused = reciprocal_rank_fusion([internal, meili], top_k=top_k)
-        if getattr(settings, 'RAG_RERANK_ENABLED', False):
+        fused = reciprocal_rank_fusion(
+            [internal, meili],
+            top_k=candidate_k if do_rerank else top_k,
+        )
+        if do_rerank:
             return rerank_chunks(query, fused, top_k=top_k)
         return fused
 
@@ -66,6 +71,7 @@ def search_workspace_context(workspace, query, top_k=None, course_id=None, diagn
                 query,
                 top_k=top_k,
                 diagnostics=diagnostics,
+                rerank=False,
             ),
         )
     if use_meili:
@@ -83,7 +89,7 @@ def search_workspace_context(workspace, query, top_k=None, course_id=None, diagn
     if not chunks:
         return []
 
-    chunks.sort(key=lambda item: item.get('score', 0), reverse=True)
+    chunks.sort(key=lambda item: float(item.get('score') or 0), reverse=True)
     if getattr(settings, 'RAG_RERANK_ENABLED', False):
         return rerank_chunks(query, chunks, top_k=top_k)
     return chunks[:top_k]
@@ -103,6 +109,7 @@ def _search_hybrid_lists(workspace, query, top_k, course_id, diagnostics=None):
                 query,
                 top_k=candidate_k,
                 diagnostics=diagnostics,
+                rerank=False,
             )
             or []
         )
@@ -120,7 +127,7 @@ def _search_hybrid_lists(workspace, query, top_k, course_id, diagnostics=None):
     return internal, meili
 
 
-def search_workspace_documents(workspace, query, top_k=None, diagnostics=None):
+def search_workspace_documents(workspace, query, top_k=None, diagnostics=None, *, rerank=True):
     """
     Знайти найрелевантніші фрагменти документів workspace.
 
@@ -162,17 +169,21 @@ def search_workspace_documents(workspace, query, top_k=None, diagnostics=None):
         logger.exception('RAG fulltext search failed: %s', exc)
         text_results = []
 
+    do_rerank = rerank and bool(getattr(settings, 'RAG_RERANK_ENABLED', False))
     if vector_results and text_results:
-        fused = reciprocal_rank_fusion([vector_results, text_results], top_k=top_k)
-        if getattr(settings, 'RAG_RERANK_ENABLED', False):
+        fused = reciprocal_rank_fusion(
+            [vector_results, text_results],
+            top_k=candidate_k if do_rerank else top_k,
+        )
+        if do_rerank:
             return rerank_chunks(query_text, fused, top_k=top_k)
         return fused
     if vector_results:
-        if getattr(settings, 'RAG_RERANK_ENABLED', False):
+        if do_rerank:
             return rerank_chunks(query_text, vector_results, top_k=top_k)
         return vector_results[:top_k]
     if text_results:
-        if getattr(settings, 'RAG_RERANK_ENABLED', False):
+        if do_rerank:
             return rerank_chunks(query_text, text_results, top_k=top_k)
         return text_results[:top_k]
     return []
@@ -190,7 +201,7 @@ def cached_query_embedding(workspace_id, query, *, already_admitted=False, works
         ws_key = str(int(workspace_id))
     except (TypeError, ValueError):
         ws_key = 'anon'
-    cache_key = f'rag:qemb:{embed_model}:{digest}'
+    cache_key = f'rag:qemb:{ws_key}:{embed_model}:{digest}'
     ttl = int(getattr(settings, 'RAG_QUERY_EMBED_CACHE_TTL', 300))
 
     try:

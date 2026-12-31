@@ -2,12 +2,14 @@
 import logging
 import time
 from pathlib import Path
+import uuid
 
 from celery import shared_task
 from django.conf import settings
 from django.core.cache import cache
 
 from config.http_utils import release_idle_db_connection
+from config.middleware import get_request_id, set_request_id
 
 from .engine.archive import ALLOWED_EXTENSIONS
 from .services import BackupService
@@ -34,7 +36,7 @@ def _prune_old_backups(backup_dir: Path, keep_days: int) -> int:
     return pruned
 
 
-_SCHEDULED_BACKUP_LOCK_KEY = 'backups:scheduled_lock'
+_BACKUP_LOCK_KEY = 'backups:active_lock'
 BACKUP_TASK_CACHE_PREFIX = 'backup_task:'
 BACKUP_TASK_CACHE_TTL = 3600
 
@@ -48,10 +50,29 @@ def _backup_task_key(task_id: str) -> str:
     soft_time_limit=600,
     time_limit=660,
 )
-def create_manual_backup(self) -> dict:
+def create_manual_backup(self, request_id: str = '-') -> dict:
     """Асинхронне створення резервної копії з адмін-панелі."""
     release_idle_db_connection()
+    prev_request_id = get_request_id()
+    set_request_id(request_id or '-')
     task_id = self.request.id
+    lock_token = uuid.uuid4().hex
+    acquired = cache.add(_BACKUP_LOCK_KEY, lock_token, timeout=660)
+    if not acquired:
+        if task_id:
+            cache.set(
+                _backup_task_key(task_id),
+                {
+                    'status': 'failed',
+                    'result': None,
+                    'error': 'Резервне копіювання вже виконується',
+                },
+                timeout=BACKUP_TASK_CACHE_TTL,
+            )
+        set_request_id(prev_request_id)
+        release_idle_db_connection()
+        raise RuntimeError('Резервне копіювання вже виконується')
+
     try:
         service = BackupService()
         info = service.create_backup()
@@ -59,7 +80,7 @@ def create_manual_backup(self) -> dict:
         if task_id:
             cache.set(_backup_task_key(task_id), payload, timeout=BACKUP_TASK_CACHE_TTL)
         return info
-    except (RuntimeError, FileNotFoundError, OSError, PermissionError) as exc:
+    except Exception as exc:
         logger.exception('Manual backup task %s failed: %s', task_id, exc)
         if task_id:
             cache.set(
@@ -73,6 +94,9 @@ def create_manual_backup(self) -> dict:
             )
         raise
     finally:
+        if cache.get(_BACKUP_LOCK_KEY) == lock_token:
+            cache.delete(_BACKUP_LOCK_KEY)
+        set_request_id(prev_request_id)
         release_idle_db_connection()
 
 
@@ -83,7 +107,8 @@ def create_manual_backup(self) -> dict:
 def create_scheduled_backup() -> dict:
     """Створити плановий backup у Celery та видалити копії старіші за BACKUP_KEEP_DAYS."""
     release_idle_db_connection()
-    if not cache.add(_SCHEDULED_BACKUP_LOCK_KEY, '1', timeout=660):
+    lock_token = uuid.uuid4().hex
+    if not cache.add(_BACKUP_LOCK_KEY, lock_token, timeout=660):
         logger.info('Scheduled backup already running; skipping duplicate trigger')
         return {'status': 'skipped', 'reason': 'already_running'}
     try:
@@ -99,5 +124,6 @@ def create_scheduled_backup() -> dict:
         )
         return {'status': 'ok', 'filename': info.get('filename'), 'pruned': pruned}
     finally:
-        cache.delete(_SCHEDULED_BACKUP_LOCK_KEY)
+        if cache.get(_BACKUP_LOCK_KEY) == lock_token:
+            cache.delete(_BACKUP_LOCK_KEY)
         release_idle_db_connection()

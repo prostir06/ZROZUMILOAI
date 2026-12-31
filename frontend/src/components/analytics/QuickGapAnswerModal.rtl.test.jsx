@@ -82,4 +82,46 @@ describe('QuickGapAnswerModal', () => {
     expect(goldenSpy).not.toHaveBeenCalled();
     expect(consoleSpy).toHaveBeenCalled();
   });
+
+  it('prevents double-submit while saving and closes on Escape key', async () => {
+    let resolveUpload;
+    const pendingUpload = new Promise((resolve) => {
+      resolveUpload = resolve;
+    });
+    const uploadSpy = vi.spyOn(api, 'uploadWorkspaceDocument').mockReturnValue(pendingUpload);
+    vi.spyOn(api, 'createWorkspaceGoldenCase').mockResolvedValue({ id: 1 });
+    vi.spyOn(api, 'resolveKnowledgeGap').mockResolvedValue({});
+    const onClose = vi.fn();
+
+    render(
+      <QuickGapAnswerModal
+        gap={{ id: 8, prompt: 'Коли іспит?' }}
+        workspaceId={2}
+        onClose={onClose}
+        onSaved={vi.fn()}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText('Еталонна відповідь (буде проіндексована у RAG)'), {
+      target: { value: 'Іспит у пʼятницю.' },
+    });
+    const submitBtn = screen.getByRole('button', { name: 'Зберегти та вирішити' });
+    fireEvent.click(submitBtn);
+    fireEvent.click(submitBtn);
+
+    expect(uploadSpy).toHaveBeenCalledTimes(1);
+    expect(submitBtn).toBeDisabled();
+
+    // Escape is ignored while saving is in progress
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(onClose).not.toHaveBeenCalled();
+
+    resolveUpload({ id: 1 });
+    await waitFor(() => {
+      expect(submitBtn).not.toBeDisabled();
+    });
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalled();
+  });
 });

@@ -77,6 +77,7 @@ export default function WorkspaceModal({
   onReindexFailed,
   handleUploadMaterial,
   onUploadMaterial,
+  onNavigate,
   loadWidgetTokens,
   loadDocuments,
 }) {
@@ -115,10 +116,18 @@ export default function WorkspaceModal({
     }
     if (activeTab === 'widget' && isAdmin && !loadedTabsRef.current.widget) {
       loadedTabsRef.current.widget = true;
-      loadWidgetTokens?.(editingId);
+      Promise.resolve(loadWidgetTokens?.(editingId)).then((ok) => {
+        if (ok === false && loadedTabsRef.current.workspaceId === editingId) {
+          loadedTabsRef.current.widget = false;
+        }
+      });
     } else if (activeTab === 'documents' && !loadedTabsRef.current.documents) {
       loadedTabsRef.current.documents = true;
-      loadDocuments?.(editingId);
+      Promise.resolve(loadDocuments?.(editingId)).then((ok) => {
+        if (ok === false && loadedTabsRef.current.workspaceId === editingId) {
+          loadedTabsRef.current.documents = false;
+        }
+      });
     }
   }, [activeTab, editingId, formMode, isAdmin, loadDocuments, loadWidgetTokens]);
 
@@ -490,6 +499,7 @@ export default function WorkspaceModal({
           <AnalyticsSection
             workspaceId={editingId}
             onUploadMaterial={handleSwitchToDocuments}
+            onNavigate={onNavigate}
           />
         </div>
       )}

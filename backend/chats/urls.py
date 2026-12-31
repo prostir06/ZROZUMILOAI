@@ -29,7 +29,7 @@ urlpatterns = [
         name='workspace_chat_logs_analysis',
     ),
     path(
-        'logs/analysis/<str:task_id>/',
+        'logs/analysis/<uuid:task_id>/',
         WorkspaceChatLogAnalysisStatusView.as_view(),
         name='workspace_chat_logs_analysis_status',
     ),

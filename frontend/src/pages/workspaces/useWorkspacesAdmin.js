@@ -153,16 +153,18 @@ export function useWorkspacesAdmin({
     setRagStats(null);
   }, [setDocuments, setEditingId, setForm, setFormMode, setRagStats]);
 
-  const loadWidgetTokens = async (workspaceId) => {
+  const loadWidgetTokens = useCallback(async (workspaceId) => {
     try {
       const tokens = await api.getWidgetTokens(workspaceId);
       setWidgetTokens(tokens);
+      return true;
     } catch (err) {
       console.error('Failed to load widget tokens:', err);
       setError(err.message || 'Не вдалося завантажити віджет-токени');
       setWidgetTokens([]);
+      return false;
     }
-  };
+  }, []);
 
   const openCreateForm = () => {
     if (!isAdmin) {
@@ -176,6 +178,12 @@ export function useWorkspacesAdmin({
 
   const openEditForm = (workspace) => {
     setError('');
+    setWidgetTokens([]);
+    setNewWidgetToken('');
+    setWidgetTokenLabel('');
+    setWidgetTokenCourseId('');
+    setDocuments([]);
+    setRagStats(null);
     setForm({
       name: workspace.name,
       system_prompt: workspace.system_prompt || '',
