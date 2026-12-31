@@ -27,7 +27,7 @@ services:
     # 7.2.x — останній Redis під BSD-3-Clause (7.4+ = SSPL/RSAL). Див. NOTICE.
     # Іменований volume: після даунгрейду з Redis 7.4+ (RDB v12) зробіть
     # `docker volume rm zrozumiloai_redis_data` і підніміть стек знову.
-    image: redis:7.2.7-alpine
+    image: redis:7.2.17-alpine
     security_opt:
       - no-new-privileges:true
     logging: *default-logging
