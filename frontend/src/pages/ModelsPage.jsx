@@ -16,6 +16,7 @@ function ModelsPage() {
   const [pullName, setPullName] = useState('');
   const [pulling, setPulling] = useState(false);
   const [pullProgress, setPullProgress] = useState('');
+  const [pullPercent, setPullPercent] = useState(null);
   const [error, setError] = useState('');
   const pullControllerRef = useRef(null);
 
@@ -50,12 +51,14 @@ function ModelsPage() {
     pullControllerRef.current?.abort();
     setPulling(true);
     setPullProgress('Початок завантаження...');
+    setPullPercent(null);
     setError('');
 
     pullControllerRef.current = api.pullModelStream(modelName, (data) => {
       if (data.error) {
         setError(data.error);
         setPulling(false);
+        setPullPercent(null);
         pullControllerRef.current = null;
         return;
       }
@@ -64,16 +67,26 @@ function ModelsPage() {
       }
       if (data.completed && data.total) {
         const pct = Math.round((data.completed / data.total) * 100);
+        setPullPercent(pct);
         setPullProgress(`${data.status || 'Завантаження'}: ${pct}%`);
       }
       if (data.status === 'done') {
         setPulling(false);
         setPullProgress('');
+        setPullPercent(null);
         setPullName('');
         pullControllerRef.current = null;
         loadModels();
       }
     });
+  };
+
+  const handleCancelPull = () => {
+    pullControllerRef.current?.abort();
+    pullControllerRef.current = null;
+    setPulling(false);
+    setPullProgress('');
+    setPullPercent(null);
   };
 
   const handleDelete = async (name) => {
@@ -134,6 +147,15 @@ function ModelsPage() {
           >
             {pulling ? 'Завантаження...' : 'Завантажити'}
           </button>
+          {pulling && (
+            <button
+              type="button"
+              className="btn btn--ghost"
+              onClick={handleCancelPull}
+            >
+              Скасувати
+            </button>
+          )}
         </form>
 
         {pullProgress && (
@@ -141,6 +163,11 @@ function ModelsPage() {
             className="progress-bar"
             role="progressbar"
             aria-label="Прогрес завантаження моделі"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={pullPercent ?? undefined}
+            aria-valuetext={pullProgress}
+            aria-live="polite"
           >
             <span>{pullProgress}</span>
           </div>

@@ -745,13 +745,14 @@
     z-index: var(--z-drawer);
     transform: translateX(-100%);
     visibility: hidden;
-    transition: transform var(--transition), visibility var(--transition);
+    transition: transform var(--transition), visibility 0s linear 0.2s;
     box-shadow: var(--shadow);
   }
 
   .sidebar--open {
     transform: translateX(0);
     visibility: visible;
+    transition: transform var(--transition), visibility 0s;
   }
 
   .sidebar-overlay {

@@ -168,7 +168,9 @@ export function useChatSession({
       }
     }
     if (!chatId || loadingChat || streaming || skipSaveRef.current) return undefined;
-    const savableMessages = messages.filter((msg) => String(msg?.content || '').trim().length > 0);
+    const savableMessages = messages
+      .filter((msg) => String(msg?.content || '').trim().length > 0)
+      .map(({ _clientId, ...rest }) => rest);
     if (savableMessages.length === 0) return undefined;
 
     const payload = {

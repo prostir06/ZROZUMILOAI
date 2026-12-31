@@ -100,6 +100,23 @@ export function useDialogFocusTrap({ isOpen, containerRef, onClose }) {
       }
     }
 
+    let rafId = null;
+    if (!container.contains(document.activeElement) && typeof requestAnimationFrame === 'function') {
+      rafId = requestAnimationFrame(() => {
+        rafId = null;
+        const targetContainer = containerRef?.current;
+        if (!targetContainer || targetContainer.contains(document.activeElement)) {
+          return;
+        }
+        const nextFocusable = getFocusableElements(targetContainer);
+        if (nextFocusable.length > 0) {
+          nextFocusable[0].focus();
+        } else if (typeof targetContainer.focus === 'function') {
+          targetContainer.focus();
+        }
+      });
+    }
+
     const handleKeyDown = (event) => {
       if (event.key === 'Escape') {
         event.preventDefault();
@@ -114,10 +131,28 @@ export function useDialogFocusTrap({ isOpen, containerRef, onClose }) {
       trapFocusWithin(event, containerRef?.current);
     };
 
+    const handleFocusIn = (event) => {
+      const targetContainer = containerRef?.current;
+      if (!targetContainer || targetContainer.contains(event.target)) {
+        return;
+      }
+      const nextFocusable = getFocusableElements(targetContainer);
+      if (nextFocusable.length > 0) {
+        nextFocusable[0].focus();
+      } else if (typeof targetContainer.focus === 'function') {
+        targetContainer.focus();
+      }
+    };
+
     document.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('focusin', handleFocusIn);
 
     return () => {
+      if (rafId !== null && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(rafId);
+      }
       document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('focusin', handleFocusIn);
       const prev = previousFocusRef.current;
       previousFocusRef.current = null;
       if (prev && typeof prev.focus === 'function') {

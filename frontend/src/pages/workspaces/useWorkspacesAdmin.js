@@ -51,10 +51,10 @@ export function useWorkspacesAdmin({
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [creatingToken, setCreatingToken] = useState(false);
-  const [, setFormModeState] = useState(initialFormMode);
+  const [formMode, setFormModeState] = useState(initialFormMode);
   const [editingId, setEditingIdState] = useState(initialEditingId);
   const [error, setError] = useState('');
-  const [, setFormState] = useState(initialForm || emptyForm);
+  const [form, setFormState] = useState(initialForm || emptyForm);
 
   // Mirror state in refs so async handleSave reads the latest values without stale closures.
   const formRef = useRef(initialForm || emptyForm);
@@ -201,10 +201,6 @@ export function useWorkspacesAdmin({
     });
     setFormMode('edit');
     setEditingId(workspace.id);
-    if (isAdmin) {
-      loadWidgetTokens(workspace.id);
-    }
-    loadDocuments(workspace.id);
   };
 
   const handleNameChange = (event) => {
@@ -426,19 +422,13 @@ export function useWorkspacesAdmin({
     openaiModels,
     loading,
     setLoading,
-    get formMode() {
-      return formModeRef.current;
-    },
+    formMode,
     setFormMode,
-    get editingId() {
-      return editingIdRef.current;
-    },
+    editingId,
     setEditingId,
     error,
     setError,
-    get form() {
-      return formRef.current;
-    },
+    form,
     setForm,
     widgetTokens,
     setWidgetTokens,

@@ -11,19 +11,7 @@ import SettingsIcon from './icons/SettingsIcon';
 import ProfileIcon from './icons/ProfileIcon';
 import TourIcon from './icons/TourIcon';
 import SidebarChatItem from './SidebarChatItem';
-
-function workspaceIsActive(location, workspaceId, chats) {
-  const path = location.pathname;
-  if (path === `/workspace/${workspaceId}`) {
-    return true;
-  }
-  const match = path.match(/^\/chat\/(\d+)$/);
-  if (!match) {
-    return false;
-  }
-  const chat = chats.find((item) => String(item.id) === match[1]);
-  return chat && String(chat.workspace) === String(workspaceId);
-}
+import SidebarWorkspaceList from './SidebarWorkspaceList';
 
 function Layout() {
   const { user, isAdmin, canManageWorkspaces } = useAuth();
@@ -224,40 +212,19 @@ function Layout() {
               </li>
             )}
 
-            {showWorkspaceNav && visibleWorkspaces.map((workspace) => {
-              const workspaceChats = chatsByWorkspace.get(workspace.id) || [];
-              const isActive = workspaceIsActive(location, workspace.id, chats);
-
-              return (
-                <li key={workspace.id} className="sidebar__workspace-group">
-                  <NavLink
-                    to={`/workspace/${workspace.id}`}
-                    className={`sidebar__workspace-link${isActive ? ' active' : ''}`}
-                    onClick={closeMenu}
-                    title={workspace.model_names?.join(', ') || ''}
-                  >
-                    <span className="sidebar__workspace-name">{workspace.name}</span>
-                    {workspace.model_names?.length > 0 && (
-                      <span className="sidebar__workspace-model">
-                        {workspace.model_names.join(', ')}
-                      </span>
-                    )}
-                  </NavLink>
-                  {workspaceChats.map((chat) => (
-                    <SidebarChatItem
-                      key={chat.id}
-                      chat={chat}
-                      nested
-                      asListItem={false}
-                      onSelect={closeMenu}
-                      onRename={renameChat}
-                      onTogglePin={handleTogglePinChat}
-                      onDelete={handleDeleteChat}
-                    />
-                  ))}
-                </li>
-              );
-            })}
+            {showWorkspaceNav && (
+              <SidebarWorkspaceList
+                workspaces={visibleWorkspaces}
+                chatsByWorkspace={chatsByWorkspace}
+                allChats={chats}
+                location={location}
+                showModelNames
+                onSelect={closeMenu}
+                onRename={renameChat}
+                onTogglePin={handleTogglePinChat}
+                onDelete={handleDeleteChat}
+              />
+            )}
 
             {!isAdmin && !workspacesLoading && workspaces.length === 0 && (
               <li className="sidebar__empty">Немає призначених workspace</li>
@@ -268,34 +235,16 @@ function Layout() {
                 <li className="sidebar__section" aria-hidden="true">
                   Workspaces
                 </li>
-                {visibleWorkspaces.map((workspace) => {
-                  const workspaceChats = chatsByWorkspace.get(workspace.id) || [];
-                  const isActive = workspaceIsActive(location, workspace.id, chats);
-
-                  return (
-                    <li key={workspace.id} className="sidebar__workspace-group">
-                      <NavLink
-                        to={`/workspace/${workspace.id}`}
-                        className={`sidebar__workspace-link${isActive ? ' active' : ''}`}
-                        onClick={closeMenu}
-                      >
-                        <span className="sidebar__workspace-name">{workspace.name}</span>
-                      </NavLink>
-                      {workspaceChats.map((chat) => (
-                        <SidebarChatItem
-                          key={chat.id}
-                          chat={chat}
-                          nested
-                          asListItem={false}
-                          onSelect={closeMenu}
-                          onRename={renameChat}
-                          onTogglePin={handleTogglePinChat}
-                          onDelete={handleDeleteChat}
-                        />
-                      ))}
-                    </li>
-                  );
-                })}
+                <SidebarWorkspaceList
+                  workspaces={visibleWorkspaces}
+                  chatsByWorkspace={chatsByWorkspace}
+                  allChats={chats}
+                  location={location}
+                  onSelect={closeMenu}
+                  onRename={renameChat}
+                  onTogglePin={handleTogglePinChat}
+                  onDelete={handleDeleteChat}
+                />
               </>
             )}
 
@@ -375,6 +324,7 @@ function Layout() {
         {menuOpen && (
           <button
             type="button"
+            tabIndex={-1}
             className="sidebar-overlay"
             aria-label="Закрити меню"
             onClick={closeMenu}

@@ -5,7 +5,7 @@ import { formatChatError } from '../utils/chatError.js';
 import './embed.css';
 import { createEmbedState } from './embed-state.js';
 import { fetchWorkspaceConfig, sendChatMessageStream, sendFeedback } from './embed-api.js';
-import { loadPersistedMessages, savePersistedMessages } from './utils.js';
+import { clearPersistedMessages, loadPersistedMessages, savePersistedMessages } from './utils.js';
 import {
   appendAssistantText,
   applyThemeColor,
@@ -179,6 +179,20 @@ function render() {
     window.parent.postMessage({ type: 'zrozumiloai-close' }, targetOrigin);
   });
 
+  root.querySelector('.embed__clear')?.addEventListener('click', () => {
+    activeStreamController?.abort();
+    activeStreamController = null;
+    stopGreetingTypewriter();
+    clearPersistedMessages(store.getState().config);
+    store.setState({
+      messages: [],
+      isStreaming: false,
+      typedGreeting: '',
+    });
+    render();
+    root?.querySelector('#embed-input')?.focus();
+  });
+
   const form = root.querySelector('#embed-form');
   const input = root.querySelector('#embed-input');
 
@@ -265,11 +279,15 @@ async function handleSend(text) {
           updateMessages();
         }
         if (
-          chunk.log_id != null
+          Array.isArray(chunk.sources) && chunk.sources.length > 0
+          || chunk.log_id != null
           || typeof chunk.needs_handoff === 'boolean'
           || (typeof chunk.feedback_token === 'string' && chunk.feedback_token)
         ) {
           store.updateLastAssistantMessage({
+            ...(Array.isArray(chunk.sources) && chunk.sources.length > 0
+              ? { sources: chunk.sources }
+              : {}),
             ...(chunk.log_id != null ? { logId: chunk.log_id } : {}),
             ...(typeof chunk.needs_handoff === 'boolean'
               ? { needsHandoff: chunk.needs_handoff }
@@ -341,18 +359,51 @@ function normalizeEmbedConfig(nextConfig) {
 
 let configSeq = 0;
 let appliedConfigKey = '';
+let appliedBaseConfigKey = '';
+
+function getBaseConfigKey(cfg) {
+  const { openedxCourseId: _courseId, ...rest } = cfg || {};
+  return JSON.stringify(rest);
+}
 
 /** Застосувати конфіг від батьківського віджета. */
 async function applyConfig(nextConfig) {
   const safeConfig = normalizeEmbedConfig(nextConfig);
   const configKey = JSON.stringify(safeConfig);
-  if (store.getState().config && configKey === appliedConfigKey) {
+  const baseConfigKey = getBaseConfigKey(safeConfig);
+  const prevState = store.getState();
+
+  if (prevState.config && configKey === appliedConfigKey) {
     return;
   }
+
+  // Якщо змінився лише openedxCourseId — перемикаємо контекст без повторного GET /api/widget/config/.
+  if (prevState.config && prevState.workspace && baseConfigKey === appliedBaseConfigKey) {
+    appliedConfigKey = configKey;
+    if (prevState.messages.length > 0) {
+      savePersistedMessages(prevState.config, prevState.messages);
+    }
+    activeStreamController?.abort();
+    activeStreamController = null;
+    stopGreetingTypewriter();
+    const persistedMessages = loadPersistedMessages(safeConfig);
+    store.setState({
+      config: safeConfig,
+      messages: persistedMessages,
+      isStreaming: false,
+      typedGreeting: '',
+    });
+    render();
+    if (store.getState().model) {
+      root?.querySelector('#embed-input')?.focus();
+    }
+    return;
+  }
+
   appliedConfigKey = configKey;
+  appliedBaseConfigKey = baseConfigKey;
   const seq = ++configSeq;
 
-  const prevState = store.getState();
   if (prevState.config && prevState.messages.length > 0) {
     savePersistedMessages(prevState.config, prevState.messages);
   }
@@ -385,14 +436,27 @@ async function applyConfig(nextConfig) {
   }
   if (seq !== configSeq) return;
   render();
+  if (store.getState().model) {
+    root?.querySelector('#embed-input')?.focus();
+  }
 }
 
-/** Слухач postMessage: приймає конфіг лише від батьківського вікна та довіреного origin. */
+/** Слухач postMessage: приймає конфіг або фокус лише від батьківського вікна та довіреного origin. */
 window.addEventListener('message', (event) => {
-  if (event.source !== window.parent || event.data?.type !== 'zrozumiloai-config') {
+  if (event.source !== window.parent) {
     return;
   }
   const trustedOrigin = store.getState().trustedOrigin;
+  if (event.data?.type === 'zrozumiloai-focus') {
+    if (trustedOrigin && event.origin !== trustedOrigin) {
+      return;
+    }
+    root?.querySelector('#embed-input')?.focus();
+    return;
+  }
+  if (event.data?.type !== 'zrozumiloai-config') {
+    return;
+  }
   if (trustedOrigin && event.origin !== trustedOrigin) {
     return;
   }

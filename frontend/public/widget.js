@@ -251,6 +251,8 @@
               console.error('[ZrozumiloAI] Таймаут завантаження iframe чату');
             }
           }, 15000);
+        } else if (readyReceived && panel.contentWindow) {
+          panel.contentWindow.postMessage({ type: 'zrozumiloai-focus' }, embedOrigin);
         }
       } else {
         clearLoadTimeout();

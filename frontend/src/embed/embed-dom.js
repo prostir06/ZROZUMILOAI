@@ -52,6 +52,54 @@ export function renderFaqCloud({ model, isStreaming = false, questions = [] }) {
   `;
 }
 
+/** HTML джерел RAG у відповіді асистента. */
+export function renderSources(sources) {
+  if (!Array.isArray(sources) || sources.length === 0) {
+    return '';
+  }
+  const seen = new Set();
+  const items = [];
+  sources.forEach((src) => {
+    if (!src) return;
+    const rawLabel = typeof src === 'string'
+      ? src
+      : (src.title || src.filename || src.source || '');
+    const label = String(rawLabel).trim();
+    if (!label) return;
+    const rawUrl = typeof src === 'object' ? String(src.url || '').trim() : '';
+    let safeUrl = '';
+    if (rawUrl) {
+      try {
+        const parsed = new URL(rawUrl);
+        if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+          safeUrl = parsed.toString();
+        }
+      } catch {
+        safeUrl = '';
+      }
+    }
+    const dedupeKey = `${label}|${safeUrl}`;
+    if (seen.has(dedupeKey)) return;
+    seen.add(dedupeKey);
+    if (safeUrl) {
+      items.push(
+        `<li><a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" class="embed__link">${escapeHtml(label)}</a></li>`,
+      );
+    } else {
+      items.push(`<li>${escapeHtml(label)}</li>`);
+    }
+  });
+  if (items.length === 0) {
+    return '';
+  }
+  return `
+    <details class="embed__sources">
+      <summary>Джерела (${items.length})</summary>
+      <ul class="embed__sources-list">${items.join('')}</ul>
+    </details>
+  `;
+}
+
 /** HTML-розмітка списку повідомлень або екрану привітання. */
 export function renderMessages({ messages = [], isStreaming = false, typedGreeting = '' }) {
   if (messages.length === 0) {
@@ -85,6 +133,7 @@ export function renderMessages({ messages = [], isStreaming = false, typedGreeti
     const bubble = `
       <div class="embed__message embed__message--${msg.role}">
         ${formatMessageContent(msg.content, msg.role)}
+        ${msg.role === 'assistant' && !isStreaming ? renderSources(msg.sources) : ''}
         ${msg.role === 'assistant' && msg.needsHandoff
           ? '<div class="embed__handoff">Якщо відповідь не допомогла — зверніться до підтримки курсу.</div>'
           : ''}
@@ -116,14 +165,24 @@ export function renderMessages({ messages = [], isStreaming = false, typedGreeti
 }
 
 /** HTML заголовка віджета. */
-export function renderHeader({ config, workspace }) {
+export function renderHeader({ config, workspace, canClear = false }) {
   return `
     <header class="embed__header">
       <div>
         <div class="embed__title">${escapeHtml(config?.title || 'Підтримка')}</div>
         ${workspace ? `<div class="embed__subtitle">${escapeHtml(workspace.name)}</div>` : ''}
       </div>
-      <button type="button" class="embed__close" aria-label="Закрити">×</button>
+      <div class="embed__header-actions">
+        ${canClear
+          ? `<button
+              type="button"
+              class="embed__clear"
+              aria-label="Очистити історію"
+              title="Очистити історію"
+            ><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg></button>`
+          : ''}
+        <button type="button" class="embed__close" aria-label="Закрити">×</button>
+      </div>
     </header>
   `;
 }
@@ -161,7 +220,7 @@ export function renderEmbedLayout(state) {
 
   return `
     <div class="embed">
-      ${renderHeader({ config, workspace })}
+      ${renderHeader({ config, workspace, canClear: messages.length > 0 && !isStreaming })}
       ${renderStatus({ config, workspace, model, initError })}
       <div class="embed__messages" id="embed-messages" role="log" aria-live="polite">
         ${renderMessages({ messages, isStreaming, typedGreeting })}

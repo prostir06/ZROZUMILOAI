@@ -42,10 +42,16 @@ function ChatPage() {
   const [selectedWorkspaceId, setSelectedWorkspaceId] = useState('');
   const [messages, setMessages] = useState([]);
   const [title, setTitle] = useState('Новий чат');
-  const [input, setInput] = useState('');
 
   const messagesRef = useRef(messages);
   messagesRef.current = messages;
+  const titleRef = useRef(title);
+  titleRef.current = title;
+  const clientIdRef = useRef(0);
+  const nextClientId = useCallback(() => {
+    clientIdRef.current += 1;
+    return `msg-${clientIdRef.current}`;
+  }, []);
   const messagesEndRef = useRef(null);
   const messagesContainerRef = useRef(null);
   // Preserves explicit "Без workspace" selection or workspace: null saved chat from auto-select override.
@@ -216,7 +222,7 @@ function ChatPage() {
     upsertChat,
   ]);
 
-  const sendMessage = async (rawText, { clearInput = false } = {}) => {
+  const sendMessage = useCallback(async (rawText) => {
     const trimmed = rawText?.trim();
     if (!trimmed || !selectedModel || loading || streaming) return;
 
@@ -224,18 +230,25 @@ function ChatPage() {
       return;
     }
 
-    const userMessage = { role: 'user', content: trimmed };
-    const newMessages = [...messages, userMessage];
-    const chatTitle = title === 'Новий чат' ? buildChatTitle(userMessage.content) : title;
+    const userMessage = { _clientId: nextClientId(), role: 'user', content: trimmed };
+    const assistantMessage = { _clientId: nextClientId(), role: 'assistant', content: '' };
+    const newMessages = [...messagesRef.current, userMessage];
+    const currentTitle = titleRef.current;
+    const chatTitle = currentTitle === 'Новий чат' ? buildChatTitle(userMessage.content) : currentTitle;
 
-    setMessages([...newMessages, { role: 'assistant', content: '' }]);
-    if (clearInput) {
-      setInput('');
-    }
+    setMessages([...newMessages, assistantMessage]);
     setTitle(chatTitle);
 
     await runAssistantStream(newMessages, { chatTitle });
-  };
+  }, [
+    loading,
+    nextClientId,
+    runAssistantStream,
+    selectedModel,
+    selectedWorkspaceId,
+    streaming,
+    workspaceLocked,
+  ]);
 
   const handleRegenerate = useCallback(async () => {
     if (!selectedModel || loading || streaming || (workspaceLocked && !selectedWorkspaceId)) {
@@ -246,16 +259,16 @@ function ChatPage() {
     }
 
     const baseMessages = messagesRef.current.slice(0, lastUserIndex + 1);
-    setMessages([...baseMessages, { role: 'assistant', content: '' }]);
-    await runAssistantStream(baseMessages, { chatTitle: title });
+    setMessages([...baseMessages, { _clientId: nextClientId(), role: 'assistant', content: '' }]);
+    await runAssistantStream(baseMessages, { chatTitle: titleRef.current });
   }, [
     lastUserIndex,
     loading,
+    nextClientId,
     runAssistantStream,
     selectedModel,
     selectedWorkspaceId,
     streaming,
-    title,
     workspaceLocked,
   ]);
 
@@ -270,29 +283,28 @@ function ChatPage() {
 
     const baseMessages = [
       ...messagesRef.current.slice(0, lastUserIndex),
-      { role: 'user', content: trimmed },
+      { _clientId: nextClientId(), role: 'user', content: trimmed },
     ];
-    setMessages([...baseMessages, { role: 'assistant', content: '' }]);
-    await runAssistantStream(baseMessages, { chatTitle: title });
+    setMessages([...baseMessages, { _clientId: nextClientId(), role: 'assistant', content: '' }]);
+    await runAssistantStream(baseMessages, { chatTitle: titleRef.current });
   }, [
     lastUserIndex,
     loading,
+    nextClientId,
     runAssistantStream,
     selectedModel,
     selectedWorkspaceId,
     streaming,
-    title,
     workspaceLocked,
   ]);
 
-  const handleSend = async (event) => {
-    event?.preventDefault?.();
-    await sendMessage(input, { clearInput: true });
-  };
+  const handleSend = useCallback(async (text) => {
+    await sendMessage(text);
+  }, [sendMessage]);
 
-  const handleSelectFaq = (question) => {
-    sendMessage(question, { clearInput: false });
-  };
+  const handleSelectFaq = useCallback((question) => {
+    sendMessage(question);
+  }, [sendMessage]);
 
   const handleStopGeneration = useCallback(() => {
     abortStream();
@@ -448,7 +460,7 @@ function ChatPage() {
           )}
           {messages.map((msg, index) => (
             <ChatMessage
-              key={msg.log_id ? `log-${msg.log_id}` : `${msg.role}-${index}`}
+              key={msg.logId ? `log-${msg.logId}` : (msg._clientId || `${msg.role}-${index}`)}
               message={msg}
               onFeedback={handleFeedback}
               onRequestHandoff={handleRequestHandoff}
@@ -492,8 +504,6 @@ function ChatPage() {
         )}
 
         <ChatInput
-          input={input}
-          setInput={setInput}
           onSubmit={handleSend}
           onStop={handleStopGeneration}
           streaming={streaming}

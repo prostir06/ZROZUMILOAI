@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { dismissTourIfVisible, mockCommonAuthRoutes } from './fixtures.js';
 
 async function setupAdminAuthRoutes(page) {
   const adminUser = {
@@ -8,49 +9,7 @@ async function setupAdminAuthRoutes(page) {
     is_staff: true,
     is_curator: false,
   };
-
-  await page.addInitScript(() => {
-    localStorage.setItem('access_token', 'e2e-access');
-    localStorage.setItem('refresh_token', 'e2e-refresh');
-    localStorage.setItem('zrozumiloai_tour_completed_v1_1', '1');
-  });
-
-  await page.route('**/api/auth/config/', (route) => route.fulfill({
-    status: 200,
-    contentType: 'application/json',
-    body: JSON.stringify({ allow_registration: false }),
-  }));
-
-  await page.route('**/api/auth/me/', (route) => route.fulfill({
-    status: 200,
-    contentType: 'application/json',
-    body: JSON.stringify(adminUser),
-  }));
-
-  await page.route('**/api/chats/logs/handoff-count/', (route) => route.fulfill({
-    status: 200,
-    contentType: 'application/json',
-    body: JSON.stringify({ count: 1 }),
-  }));
-
-  await page.route('**/api/chats/', (route) => route.fulfill({
-    status: 200,
-    contentType: 'application/json',
-    body: JSON.stringify([]),
-  }));
-
-  await page.route('**/api/workspaces/my/', (route) => route.fulfill({
-    status: 200,
-    contentType: 'application/json',
-    body: JSON.stringify([{ id: 1, name: 'Фінансова грамотність', model_names: ['gemma3'] }]),
-  }));
-}
-
-async function dismissTourIfVisible(page) {
-  const skipBtn = page.getByRole('button', { name: 'Пропустити' });
-  if (await skipBtn.isVisible({ timeout: 1500 }).catch(() => false)) {
-    await skipBtn.click();
-  }
+  await mockCommonAuthRoutes(page, adminUser, { handoffCount: 1 });
 }
 
 test.describe('Admin Chats Info & RAG Documents', () => {
@@ -251,6 +210,7 @@ test.describe('Admin Chats Info & RAG Documents', () => {
     await dismissTourIfVisible(page);
 
     await page.getByRole('button', { name: 'Редагувати' }).first().click();
+    await page.getByRole('tab', { name: 'Документи (RAG)' }).click();
     await expect(page.locator('#documents-rag-section')).toBeVisible();
 
     await page.locator('#workspace_document_upload').setInputFiles({

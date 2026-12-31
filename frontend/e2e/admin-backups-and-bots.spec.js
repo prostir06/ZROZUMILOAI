@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { dismissTourIfVisible, mockCommonAuthRoutes } from './fixtures.js';
 
 async function setupAdminRoutes(page) {
   const adminUser = {
@@ -10,49 +11,9 @@ async function setupAdminRoutes(page) {
     can_manage_workspaces: true,
     role: 'admin',
   };
-
-  await page.addInitScript(() => {
-    localStorage.setItem('access_token', 'e2e-access');
-    localStorage.setItem('refresh_token', 'e2e-refresh');
-    localStorage.setItem('zrozumiloai_tour_completed_v1_1', '1');
+  await mockCommonAuthRoutes(page, adminUser, {
+    workspaces: [{ id: 10, name: 'Курс лідерства', model_names: ['gemma3'] }],
   });
-
-  await page.route('**/api/auth/config/', (route) => route.fulfill({
-    status: 200,
-    contentType: 'application/json',
-    body: JSON.stringify({ allow_registration: false }),
-  }));
-
-  await page.route('**/api/auth/me/', (route) => route.fulfill({
-    status: 200,
-    contentType: 'application/json',
-    body: JSON.stringify(adminUser),
-  }));
-
-  await page.route('**/api/chats/logs/handoff-count/', (route) => route.fulfill({
-    status: 200,
-    contentType: 'application/json',
-    body: JSON.stringify({ count: 0 }),
-  }));
-
-  await page.route('**/api/chats/', (route) => route.fulfill({
-    status: 200,
-    contentType: 'application/json',
-    body: JSON.stringify([]),
-  }));
-
-  await page.route('**/api/workspaces/my/', (route) => route.fulfill({
-    status: 200,
-    contentType: 'application/json',
-    body: JSON.stringify([{ id: 10, name: 'Курс лідерства', model_names: ['gemma3'] }]),
-  }));
-}
-
-async function dismissTourIfVisible(page) {
-  const skipBtn = page.getByRole('button', { name: 'Пропустити' });
-  if (await skipBtn.isVisible({ timeout: 1500 }).catch(() => false)) {
-    await skipBtn.click();
-  }
 }
 
 test.describe('Admin Backups & Telegram Bots', () => {

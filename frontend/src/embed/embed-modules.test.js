@@ -7,6 +7,8 @@ import {
   renderTypingIndicator,
   renderFaqCloud,
   renderMessages,
+  renderHeader,
+  renderSources,
   renderStatus,
   renderEmbedLayout,
   appendAssistantText,
@@ -559,5 +561,34 @@ describe('embed-dom', () => {
     });
     expect(okHtml).not.toContain('role="alert"');
     expect(okHtml).not.toContain('embed__status--error');
+  });
+
+  it('renderSources renders unique escaped sources with safe links and skips javascript: URLs', () => {
+    const html = renderSources([
+      { title: 'Syllabus.pdf', url: 'https://example.com/syllabus' },
+      { title: 'Syllabus.pdf', url: 'https://example.com/syllabus' },
+      { filename: 'Notes<script>.txt', url: 'javascript:alert(1)' },
+    ]);
+    expect(html).toContain('Джерела (2)');
+    expect(html).toContain('href="https://example.com/syllabus"');
+    expect(html).toContain('Notes&lt;script&gt;.txt');
+    expect(html).not.toContain('javascript:');
+  });
+
+  it('renderHeader shows clear-history button only when canClear is true', () => {
+    const withoutClear = renderHeader({
+      config: { title: 'Підтримка' },
+      workspace: { name: 'WS' },
+      canClear: false,
+    });
+    expect(withoutClear).not.toContain('embed__clear');
+
+    const withClear = renderHeader({
+      config: { title: 'Підтримка' },
+      workspace: { name: 'WS' },
+      canClear: true,
+    });
+    expect(withClear).toContain('embed__clear');
+    expect(withClear).toContain('aria-label="Очистити історію"');
   });
 });

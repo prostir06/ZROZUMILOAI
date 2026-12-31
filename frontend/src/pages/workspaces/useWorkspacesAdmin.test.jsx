@@ -1,6 +1,8 @@
-import React from 'react';
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
+import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { renderToString } from 'react-dom/server';
-import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   useWorkspacesAdmin,
   emptyForm,
@@ -45,94 +47,74 @@ describe('useWorkspacesAdmin helpers', () => {
 });
 
 describe('useWorkspacesAdmin hook', () => {
-  const originalWindow = globalThis.window;
-
   beforeEach(() => {
     vi.restoreAllMocks();
-    globalThis.window = {
-      confirm: vi.fn(),
-      location: { origin: 'http://localhost' },
-    };
+    vi.spyOn(api, 'getWorkspaces').mockResolvedValue([]);
+    vi.spyOn(api, 'getUsers').mockResolvedValue([]);
+    vi.spyOn(api, 'getModels').mockResolvedValue({ models: [] });
+    vi.spyOn(api, 'getTelegramBots').mockResolvedValue([]);
   });
 
   afterEach(() => {
-    globalThis.window = originalWindow;
+    cleanup();
+    vi.restoreAllMocks();
   });
 
   it('initializes with expected default state and exposed functions', () => {
-    let hookValue;
-    function TestComponent() {
-      hookValue = useWorkspacesAdmin();
-      return React.createElement('div');
-    }
+    const { result } = renderHook(() => useWorkspacesAdmin());
 
-    renderToString(React.createElement(TestComponent));
+    expect(result.current).toBeDefined();
+    expect(result.current.workspaces).toEqual([]);
+    expect(result.current.users).toEqual([]);
+    expect(result.current.models).toEqual([]);
+    expect(result.current.telegramBots).toEqual([]);
+    expect(result.current.providerModels).toEqual([]);
+    expect(result.current.loading).toBe(true);
+    expect(result.current.formMode).toBeNull();
+    expect(result.current.editingId).toBeNull();
+    expect(result.current.error).toBe('');
+    expect(result.current.form).toEqual(emptyForm);
 
-    expect(hookValue).toBeDefined();
-    expect(hookValue.workspaces).toEqual([]);
-    expect(hookValue.users).toEqual([]);
-    expect(hookValue.models).toEqual([]);
-    expect(hookValue.telegramBots).toEqual([]);
-    expect(hookValue.providerModels).toEqual([]);
-    expect(hookValue.loading).toBe(true);
-    expect(hookValue.formMode).toBeNull();
-    expect(hookValue.editingId).toBeNull();
-    expect(hookValue.error).toBe('');
-    expect(hookValue.form).toEqual(emptyForm);
-
-    expect(typeof hookValue.loadData).toBe('function');
-    expect(typeof hookValue.handleSave).toBe('function');
-    expect(typeof hookValue.handleDelete).toBe('function');
-    expect(typeof hookValue.openCreate).toBe('function');
-    expect(typeof hookValue.openEdit).toBe('function');
-    expect(typeof hookValue.closeForm).toBe('function');
-    expect(typeof hookValue.toggleCuratorId).toBe('function');
-    expect(typeof hookValue.toggleTelegramBotId).toBe('function');
+    expect(typeof result.current.loadData).toBe('function');
+    expect(typeof result.current.handleSave).toBe('function');
+    expect(typeof result.current.handleDelete).toBe('function');
+    expect(typeof result.current.openCreate).toBe('function');
+    expect(typeof result.current.openEdit).toBe('function');
+    expect(typeof result.current.closeForm).toBe('function');
+    expect(typeof result.current.toggleCuratorId).toBe('function');
+    expect(typeof result.current.toggleTelegramBotId).toBe('function');
   });
 
   it('calls API endpoints when loadData is invoked', async () => {
-    vi.spyOn(api, 'getWorkspaces').mockResolvedValue([{ id: 1, name: 'Workspace 1' }]);
-    vi.spyOn(api, 'getUsers').mockResolvedValue([{ id: 10, username: 'admin' }]);
-    vi.spyOn(api, 'getModels').mockResolvedValue({
+    api.getWorkspaces.mockResolvedValue([{ id: 1, name: 'Workspace 1' }]);
+    api.getUsers.mockResolvedValue([{ id: 10, username: 'admin' }]);
+    api.getModels.mockResolvedValue({
       models: [{ name: 'llama3:latest', provider: 'ollama' }],
     });
-    vi.spyOn(api, 'getTelegramBots').mockResolvedValue([
+    api.getTelegramBots.mockResolvedValue([
       { id: 101, name: 'Support Bot', bot_username: 'support_bot' },
     ]);
 
-    let hookValue;
-    function TestComponent() {
-      hookValue = useWorkspacesAdmin();
-      return React.createElement('div');
-    }
+    const { result } = renderHook(() => useWorkspacesAdmin());
+    await act(async () => {
+      await result.current.loadData();
+    });
 
-    renderToString(React.createElement(TestComponent));
-
-    await hookValue.loadData();
-
-    expect(api.getWorkspaces).toHaveBeenCalledTimes(1);
-    expect(api.getUsers).toHaveBeenCalledTimes(1);
-    expect(api.getModels).toHaveBeenCalledTimes(1);
-    expect(api.getTelegramBots).toHaveBeenCalledTimes(1);
+    expect(api.getWorkspaces).toHaveBeenCalled();
+    expect(api.getUsers).toHaveBeenCalled();
+    expect(api.getModels).toHaveBeenCalled();
+    expect(api.getTelegramBots).toHaveBeenCalled();
+    expect(result.current.workspaces).toEqual([{ id: 1, name: 'Workspace 1' }]);
   });
 
   it('handles delete when user confirms', async () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     vi.spyOn(api, 'deleteWorkspace').mockResolvedValue(true);
-    vi.spyOn(api, 'getWorkspaces').mockResolvedValue([]);
-    vi.spyOn(api, 'getUsers').mockResolvedValue([]);
-    vi.spyOn(api, 'getModels').mockResolvedValue({ models: [] });
-    vi.spyOn(api, 'getTelegramBots').mockResolvedValue([]);
 
-    let hookValue;
-    function TestComponent() {
-      hookValue = useWorkspacesAdmin();
-      return React.createElement('div');
-    }
-
-    renderToString(React.createElement(TestComponent));
-
-    await hookValue.handleDelete(5, 'Test Workspace');
+    const { result } = renderHook(() => useWorkspacesAdmin());
+    await act(async () => {
+      await result.current.handleDelete(5, 'Test Workspace');
+    });
 
     expect(window.confirm).toHaveBeenCalledWith('Видалити workspace "Test Workspace"?');
     expect(api.deleteWorkspace).toHaveBeenCalledWith(5);
@@ -142,31 +124,19 @@ describe('useWorkspacesAdmin hook', () => {
     vi.spyOn(window, 'confirm').mockReturnValue(false);
     vi.spyOn(api, 'deleteWorkspace').mockResolvedValue(true);
 
-    let hookValue;
-    function TestComponent() {
-      hookValue = useWorkspacesAdmin();
-      return React.createElement('div');
-    }
-
-    renderToString(React.createElement(TestComponent));
-
-    await hookValue.handleDelete(5, 'Test Workspace');
+    const { result } = renderHook(() => useWorkspacesAdmin());
+    await act(async () => {
+      await result.current.handleDelete(5, 'Test Workspace');
+    });
 
     expect(api.deleteWorkspace).not.toHaveBeenCalled();
   });
 
-  it('populates telegram_bot_ids when openEditForm is called', () => {
-    vi.spyOn(api, 'getWidgetTokens').mockResolvedValue([]);
-    vi.spyOn(api, 'getWorkspaceDocuments').mockResolvedValue([]);
-    vi.spyOn(api, 'getWorkspaceRagStats').mockResolvedValue(null);
+  it('populates telegram_bot_ids when openEditForm is called without eager tab fetches', () => {
+    const getTokensSpy = vi.spyOn(api, 'getWidgetTokens').mockResolvedValue([]);
+    const getDocsSpy = vi.spyOn(api, 'getWorkspaceDocuments').mockResolvedValue([]);
 
-    let hookValue;
-    function TestComponent() {
-      hookValue = useWorkspacesAdmin();
-      return React.createElement('div');
-    }
-
-    renderToString(React.createElement(TestComponent));
+    const { result } = renderHook(() => useWorkspacesAdmin());
 
     const sampleWorkspace = {
       id: 7,
@@ -177,57 +147,54 @@ describe('useWorkspacesAdmin hook', () => {
       ],
     };
 
-    hookValue.openEditForm(sampleWorkspace);
+    act(() => {
+      result.current.openEditForm(sampleWorkspace);
+    });
 
-    expect(hookValue.formMode).toBe('edit');
-    expect(hookValue.editingId).toBe(7);
-    expect(hookValue.form.telegram_bot_ids).toEqual([10, 20]);
+    expect(result.current.formMode).toBe('edit');
+    expect(result.current.editingId).toBe(7);
+    expect(result.current.form.telegram_bot_ids).toEqual([10, 20]);
+    expect(getTokensSpy).not.toHaveBeenCalled();
+    expect(getDocsSpy).not.toHaveBeenCalled();
   });
 
   it('toggles telegram bot id in form.telegram_bot_ids via toggleTelegramBotId', () => {
-    let hookValue;
-    function TestComponent() {
-      hookValue = useWorkspacesAdmin();
-      return React.createElement('div');
-    }
+    const { result } = renderHook(() => useWorkspacesAdmin());
 
-    renderToString(React.createElement(TestComponent));
+    expect(result.current.form.telegram_bot_ids).toEqual([]);
 
-    expect(hookValue.form.telegram_bot_ids).toEqual([]);
+    act(() => {
+      result.current.toggleTelegramBotId(10);
+    });
+    expect(result.current.form.telegram_bot_ids).toEqual([10]);
 
-    hookValue.toggleTelegramBotId(10);
-    expect(hookValue.form.telegram_bot_ids).toEqual([10]);
+    act(() => {
+      result.current.toggleTelegramBotId(20);
+    });
+    expect(result.current.form.telegram_bot_ids).toEqual([10, 20]);
 
-    hookValue.toggleTelegramBotId(20);
-    expect(hookValue.form.telegram_bot_ids).toEqual([10, 20]);
-
-    hookValue.toggleTelegramBotId(10);
-    expect(hookValue.form.telegram_bot_ids).toEqual([20]);
+    act(() => {
+      result.current.toggleTelegramBotId(10);
+    });
+    expect(result.current.form.telegram_bot_ids).toEqual([20]);
   });
 
   it('includes telegram_bot_ids in API payload on submit for create and edit', async () => {
     const createSpy = vi.spyOn(api, 'createWorkspace').mockResolvedValue({ id: 1 });
     const updateSpy = vi.spyOn(api, 'updateWorkspace').mockResolvedValue({ id: 2 });
-    vi.spyOn(api, 'getWorkspaces').mockResolvedValue([]);
-    vi.spyOn(api, 'getUsers').mockResolvedValue([]);
-    vi.spyOn(api, 'getModels').mockResolvedValue({ models: [] });
-    vi.spyOn(api, 'getTelegramBots').mockResolvedValue([]);
 
-    let hookValue;
-    function TestComponent() {
-      hookValue = useWorkspacesAdmin();
-      return React.createElement('div');
-    }
+    const { result } = renderHook(() => useWorkspacesAdmin());
 
-    renderToString(React.createElement(TestComponent));
+    act(() => {
+      result.current.openCreateForm();
+      result.current.handleNameChange({ target: { value: 'New WS' } });
+      result.current.toggleTelegramBotId(42);
+      result.current.toggleTelegramBotId(43);
+    });
 
-    // Test create
-    hookValue.openCreateForm();
-    hookValue.handleNameChange({ target: { value: 'New WS' } });
-    hookValue.toggleTelegramBotId(42);
-    hookValue.toggleTelegramBotId(43);
-
-    await hookValue.handleSave();
+    await act(async () => {
+      await result.current.handleSave();
+    });
 
     expect(createSpy).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -236,20 +203,19 @@ describe('useWorkspacesAdmin hook', () => {
       }),
     );
 
-    // Test edit
-    vi.spyOn(api, 'getWidgetTokens').mockResolvedValue([]);
-    vi.spyOn(api, 'getWorkspaceDocuments').mockResolvedValue([]);
-    vi.spyOn(api, 'getWorkspaceRagStats').mockResolvedValue(null);
-
-    hookValue.openEditForm({
-      id: 99,
-      name: 'Existing WS',
-      telegram_bots: [{ id: 42, name: 'Bot 42' }],
+    act(() => {
+      result.current.openEditForm({
+        id: 99,
+        name: 'Existing WS',
+        telegram_bots: [{ id: 42, name: 'Bot 42' }],
+      });
+      result.current.toggleTelegramBotId(42);
+      result.current.toggleTelegramBotId(999);
     });
-    hookValue.toggleTelegramBotId(42); // deselect 42
-    hookValue.toggleTelegramBotId(999); // select 999
 
-    await hookValue.handleSave();
+    await act(async () => {
+      await result.current.handleSave();
+    });
 
     expect(updateSpy).toHaveBeenCalledWith(
       99,
@@ -263,31 +229,25 @@ describe('useWorkspacesAdmin hook', () => {
   it('populates, toggles, and saves curator_ids in admin mode', async () => {
     const createSpy = vi.spyOn(api, 'createWorkspace').mockResolvedValue({ id: 1 });
     const updateSpy = vi.spyOn(api, 'updateWorkspace').mockResolvedValue({ id: 2 });
-    vi.spyOn(api, 'getWorkspaces').mockResolvedValue([]);
-    vi.spyOn(api, 'getUsers').mockResolvedValue([]);
-    vi.spyOn(api, 'getModels').mockResolvedValue({ models: [] });
-    vi.spyOn(api, 'getTelegramBots').mockResolvedValue([]);
-    vi.spyOn(api, 'getWidgetTokens').mockResolvedValue([]);
-    vi.spyOn(api, 'getWorkspaceDocuments').mockResolvedValue([]);
-    vi.spyOn(api, 'getWorkspaceRagStats').mockResolvedValue(null);
 
-    let hookValue;
-    function TestComponent() {
-      hookValue = useWorkspacesAdmin();
-      return React.createElement('div');
-    }
+    const { result } = renderHook(() => useWorkspacesAdmin());
 
-    renderToString(React.createElement(TestComponent));
+    act(() => {
+      result.current.openCreateForm();
+      result.current.handleNameChange({ target: { value: 'Curated WS' } });
+      result.current.toggleCuratorId(5);
+      result.current.toggleCuratorId(8);
+    });
+    expect(result.current.form.curator_ids).toEqual([5, 8]);
 
-    hookValue.openCreateForm();
-    hookValue.handleNameChange({ target: { value: 'Curated WS' } });
-    hookValue.toggleCuratorId(5);
-    hookValue.toggleCuratorId(8);
-    expect(hookValue.form.curator_ids).toEqual([5, 8]);
-    hookValue.toggleCuratorId(5);
-    expect(hookValue.form.curator_ids).toEqual([8]);
+    act(() => {
+      result.current.toggleCuratorId(5);
+    });
+    expect(result.current.form.curator_ids).toEqual([8]);
 
-    await hookValue.handleSave();
+    await act(async () => {
+      await result.current.handleSave();
+    });
     expect(createSpy).toHaveBeenCalledWith(
       expect.objectContaining({
         name: 'Curated WS',
@@ -295,16 +255,23 @@ describe('useWorkspacesAdmin hook', () => {
       }),
     );
 
-    hookValue.openEditForm({
-      id: 77,
-      name: 'Existing Curated WS',
-      curators: [{ id: 11, username: 'curator1' }],
+    act(() => {
+      result.current.openEditForm({
+        id: 77,
+        name: 'Existing Curated WS',
+        curators: [{ id: 11, username: 'curator1' }],
+      });
     });
-    expect(hookValue.form.curator_ids).toEqual([11]);
+    expect(result.current.form.curator_ids).toEqual([11]);
 
-    hookValue.toggleCuratorId(11);
-    hookValue.toggleCuratorId(12);
-    await hookValue.handleSave();
+    act(() => {
+      result.current.toggleCuratorId(11);
+      result.current.toggleCuratorId(12);
+    });
+
+    await act(async () => {
+      await result.current.handleSave();
+    });
 
     expect(updateSpy).toHaveBeenCalledWith(
       77,
@@ -318,11 +285,7 @@ describe('useWorkspacesAdmin hook', () => {
   it('calls onWorkspacesChange after save and delete and warns without throwing if it rejects', async () => {
     vi.spyOn(api, 'createWorkspace').mockResolvedValue({ id: 55, name: 'Synced WS' });
     vi.spyOn(api, 'deleteWorkspace').mockResolvedValue({});
-    vi.spyOn(api, 'getWorkspaces').mockResolvedValue([]);
-    vi.spyOn(api, 'getUsers').mockResolvedValue([]);
-    vi.spyOn(api, 'getModels').mockResolvedValue({ models: [] });
-    vi.spyOn(api, 'getTelegramBots').mockResolvedValue([]);
-    globalThis.window.confirm = vi.fn().mockReturnValue(true);
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
 
     const onWorkspacesChange = vi
       .fn()
@@ -330,25 +293,48 @@ describe('useWorkspacesAdmin hook', () => {
       .mockRejectedValueOnce(new Error('Refresh failed'));
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
-    let hookValue;
-    function TestComponent() {
-      hookValue = useWorkspacesAdmin({ onWorkspacesChange });
-      return React.createElement('div');
-    }
+    const { result } = renderHook(() => useWorkspacesAdmin({ onWorkspacesChange }));
 
-    renderToString(React.createElement(TestComponent));
+    act(() => {
+      result.current.openCreateForm();
+      result.current.handleNameChange({ target: { value: 'Synced WS' } });
+    });
 
-    hookValue.openCreateForm();
-    hookValue.handleNameChange({ target: { value: 'Synced WS' } });
-    await hookValue.handleSave();
+    await act(async () => {
+      await result.current.handleSave();
+    });
     expect(onWorkspacesChange).toHaveBeenCalledTimes(1);
 
-    await expect(hookValue.handleDelete(55, 'Synced WS')).resolves.not.toThrow();
+    await act(async () => {
+      await expect(result.current.handleDelete(55, 'Synced WS')).resolves.not.toThrow();
+    });
     expect(onWorkspacesChange).toHaveBeenCalledTimes(2);
     expect(warnSpy).toHaveBeenCalledWith(
       'Failed to refresh workspace context:',
       expect.any(Error),
     );
+  });
+
+  it('catches error and logs when loadWidgetTokens fails', async () => {
+    vi.spyOn(api, 'getWidgetTokens').mockRejectedValue(new Error('Tokens API down'));
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const { result } = renderHook(() => useWorkspacesAdmin());
+    await act(async () => {
+      await expect(result.current.loadWidgetTokens(1)).resolves.not.toThrow();
+    });
+    expect(consoleSpy).toHaveBeenCalledWith('Failed to load widget tokens:', expect.any(Error));
+  });
+
+  it('catches error and logs when loadDocuments fails', async () => {
+    vi.spyOn(api, 'getWorkspaceDocuments').mockRejectedValue(new Error('Storage unavailable'));
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const { result } = renderHook(() => useWorkspacesAdmin());
+    await act(async () => {
+      await expect(result.current.loadDocuments(1)).resolves.not.toThrow();
+    });
+    expect(consoleSpy).toHaveBeenCalledWith('Failed to load workspace documents:', expect.any(Error));
   });
 });
 
@@ -386,7 +372,14 @@ describe('WorkspaceModal component', () => {
     handleDeleteDocument: () => {},
     handleReindexFailed: () => {},
     handleUploadMaterial: () => {},
+    loadWidgetTokens: () => {},
+    loadDocuments: () => {},
   };
+
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
 
   it('renders nothing when formMode is null', () => {
     const html = renderToString(<WorkspaceModal {...defaultProps} formMode={null} />);
@@ -407,27 +400,54 @@ describe('WorkspaceModal component', () => {
     expect(html).toContain('testuser');
     expect(html).toContain('llama3:latest');
     expect(html).toContain('Створити');
-    // Does not render edit sections like widget tokens or documents
     expect(html).not.toContain('Widget token для embed');
   });
 
-  it('renders edit modal with sections when formMode is edit', () => {
-    const html = renderToString(
+  it('renders edit modal with lazy tabs that load data only when activated', () => {
+    const loadWidgetTokens = vi.fn();
+    const loadDocuments = vi.fn();
+    vi.spyOn(api, 'getWorkspaceAnalytics').mockResolvedValue({
+      total_queries: 0,
+      unique_users: 0,
+      channels: { web: 0, telegram: 0, widget: 0 },
+      handoff_count: 0,
+      handoff_rate: 0,
+      feedback_up: 0,
+      feedback_down: 0,
+      csat_score: 0,
+      knowledge_gaps: [],
+      timeline: [],
+    });
+
+    render(
       <WorkspaceModal
         {...defaultProps}
         formMode="edit"
         editingId={42}
         form={{ ...emptyForm, name: 'Support Team' }}
+        loadWidgetTokens={loadWidgetTokens}
+        loadDocuments={loadDocuments}
       />,
     );
 
-    expect(html).toContain('Редагування workspace');
-    expect(html).toContain('Support Team');
-    expect(html).toContain('Зберегти');
-    // Renders subcomponents
-    expect(html).toContain('Widget token для embed');
-    expect(html).toContain('Документи (RAG)');
-    expect(html).toContain('Аналітика та прогалини знань');
+    expect(screen.getByText('Редагування workspace')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('Support Team')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Зберегти' })).toBeInTheDocument();
+
+    expect(loadWidgetTokens).not.toHaveBeenCalled();
+    expect(loadDocuments).not.toHaveBeenCalled();
+    expect(screen.queryByText('Widget token для embed')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Віджет' }));
+    expect(loadWidgetTokens).toHaveBeenCalledWith(42);
+    expect(screen.getByText('Widget token для embed')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Документи (RAG)' }));
+    expect(loadDocuments).toHaveBeenCalledWith(42);
+    expect(screen.getByText('Документи (RAG)', { selector: 'h4' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Аналітика' }));
+    expect(screen.getByText('Аналітика та прогалини знань')).toBeInTheDocument();
   });
 
   it('renders telegram bots empty state hint when no bots exist', () => {
@@ -489,7 +509,6 @@ describe('WorkspaceModal component', () => {
     expect(html).toContain('@support_ua_bot');
     expect(html).toContain('(зараз у: Other WS)');
     expect(html).toContain('Sales Bot');
-    // bot 2 is in current workspace (42), so elsewhere note is NOT shown
     expect(html).not.toContain('(зараз у: Current WS)');
     expect(html).toContain('Unassigned Bot');
     expect(html).toContain('@unassigned_bot');
@@ -505,36 +524,6 @@ describe('WorkspaceModal component', () => {
 
     expect(html).toContain('Привітання чату / віджета (опційно)');
     expect(html).toContain('Швидкі питання FAQ (чат, Telegram, віджет — по одному на рядок)');
-  });
-
-  it('catches error and logs when loadWidgetTokens fails', async () => {
-    vi.spyOn(api, 'getWidgetTokens').mockRejectedValue(new Error('Tokens API down'));
-    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-    let hookValue;
-    function TestComponent() {
-      hookValue = useWorkspacesAdmin();
-      return React.createElement('div');
-    }
-
-    renderToString(React.createElement(TestComponent));
-    await expect(hookValue.loadWidgetTokens(1)).resolves.not.toThrow();
-    expect(consoleSpy).toHaveBeenCalledWith('Failed to load widget tokens:', expect.any(Error));
-  });
-
-  it('catches error and logs when loadDocuments fails', async () => {
-    vi.spyOn(api, 'getWorkspaceDocuments').mockRejectedValue(new Error('Storage unavailable'));
-    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-    let hookValue;
-    function TestComponent() {
-      hookValue = useWorkspacesAdmin();
-      return React.createElement('div');
-    }
-
-    renderToString(React.createElement(TestComponent));
-    await expect(hookValue.loadDocuments(1)).resolves.not.toThrow();
-    expect(consoleSpy).toHaveBeenCalledWith('Failed to load workspace documents:', expect.any(Error));
   });
 
   it('renders OpenAI-compatible provider fields when llm_provider is openai_compat', () => {

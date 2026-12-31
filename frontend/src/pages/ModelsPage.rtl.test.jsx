@@ -85,7 +85,12 @@ describe('ModelsPage', () => {
     act(() => {
       streamCallback({ status: 'downloading', completed: 50, total: 100 });
     });
-    expect(screen.getByRole('progressbar')).toHaveTextContent('downloading: 50%');
+    const progressbar = screen.getByRole('progressbar');
+    expect(progressbar).toHaveTextContent('downloading: 50%');
+    expect(progressbar).toHaveAttribute('aria-valuemin', '0');
+    expect(progressbar).toHaveAttribute('aria-valuemax', '100');
+    expect(progressbar).toHaveAttribute('aria-valuenow', '50');
+    expect(progressbar).toHaveAttribute('aria-valuetext', 'downloading: 50%');
 
     await act(async () => {
       streamCallback({ status: 'done' });
@@ -97,6 +102,32 @@ describe('ModelsPage', () => {
     });
     expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
     expect(input).toHaveValue('');
+  });
+
+  it('cancels active model pull when clicking Скасувати', async () => {
+    vi.spyOn(api, 'getModels').mockResolvedValue({ models: [] });
+    const controller = new AbortController();
+    const abortSpy = vi.spyOn(controller, 'abort');
+    vi.spyOn(api, 'pullModelStream').mockReturnValue(controller);
+
+    renderModelsPage();
+
+    await waitFor(() => {
+      expect(screen.getByPlaceholderText('Назва моделі, напр. llama3.2')).toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByPlaceholderText('Назва моделі, напр. llama3.2'), {
+      target: { value: 'llama3.2' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Завантажити' }));
+
+    const cancelBtn = screen.getByRole('button', { name: 'Скасувати' });
+    expect(cancelBtn).toBeInTheDocument();
+    fireEvent.click(cancelBtn);
+
+    expect(abortSpy).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Скасувати' })).not.toBeInTheDocument();
   });
 
   it('confirms model deletion via ConfirmDialog and respects cancel', async () => {

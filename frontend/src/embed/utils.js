@@ -72,6 +72,19 @@ export function savePersistedMessages(config, messages, storage) {
   }
 }
 
+export function clearPersistedMessages(config, storage) {
+  const key = getSessionStorageKey(config);
+  if (!key) {
+    return;
+  }
+  try {
+    const targetStorage = storage === undefined ? window.sessionStorage : storage;
+    targetStorage?.removeItem(key);
+  } catch (err) {
+    console.warn('[ZrozumiloAI Embed] Не вдалося очистити історію в sessionStorage:', err);
+  }
+}
+
 /** Часті запитання у хмарі швидких кнопок embed-чату. */
 export const EMBED_FAQ_QUESTIONS = [
   'Як зареєструватися?',

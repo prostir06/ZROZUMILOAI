@@ -143,18 +143,27 @@ describe('WorkspacesPage RTL interactions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Редагувати' }));
 
     expect(getTokensSpy).not.toHaveBeenCalled();
-    expect(getDocsSpy).toHaveBeenCalledWith(1);
-    expect(getStatsSpy).toHaveBeenCalledWith(1);
+    expect(getDocsSpy).not.toHaveBeenCalled();
     expect(screen.getByLabelText('Назва')).toBeDisabled();
     expect(screen.queryByText('Куратори (викладачі)')).not.toBeInTheDocument();
     expect(screen.queryByText('Телеграм-боти')).not.toBeInTheDocument();
-    expect(screen.getByText('Документи (RAG)')).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Віджет' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Документи (RAG)' }));
+    await waitFor(() => {
+      expect(getDocsSpy).toHaveBeenCalledWith(1);
+      expect(getStatsSpy).toHaveBeenCalledWith(1);
+    });
+    expect(screen.getByText('Документи (RAG)', { selector: 'h4' })).toBeInTheDocument();
     expect(screen.getByLabelText('Завантажити файл')).toHaveAttribute(
       'accept',
       '.txt,.md,.markdown,.pdf,.docx,.html,.htm',
     );
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Аналітика' }));
     expect(await screen.findByText('Аналітика та прогалини знань')).toBeInTheDocument();
 
+    fireEvent.click(screen.getByRole('tab', { name: 'Основні' }));
     fireEvent.change(screen.getByLabelText('Системний промпт'), { target: { value: 'Оновлений промпт' } });
     fireEvent.submit(screen.getByRole('button', { name: 'Зберегти' }).closest('form'));
 

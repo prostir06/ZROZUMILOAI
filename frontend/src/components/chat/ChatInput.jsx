@@ -1,20 +1,21 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 /**
  * ChatInput provides a multiline auto-resizing textarea with keyboard
  * shortcuts (Enter to send, Shift+Enter for newline) and submit/stop controls.
+ * Supports both controlled (`input`/`setInput`) and uncontrolled modes.
  *
  * @param {object} props
- * @param {string} props.input - Current input text
- * @param {(text: string) => void} props.setInput - State setter for input
- * @param {(e?: React.FormEvent) => void} props.onSubmit - Submission callback
+ * @param {string} [props.input] - Controlled input text (omit for internal state)
+ * @param {(text: string) => void} [props.setInput] - Controlled state setter
+ * @param {(textOrEvent?: string|React.FormEvent) => void} props.onSubmit - Submission callback
  * @param {(e?: React.MouseEvent) => void} [props.onStop] - Stream cancellation callback
  * @param {boolean} [props.streaming=false] - Whether response is currently streaming
  * @param {boolean} [props.loading=false] - Whether request is pending
  * @param {boolean} [props.disabled=false] - Overall disabled state
  */
 export default function ChatInput({
-  input = '',
+  input,
   setInput,
   onSubmit,
   onStop,
@@ -22,6 +23,9 @@ export default function ChatInput({
   loading = false,
   disabled = false,
 }) {
+  const isControlled = input !== undefined;
+  const [internalInput, setInternalInput] = useState('');
+  const currentInput = isControlled ? input : internalInput;
   const textareaRef = useRef(null);
 
   const adjustHeight = useCallback(() => {
@@ -34,29 +38,42 @@ export default function ChatInput({
 
   useEffect(() => {
     adjustHeight();
-  }, [input, adjustHeight]);
+  }, [currentInput, adjustHeight]);
 
   const handleChange = useCallback((e) => {
     try {
-      setInput?.(e.target.value);
+      const nextValue = e.target.value;
+      if (isControlled) {
+        setInput?.(nextValue);
+      } else {
+        setInternalInput(nextValue);
+      }
     } catch (err) {
       console.error('Error in setInput handler:', err);
     }
-  }, [setInput]);
+  }, [isControlled, setInput]);
 
   const handleSubmit = useCallback((e) => {
     e?.preventDefault?.();
-    if (!input?.trim() || disabled || loading || streaming) {
+    const trimmed = currentInput?.trim();
+    if (!trimmed || disabled || loading || streaming) {
       return;
     }
     try {
-      Promise.resolve(onSubmit?.(e)).catch((err) => {
-        console.error('Error submitting chat input:', err);
-      });
+      if (isControlled) {
+        Promise.resolve(onSubmit?.(e)).catch((err) => {
+          console.error('Error submitting chat input:', err);
+        });
+      } else {
+        setInternalInput('');
+        Promise.resolve(onSubmit?.(trimmed)).catch((err) => {
+          console.error('Error submitting chat input:', err);
+        });
+      }
     } catch (err) {
       console.error('Error submitting chat input:', err);
     }
-  }, [input, disabled, loading, streaming, onSubmit]);
+  }, [currentInput, disabled, isControlled, loading, streaming, onSubmit]);
 
   const handleStop = useCallback((e) => {
     e?.preventDefault?.();
@@ -82,13 +99,13 @@ export default function ChatInput({
     }
   }, [handleSubmit]);
 
-  const isSubmitDisabled = !input?.trim() || disabled || loading || streaming;
+  const isSubmitDisabled = !currentInput?.trim() || disabled || loading || streaming;
 
   return (
     <form className="chat-input" onSubmit={handleSubmit} data-tour="chat-input">
       <textarea
         ref={textareaRef}
-        value={input}
+        value={currentInput}
         onChange={handleChange}
         onKeyDown={handleKeyDown}
         placeholder="Введіть повідомлення..."

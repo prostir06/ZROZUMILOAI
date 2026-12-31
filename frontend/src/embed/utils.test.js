@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   buildAuthHeader,
+  clearPersistedMessages,
   EMBED_FAQ_QUESTIONS,
   escapeHtml,
   formatBoldTextHtml,
@@ -237,6 +238,13 @@ describe('sessionStorage history helpers', () => {
     expect(loaded).toHaveLength(MAX_PERSISTED_MESSAGES);
     expect(loaded[0]).toEqual({ role: 'assistant', content: 'msg-5' });
     expect(loaded[0]).not.toHaveProperty('feedbackToken');
+
+    const clearStorage = {
+      ...mockStorage,
+      removeItem: (k) => store.delete(k),
+    };
+    clearPersistedMessages(config, clearStorage);
+    expect(loadPersistedMessages(config, clearStorage)).toEqual([]);
   });
 
   it('безпечно обробляє заблокований sessionStorage без винятку назовні', () => {

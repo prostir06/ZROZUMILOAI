@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import AnalyticsSection from './AnalyticsSection';
 import DocumentsRagSection from './DocumentsRagSection';
 import MeilisearchSection from './MeilisearchSection';
@@ -77,12 +77,70 @@ export default function WorkspaceModal({
   onReindexFailed,
   handleUploadMaterial,
   onUploadMaterial,
+  loadWidgetTokens,
+  loadDocuments,
 }) {
   const sectionRef = useRef(null);
+  const tabRefs = useRef({});
   const onFormSubmit = handleSubmit || handleSave;
   const onFormCancel = onClose || closeForm || resetForm;
   const onFormCancelRef = useRef(onFormCancel);
   onFormCancelRef.current = onFormCancel;
+
+  const [activeTab, setActiveTab] = useState('general');
+  const loadedTabsRef = useRef({ workspaceId: null, widget: false, documents: false });
+
+  const tabs = useMemo(() => {
+    if (formMode !== 'edit') {
+      return [{ id: 'general', label: 'Основні' }];
+    }
+    const list = [{ id: 'general', label: 'Основні' }];
+    if (isAdmin) {
+      list.push({ id: 'widget', label: 'Віджет' });
+    }
+    list.push({ id: 'documents', label: 'Документи (RAG)' });
+    list.push({ id: 'analytics', label: 'Аналітика' });
+    return list;
+  }, [formMode, isAdmin]);
+
+  useEffect(() => {
+    setActiveTab('general');
+    loadedTabsRef.current = { workspaceId: editingId ?? null, widget: false, documents: false };
+  }, [formMode, editingId]);
+
+  useEffect(() => {
+    if (formMode !== 'edit' || !editingId) return;
+    if (loadedTabsRef.current.workspaceId !== editingId) {
+      loadedTabsRef.current = { workspaceId: editingId, widget: false, documents: false };
+    }
+    if (activeTab === 'widget' && isAdmin && !loadedTabsRef.current.widget) {
+      loadedTabsRef.current.widget = true;
+      loadWidgetTokens?.(editingId);
+    } else if (activeTab === 'documents' && !loadedTabsRef.current.documents) {
+      loadedTabsRef.current.documents = true;
+      loadDocuments?.(editingId);
+    }
+  }, [activeTab, editingId, formMode, isAdmin, loadDocuments, loadWidgetTokens]);
+
+  const handleTabKeyDown = useCallback((event, index) => {
+    if (!tabs.length) return;
+    let nextIndex = null;
+    if (event.key === 'ArrowRight') {
+      nextIndex = (index + 1) % tabs.length;
+    } else if (event.key === 'ArrowLeft') {
+      nextIndex = (index - 1 + tabs.length) % tabs.length;
+    } else if (event.key === 'Home') {
+      nextIndex = 0;
+    } else if (event.key === 'End') {
+      nextIndex = tabs.length - 1;
+    }
+    if (nextIndex !== null) {
+      event.preventDefault();
+      const nextTab = tabs[nextIndex];
+      setActiveTab(nextTab.id);
+      tabRefs.current[nextTab.id]?.focus?.();
+    }
+  }, [tabs]);
 
   useEffect(() => {
     if (!formMode || !sectionRef.current) return undefined;
@@ -101,6 +159,16 @@ export default function WorkspaceModal({
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [formMode, editingId]);
 
+  const onMaterialUpload = onUploadMaterial || handleUploadMaterial;
+
+  const handleSwitchToDocuments = useCallback(() => {
+    setActiveTab('documents');
+    setTimeout(() => {
+      onMaterialUpload?.();
+      document.getElementById('workspace_document_upload')?.focus?.();
+    }, 0);
+  }, [onMaterialUpload]);
+
   if (!formMode) return null;
 
   const onTokenCreate = onCreateWidgetToken || handleCreateWidgetToken;
@@ -109,7 +177,6 @@ export default function WorkspaceModal({
   const onDocRetry = onRetryDocument || handleRetryDocument;
   const onDocDelete = onDeleteDocument || handleDeleteDocument;
   const onReindex = onReindexFailed || handleReindexFailed;
-  const onMaterialUpload = onUploadMaterial || handleUploadMaterial;
 
   return (
     <section
@@ -121,6 +188,35 @@ export default function WorkspaceModal({
       <h3 id="workspace-form-title" className="section__title">
         {formMode === 'edit' ? 'Редагування workspace' : 'Новий workspace'}
       </h3>
+      {formMode === 'edit' && (
+        <div className="workspace-tabs" role="tablist" aria-label="Розділи workspace">
+          {tabs.map((tab, index) => (
+            <button
+              key={tab.id}
+              ref={(el) => {
+                tabRefs.current[tab.id] = el;
+              }}
+              type="button"
+              role="tab"
+              id={`workspace-tab-${tab.id}`}
+              aria-selected={activeTab === tab.id}
+              aria-controls={`workspace-tabpanel-${tab.id}`}
+              tabIndex={activeTab === tab.id ? 0 : -1}
+              className={`workspace-tabs__tab${activeTab === tab.id ? ' workspace-tabs__tab--active' : ''}`}
+              onClick={() => setActiveTab(tab.id)}
+              onKeyDown={(e) => handleTabKeyDown(e, index)}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      )}
+      {(formMode !== 'edit' || activeTab === 'general') && (
+      <div
+        role={formMode === 'edit' ? 'tabpanel' : undefined}
+        id={formMode === 'edit' ? 'workspace-tabpanel-general' : undefined}
+        aria-labelledby={formMode === 'edit' ? 'workspace-tab-general' : undefined}
+      >
       <form onSubmit={onFormSubmit} className="form">
         <div className="form__group">
           <label htmlFor="workspace_name">Назва</label>
@@ -342,40 +438,60 @@ export default function WorkspaceModal({
           </button>
         </div>
       </form>
-
-      {isAdmin && formMode === 'edit' && (
-        <WidgetTokensSection
-          widgetTokenLabel={widgetTokenLabel}
-          setWidgetTokenLabel={setWidgetTokenLabel}
-          widgetTokenCourseId={widgetTokenCourseId}
-          setWidgetTokenCourseId={setWidgetTokenCourseId}
-          onCreateToken={onTokenCreate}
-          creatingToken={creatingToken}
-          newWidgetToken={newWidgetToken}
-          widgetEmbedSnippet={widgetEmbedSnippet}
-          widgetTokens={widgetTokens}
-          onDeleteToken={onTokenDelete}
-        />
+      </div>
       )}
 
-      {formMode === 'edit' && (
-        <DocumentsRagSection
-          workspaceId={editingId}
-          documents={documents}
-          ragStats={ragStats}
-          uploadingDocument={uploadingDocument}
-          onUpload={onDocUpload}
-          onRetry={onDocRetry}
-          onDelete={onDocDelete}
-          onReindexFailed={onReindex}
-        />
+      {isAdmin && formMode === 'edit' && activeTab === 'widget' && (
+        <div
+          role="tabpanel"
+          id="workspace-tabpanel-widget"
+          aria-labelledby="workspace-tab-widget"
+        >
+          <WidgetTokensSection
+            widgetTokenLabel={widgetTokenLabel}
+            setWidgetTokenLabel={setWidgetTokenLabel}
+            widgetTokenCourseId={widgetTokenCourseId}
+            setWidgetTokenCourseId={setWidgetTokenCourseId}
+            onCreateToken={onTokenCreate}
+            creatingToken={creatingToken}
+            newWidgetToken={newWidgetToken}
+            widgetEmbedSnippet={widgetEmbedSnippet}
+            widgetTokens={widgetTokens}
+            onDeleteToken={onTokenDelete}
+          />
+        </div>
       )}
 
-      {formMode === 'edit' && (
-        <AnalyticsSection
-          workspaceId={editingId}
-          onUploadMaterial={onMaterialUpload}
-        />
+      {formMode === 'edit' && activeTab === 'documents' && (
+        <div
+          role="tabpanel"
+          id="workspace-tabpanel-documents"
+          aria-labelledby="workspace-tab-documents"
+        >
+          <DocumentsRagSection
+            workspaceId={editingId}
+            documents={documents}
+            ragStats={ragStats}
+            uploadingDocument={uploadingDocument}
+            onUpload={onDocUpload}
+            onRetry={onDocRetry}
+            onDelete={onDocDelete}
+            onReindexFailed={onReindex}
+          />
+        </div>
+      )}
+
+      {formMode === 'edit' && activeTab === 'analytics' && (
+        <div
+          role="tabpanel"
+          id="workspace-tabpanel-analytics"
+          aria-labelledby="workspace-tab-analytics"
+        >
+          <AnalyticsSection
+            workspaceId={editingId}
+            onUploadMaterial={handleSwitchToDocuments}
+          />
+        </div>
       )}
     </section>
   );

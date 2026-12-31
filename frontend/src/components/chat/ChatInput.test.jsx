@@ -129,4 +129,18 @@ describe('ChatInput', () => {
     fireEvent.keyDown(textarea, { key: 'Enter', keyCode: 229 });
     expect(onSubmit).not.toHaveBeenCalled();
   });
+
+  it('supports uncontrolled mode, passes trimmed text to onSubmit, and clears input', () => {
+    const onSubmit = vi.fn();
+    render(<ChatInput onSubmit={onSubmit} />);
+
+    const textarea = screen.getByPlaceholderText('Введіть повідомлення...');
+    fireEvent.change(textarea, { target: { value: '  Тестове повідомлення  ' } });
+    expect(textarea.value).toBe('  Тестове повідомлення  ');
+
+    fireEvent.keyDown(textarea, { key: 'Enter', shiftKey: false });
+
+    expect(onSubmit).toHaveBeenCalledWith('Тестове повідомлення');
+    expect(textarea.value).toBe('');
+  });
 });
