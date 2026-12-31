@@ -1,3 +1,4 @@
+// ESLint stays on 9.x until eslint-plugin-react adds ESLint 10 support; tracked via .github/dependabot.yml.
 import js from '@eslint/js';
 import reactPlugin from 'eslint-plugin-react';
 import reactHooksPlugin from 'eslint-plugin-react-hooks';

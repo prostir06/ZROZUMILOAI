@@ -1,5 +1,5 @@
-# Exact pins are kept directly in requirements.txt so Docker, CI, and Dependabot
-# always test and install the same versions (no separate requirements.lock drift).
+# Direct dependencies are pinned here for Dependabot; full transitive pins
+# are maintained in requirements.lock for deterministic Docker and CI builds.
 Django==5.2.20
 djangorestframework==3.18.3
 djangorestframework-simplejwt==5.5.1

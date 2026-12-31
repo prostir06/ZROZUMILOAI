@@ -30,5 +30,5 @@ repos:
         name: frontend eslint
         entry: npm --prefix frontend run lint
         language: system
-        files: ^frontend/src/.*\.(js|jsx)$
+        files: ^frontend/(src|e2e)/.*\.(js|jsx)$|^frontend/public/widget\.js$
         pass_filenames: false

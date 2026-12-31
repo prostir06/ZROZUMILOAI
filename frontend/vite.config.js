@@ -7,6 +7,18 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['src/**/*.test.{js,jsx}'],
+    coverage: {
+      provider: 'v8',
+      reporter: ['text', 'json-summary'],
+      include: ['src/**/*.{js,jsx}'],
+      exclude: ['src/**/*.test.{js,jsx}', 'src/main.jsx', 'src/embed/embed-app.js'],
+      thresholds: {
+        lines: 78,
+        statements: 76,
+        functions: 78,
+        branches: 70,
+      },
+    },
   },
   build: {
     rollupOptions: {

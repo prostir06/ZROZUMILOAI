@@ -12,8 +12,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN python -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
 
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt \
+COPY requirements.lock .
+RUN pip install --no-cache-dir -r requirements.lock \
     && pip uninstall -y psycopg2-binary \
     && pip install --no-cache-dir --no-binary=psycopg2 psycopg2==2.9.10
 

@@ -362,7 +362,8 @@ let appliedConfigKey = '';
 let appliedBaseConfigKey = '';
 
 function getBaseConfigKey(cfg) {
-  const { openedxCourseId: _courseId, ...rest } = cfg || {};
+  const rest = { ...(cfg || {}) };
+  delete rest.openedxCourseId;
   return JSON.stringify(rest);
 }
 
