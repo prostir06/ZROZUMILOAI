@@ -7,7 +7,7 @@ django-cors-headers==4.9.0
 requests==2.33.1
 cryptography==50.0.2
 gunicorn==23.0.0
-gevent==24.11.1
+gevent==26.9.0
 psycogreen==1.0.2
 psycopg2-binary==2.9.10
 python-dotenv==1.2.4
